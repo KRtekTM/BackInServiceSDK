@@ -1,0 +1,1151 @@
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes as w
+import math
+import struct
+import time
+from typing import Any
+
+from .mapdata import world_to_lonlat
+from .model import (
+    ClockTelemetry,
+    ConsistVehicle,
+    HudTelemetry,
+    TelemetrySnapshot,
+    TimetableTelemetry,
+    TrainTelemetry,
+    Vec3,
+    cm_s_to_km_h,
+)
+
+PROCESS_VM_READ = 0x0010
+PROCESS_QUERY_INFORMATION = 0x0400
+TH32CS_SNAPPROCESS = 0x00000002
+TH32CS_SNAPMODULE = 0x00000008 | 0x00000010
+MEM_COMMIT = 0x1000
+PAGE_GUARD = 0x100
+SHIPPING_EXE = "backinservice-win64-shipping.exe"
+FNAME_POOL_RVA = 0x8856948
+TRAIN_CLASSES = {
+    "BP_Train_8171_C",
+    "BP_Train_8172_C",
+    "BP_Train_Master_TM_NewOVRDRW_V2_C",
+    "BP_train_master_BASE_C",
+}
+WAGON_CLASSES = {
+    "BP_Train_8171_vagon_C",
+}
+SCAN_CLASSES = (
+    "playerController_C",
+    "GLOBAL_TIME_C",
+    "timetable_C",
+    "BP_Train_8171_C",
+    "BP_Train_8172_C",
+    "BP_Train_Master_TM_NewOVRDRW_V2_C",
+    "BP_Train_8171_vagon_C",
+)
+TRAIN_SPEED_FIELDS = {
+    "Speed": "speed",
+    "current_speed": "current_speed",
+    "AbsoluteSpeed": "absolute_speed",
+}
+TRAIN_FLOATS = {
+    "speedLIMIT": "speed_limit",
+    "trakcni_napeti": "traction_voltage",
+    "napeti_kabiny": "cabin_voltage",
+    "hlavni_potrubi": "main_pipe",
+    "brake_pressure": "brake_pressure",
+    "pneumaticka_brzda": "pneumatic_brake",
+    "parkovaci_brzda": "parking_brake_value",
+    "camshaft_hodnota_stupne": "camshaft_value",
+    "vykon": "power",
+    "current_spline_length_front": "spline_length_front",
+    "current_spline_length_back": "spline_length_back",
+    "Front Whell Distance": "wheel_distance_front",
+    "Back Whell Distance": "wheel_distance_back",
+}
+TRAIN_FLOATS32 = {
+    "Distance Detect Front": "distance_detect_front",
+    "Distance Detect Back": "distance_detect_back",
+}
+TRAIN_BOOLS = {
+    "isReverse?": "reverse",
+    "is Brake?": "braking",
+    "parking brake on?": "parking_brake",
+    "is Door Open?": "door_open",
+    "IsLeftDoorOpen?": "left_door_open",
+    "IsRightDoorOpen?": "right_door_open",
+    "smer1": "direction_smer1",
+    "Service Ride": "service_ride",
+    "ARSspeedOK": "ars_speed_ok",
+    "ARSwarning": "ars_warning",
+    "isPossess?": "possessed",
+    "CabinON?": "cabin_on",
+    "zpatecka": "reverse_lever",
+    "isHeadLight_ON?": "headlights_on",
+    "ARSneutral": "ars_neutral",
+    "ARSfail": "ars_fail",
+    "ARSreset": "ars_reset",
+    "ARS_override_on": "ars_override",
+    "Konecna?": "is_terminal",
+}
+TRAIN_INTS = {
+    "pocet_vagonu": "wagon_count",
+    "CamshaftStepping_step": "camshaft_step",
+    "thrust_state": "thrust_state",
+    "Station Type": "station_type",
+    "camshaft_target_step": "camshaft_target_step",
+}
+TRAIN_NAMES = {
+    "StaniceID": "station_id",
+    "LastStanice": "last_station",
+    "konecna1": "terminal_1",
+    "konecna2": "terminal_2",
+    "Konecna1": "terminal_1",
+    "Konecna2": "terminal_2",
+    "evidencni_cislo": "evc",
+}
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", w.DWORD),
+        ("cntUsage", w.DWORD),
+        ("th32ProcessID", w.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", w.DWORD),
+        ("cntThreads", w.DWORD),
+        ("th32ParentProcessID", w.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", w.DWORD),
+        ("szExeFile", w.WCHAR * 260),
+    ]
+
+
+class MODULEENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", w.DWORD),
+        ("th32ModuleID", w.DWORD),
+        ("th32ProcessID", w.DWORD),
+        ("GlblcntUsage", w.DWORD),
+        ("ProccntUsage", w.DWORD),
+        ("modBaseAddr", ctypes.c_void_p),
+        ("modBaseSize", w.DWORD),
+        ("hModule", w.HMODULE),
+        ("szModule", w.WCHAR * 256),
+        ("szExePath", w.WCHAR * 260),
+    ]
+
+
+class MEMORY_BASIC_INFORMATION(ctypes.Structure):
+    _fields_ = [
+        ("BaseAddress", ctypes.c_ulonglong),
+        ("AllocationBase", ctypes.c_ulonglong),
+        ("AllocationProtect", w.DWORD),
+        ("PartitionId", w.WORD),
+        ("RegionSize", ctypes.c_ulonglong),
+        ("State", w.DWORD),
+        ("Protect", w.DWORD),
+        ("Type", w.DWORD),
+    ]
+
+
+def decode_fname_entry(data: bytes, offset: int) -> tuple[str, int] | None:
+    if offset + 2 > len(data):
+        return None
+    header = struct.unpack_from("<H", data, offset)[0]
+    wide = header & 1
+    length = header >> 6
+    if length == 0 or length > 1024:
+        return None
+    nbytes = length * (2 if wide else 1)
+    raw = data[offset + 2 : offset + 2 + nbytes]
+    if len(raw) < nbytes:
+        return None
+    try:
+        name = raw.decode("utf-16le" if wide else "utf-8")
+    except UnicodeDecodeError:
+        return None
+    consumed = 2 + nbytes
+    if consumed % 2:
+        consumed += 1
+    return name, consumed
+
+
+def format_timespan(ticks: int) -> str:
+    total = ticks // 10_000_000
+    return f"{(total // 3600) % 24:02d}:{(total // 60) % 60:02d}:{total % 60:02d}"
+
+
+def usable_text(text: str | None) -> str | None:
+    if not text:
+        return None
+    if not any(ch.isalnum() for ch in text):
+        return None
+    if not all(ch.isprintable() for ch in text):
+        return None
+    if any(0xE000 <= ord(ch) <= 0xF8FF for ch in text):
+        return None
+    return text
+
+
+def align_consist_position(location: Vec3, references: list[Vec3]) -> Vec3:
+    if location.x is None or location.y is None:
+        return location
+    refs = [item for item in references if item.x is not None and item.y is not None]
+    if not refs:
+        return location
+
+    def nearest(point: Vec3) -> float:
+        return min((point.x - item.x) ** 2 + (point.y - item.y) ** 2 for item in refs)
+
+    flipped = Vec3(x=-location.x, y=-location.y, z=location.z)
+    if nearest(flipped) < nearest(location):
+        return flipped
+    return location
+
+
+def train_type_for(class_name: str | None) -> str | None:
+    if not class_name:
+        return None
+    if "8171" in class_name or "8172" in class_name:
+        return "81-71"
+    if "Master_TM" in class_name or class_name == "BP_train_master_BASE_C":
+        return "Ečs"
+    return None
+
+
+def annotate_consist(vehicles: list[ConsistVehicle]) -> list[ConsistVehicle]:
+    located = [item for item in vehicles if item.position.x is not None and item.position.y is not None]
+    if len(located) >= 2:
+        xs = [float(item.position.x) for item in located]
+        ys = [float(item.position.y) for item in located]
+        axis = 0 if (max(xs) - min(xs)) >= (max(ys) - min(ys)) else 1
+        vehicles.sort(key=lambda item: (item.position.x if axis == 0 else item.position.y) or 0.0)
+    possessed_index = next((i for i, item in enumerate(vehicles) if item.possessed), None)
+    if possessed_index is not None and possessed_index > len(vehicles) / 2:
+        vehicles.reverse()
+    types = {train_type_for(item.class_name) for item in vehicles}
+    consist_type = next((item for item in types if item), None)
+    for index, item in enumerate(vehicles):
+        item.train_type = train_type_for(item.class_name) or consist_type
+        if item.class_name and "vagon" in item.class_name.lower():
+            item.role = "wagon"
+        elif item.train_type == "Ečs" and 0 < index < len(vehicles) - 1:
+            item.role = "wagon"
+        else:
+            item.role = "cab"
+    return vehicles
+
+
+def find_shipping_pid() -> int | None:
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.restype = w.HANDLE
+    snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap == w.HANDLE(-1).value:
+        return None
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            if entry.szExeFile.lower() == SHIPPING_EXE:
+                return int(entry.th32ProcessID)
+            ok = k32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k32.CloseHandle(snap)
+    return None
+
+
+class LiveReader:
+    def __init__(self) -> None:
+        self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.k32.ReadProcessMemory.argtypes = [
+            w.HANDLE,
+            ctypes.c_ulonglong,
+            ctypes.c_void_p,
+            ctypes.c_size_t,
+            ctypes.POINTER(ctypes.c_size_t),
+        ]
+        self.k32.ReadProcessMemory.restype = w.BOOL
+        self.k32.VirtualQueryEx.argtypes = [
+            w.HANDLE,
+            ctypes.c_ulonglong,
+            ctypes.POINTER(MEMORY_BASIC_INFORMATION),
+            ctypes.c_size_t,
+        ]
+        self.k32.VirtualQueryEx.restype = ctypes.c_size_t
+        self.k32.CreateToolhelp32Snapshot.restype = w.HANDLE
+        self.handle = None
+        self.pid: int | None = None
+        self.base = 0
+        self.image_size = 0
+        self.fnames: dict[int, str] = {}
+        self.name_to_index: dict[str, int] = {}
+        self.pool_block = -1
+        self.pool_cursor = -1
+        self.props_cache: dict[int, dict[str, tuple[int, int]]] = {}
+        self.player_controller = 0
+        self.clock_actor = 0
+        self.timetable_actor = 0
+        self.train_actors: list[int] = []
+        self.last_scan = 0.0
+        self.spline_cache: dict[int, dict[str, Any]] = {}
+
+    def close(self) -> None:
+        if self.handle:
+            self.k32.CloseHandle(self.handle)
+        self.handle = None
+        self.pid = None
+
+    def read(self, addr: int, size: int) -> bytes:
+        if not self.handle or addr <= 0 or size <= 0:
+            return b""
+        buf = (ctypes.c_char * size)()
+        got = ctypes.c_size_t(0)
+        ok = self.k32.ReadProcessMemory(self.handle, addr, buf, size, ctypes.byref(got))
+        return bytes(buf[: got.value]) if ok else b""
+
+    def u64(self, addr: int) -> int:
+        data = self.read(addr, 8)
+        return struct.unpack("<Q", data)[0] if len(data) == 8 else 0
+
+    def i32(self, addr: int) -> int | None:
+        data = self.read(addr, 4)
+        return struct.unpack("<i", data)[0] if len(data) == 4 else None
+
+    def f64(self, addr: int) -> float | None:
+        data = self.read(addr, 8)
+        return struct.unpack("<d", data)[0] if len(data) == 8 else None
+
+    def f32(self, addr: int) -> float | None:
+        data = self.read(addr, 4)
+        return struct.unpack("<f", data)[0] if len(data) == 4 else None
+
+    def u8(self, addr: int) -> int | None:
+        data = self.read(addr, 1)
+        return data[0] if data else None
+
+    def snapshot(self) -> TelemetrySnapshot:
+        now_ms = int(time.time() * 1000)
+        try:
+            self._ensure_attached()
+        except Exception as exc:  # noqa: BLE001
+            self.close()
+            return TelemetrySnapshot(
+                schema="bis.telemetry.v1",
+                source="live",
+                timestamp_ms=now_ms,
+                connected=False,
+                notes=[str(exc)],
+            )
+        if not self.handle:
+            return TelemetrySnapshot(
+                schema="bis.telemetry.v1",
+                source="live",
+                timestamp_ms=now_ms,
+                connected=False,
+                notes=["Hra Back in Service neběží."],
+            )
+        try:
+            self._refresh_names_if_needed()
+            self._ensure_objects()
+            pawn = self._possessed_pawn()
+            train = self._read_train_actor(pawn) if pawn else TrainTelemetry()
+            trains = self._read_all_trains(pawn)
+            consist = self._read_consist(pawn) if pawn else []
+            hud = self._read_hud(pawn) if pawn else HudTelemetry()
+            clock = self._read_clock()
+            timetable = self._read_timetable(train)
+            notes = [
+                "Rychlosti speed/current_speed/absolute_speed/speedometer/desired_speed/positive_speed jsou v km/h; speed_cm_s je surová hodnota Speed.",
+                "Poloha je z train_location; u zadní kabiny se XY srovná podle vozů soupravy.",
+                "Mapa používá world_position ze spline a Front Whell Distance, převedené na map_lon/map_lat.",
+                "Dveře left_door_open/right_door_open se berou z posunu křídel; is Door Open? samo o sobě stav dveří neukazuje.",
+            ]
+            if train.class_name is None:
+                notes.append("Hráč právě neřídí vlak, nebo se kabina nenašla.")
+            if timetable.station_name is None and not timetable.arrivals:
+                notes.append("Instance jízdního řádu se v této relaci nenašla.")
+            connected = train.class_name is not None or clock.current_time is not None or bool(trains)
+            return TelemetrySnapshot(
+                schema="bis.telemetry.v1",
+                source="live",
+                timestamp_ms=now_ms,
+                connected=connected,
+                train=train,
+                trains=trains,
+                consist=consist,
+                hud=hud,
+                timetable=timetable,
+                clock=clock,
+                notes=notes,
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.close()
+            return TelemetrySnapshot(
+                schema="bis.telemetry.v1",
+                source="live",
+                timestamp_ms=now_ms,
+                connected=False,
+                notes=[f"Živé čtení selhalo: {exc}"],
+            )
+
+    def _ensure_attached(self) -> None:
+        pid = find_shipping_pid()
+        if pid is None:
+            self.close()
+            raise RuntimeError("Hra Back in Service neběží.")
+        if self.handle and self.pid == pid:
+            if self.read(self.base, 2) == b"MZ":
+                return
+            self.close()
+        handle = self.k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
+        if not handle:
+            raise RuntimeError("Nelze otevřít proces hry pro čtení paměti.")
+        self.handle = handle
+        self.pid = pid
+        self.base, self.image_size = self._module_base(pid)
+        self.props_cache.clear()
+        self.player_controller = 0
+        self.clock_actor = 0
+        self.timetable_actor = 0
+        self.train_actors = []
+        self._load_fnames()
+
+    def _module_base(self, pid: int) -> tuple[int, int]:
+        snap = self.k32.CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid)
+        if snap == w.HANDLE(-1).value:
+            raise RuntimeError("Nelze načíst moduly procesu hry.")
+        try:
+            entry = MODULEENTRY32W()
+            entry.dwSize = ctypes.sizeof(MODULEENTRY32W)
+            ok = self.k32.Module32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                if entry.szModule.lower() == SHIPPING_EXE:
+                    return int(entry.modBaseAddr), int(entry.modBaseSize)
+                ok = self.k32.Module32NextW(snap, ctypes.byref(entry))
+        finally:
+            self.k32.CloseHandle(snap)
+        raise RuntimeError("Shipping modul hry se nenašel.")
+
+    def _load_fnames(self) -> None:
+        meta = self.read(self.base + FNAME_POOL_RVA, 8)
+        if len(meta) != 8:
+            raise RuntimeError("FNamePool se nepodařilo načíst.")
+        current_block, cursor = struct.unpack("<II", meta)
+        if current_block > 512 or cursor > 0x20000:
+            raise RuntimeError("FNamePool má neočekávaný tvar.")
+        raw = self.read(self.base + FNAME_POOL_RVA + 8, 8 * (current_block + 1))
+        names: dict[int, str] = {}
+        name_to_index: dict[str, int] = {}
+        for block_index in range(current_block + 1):
+            block = struct.unpack_from("<Q", raw, block_index * 8)[0]
+            if not block:
+                continue
+            size = cursor if block_index == current_block else 0x20000
+            data = self.read(block, size)
+            offset = 0
+            while offset + 2 < len(data):
+                decoded = decode_fname_entry(data, offset)
+                if decoded is None:
+                    offset += 2
+                    continue
+                name, consumed = decoded
+                index = (block_index << 16) | (offset >> 1)
+                names[index] = name
+                name_to_index.setdefault(name, index)
+                offset += consumed
+        if names.get(0) != "None":
+            raise RuntimeError("FNamePool neodpovídá očekávanému layoutu.")
+        self.fnames = names
+        self.name_to_index = name_to_index
+        self.pool_block = current_block
+        self.pool_cursor = cursor
+
+    def _refresh_names_if_needed(self) -> None:
+        meta = self.read(self.base + FNAME_POOL_RVA, 8)
+        if len(meta) != 8:
+            raise RuntimeError("FNamePool zmizel.")
+        current_block, cursor = struct.unpack("<II", meta)
+        if current_block != self.pool_block or cursor != self.pool_cursor:
+            self._load_fnames()
+            self.props_cache.clear()
+
+    def _uobj(self, addr: int) -> dict[str, Any] | None:
+        blob = self.read(addr, 0x28)
+        if len(blob) < 0x28:
+            return None
+        vtable, flags = struct.unpack_from("<QI", blob, 0)
+        class_ptr = struct.unpack_from("<Q", blob, 0x10)[0]
+        name_index, name_number = struct.unpack_from("<II", blob, 0x18)
+        if not (self.base <= vtable < self.base + self.image_size):
+            return None
+        name = self.fnames.get(name_index, f"#{name_index}")
+        if name_number:
+            name = f"{name}_{name_number - 1}"
+        class_name = None
+        if class_ptr:
+            class_blob = self.read(class_ptr, 0x20)
+            if len(class_blob) >= 0x20:
+                class_name = self.fnames.get(struct.unpack_from("<I", class_blob, 0x18)[0])
+        return {
+            "addr": addr,
+            "flags": flags,
+            "class_ptr": class_ptr,
+            "name": name,
+            "class_name": class_name,
+        }
+
+    def _class_props(self, class_ptr: int) -> dict[str, tuple[int, int]]:
+        cached = self.props_cache.get(class_ptr)
+        if cached is not None:
+            return cached
+        props: dict[str, tuple[int, int]] = {}
+        seen: set[int] = set()
+        current = class_ptr
+        while current and current not in seen:
+            seen.add(current)
+            blob = self.read(current, 0x58)
+            if len(blob) < 0x58:
+                break
+            super_cls = struct.unpack_from("<Q", blob, 0x40)[0]
+            child = struct.unpack_from("<Q", blob, 0x50)[0]
+            field = child
+            seen_fields: set[int] = set()
+            while field and field not in seen_fields:
+                seen_fields.add(field)
+                field_blob = self.read(field, 0x48)
+                if len(field_blob) < 0x48:
+                    break
+                name = self.fnames.get(struct.unpack_from("<I", field_blob, 0x20)[0])
+                offset = struct.unpack_from("<i", field_blob, 0x44)[0]
+                size = struct.unpack_from("<i", field_blob, 0x34)[0]
+                if name and name not in props:
+                    props[name] = (offset, size)
+                field = struct.unpack_from("<Q", field_blob, 0x18)[0]
+            current = super_cls if super_cls > 0x10000 else 0
+        self.props_cache[class_ptr] = props
+        return props
+
+    def _fname_value(self, addr: int) -> str | None:
+        data = self.read(addr, 8)
+        if len(data) != 8:
+            return None
+        index, number = struct.unpack("<II", data)
+        name = self.fnames.get(index)
+        if not name or name == "None":
+            return None
+        return f"{name}_{number - 1}" if number else name
+
+    def _ftext_value(self, addr: int) -> str | None:
+        pointer = self.u64(addr)
+        if not pointer:
+            return None
+        for history_off in range(0, 0x40, 8):
+            chunk = self.read(pointer + history_off, 16)
+            if len(chunk) != 16:
+                continue
+            data_ptr, num, maximum = struct.unpack("<Qii", chunk)
+            if data_ptr and 0 < num <= 128 and maximum >= num:
+                raw = self.read(data_ptr, num * 2)
+                try:
+                    text = raw.decode("utf-16le").rstrip("\x00")
+                except UnicodeDecodeError:
+                    continue
+                cleaned = usable_text(text)
+                if cleaned:
+                    return cleaned
+        return None
+
+    def _scan_instances(self, wanted: dict[int, str], limit_s: float = 25.0) -> dict[str, list[int]]:
+        found = {name: [] for name in wanted.values()}
+        limits = {
+            name: 64 if name in TRAIN_CLASSES or name in WAGON_CLASSES else 8
+            for name in wanted.values()
+        }
+        needles = {struct.pack("<I", index): name for index, name in wanted.items()}
+        deadline = time.time() + limit_s
+        addr = 0
+        chunk = 2 * 1024 * 1024
+        while addr < 0x00007FFFFFFFFFFF and time.time() < deadline:
+            info = MEMORY_BASIC_INFORMATION()
+            if not self.k32.VirtualQueryEx(
+                self.handle, addr, ctypes.byref(info), ctypes.sizeof(info)
+            ):
+                break
+            writable = info.Protect & 0xCC
+            if (
+                info.State == MEM_COMMIT
+                and writable
+                and not (info.Protect & PAGE_GUARD)
+                and info.RegionSize
+            ):
+                offset = 0
+                while offset < info.RegionSize:
+                    size = min(chunk, info.RegionSize - offset)
+                    data = self.read(info.BaseAddress + offset, size)
+                    if data:
+                        for needle, name in needles.items():
+                            cap = limits[name]
+                            if len(found[name]) >= cap:
+                                continue
+                            start = 0
+                            while len(found[name]) < cap:
+                                pos = data.find(needle, start)
+                                if pos < 0:
+                                    break
+                                abs_i = info.BaseAddress + offset + pos
+                                if abs_i % 4 == 0 and pos >= 0x18:
+                                    obj = abs_i - 0x18
+                                    parsed = self._uobj(obj)
+                                    if (
+                                        parsed
+                                        and parsed["class_name"] == name
+                                        and not (parsed["flags"] & 0x10)
+                                        and parsed["name"].startswith(name)
+                                    ):
+                                        found[name].append(obj)
+                                start = pos + 4
+                    offset += size
+            nxt = info.BaseAddress + info.RegionSize
+            if nxt <= addr:
+                break
+            addr = nxt
+        return found
+
+    def _ensure_objects(self) -> None:
+        pc_ok = self._uobj(self.player_controller) if self.player_controller else None
+        clock_ok = self._uobj(self.clock_actor) if self.clock_actor else None
+        trains_ok = bool(self.train_actors) and all(self._uobj(addr) for addr in self.train_actors[:3])
+        if (
+            pc_ok
+            and pc_ok.get("class_name") == "playerController_C"
+            and clock_ok
+            and trains_ok
+            and time.time() - self.last_scan < 15.0
+        ):
+            return
+        if time.time() - self.last_scan < 2.0 and self.last_scan and pc_ok and clock_ok:
+            return
+        wanted = {}
+        for name in SCAN_CLASSES:
+            index = self.name_to_index.get(name)
+            if index is not None:
+                wanted[index] = name
+        found = self._scan_instances(wanted)
+        self.last_scan = time.time()
+        controllers = found.get("playerController_C") or []
+        self.player_controller = controllers[0] if controllers else 0
+        clocks = found.get("GLOBAL_TIME_C") or []
+        self.clock_actor = clocks[0] if clocks else 0
+        tables = found.get("timetable_C") or []
+        self.timetable_actor = tables[0] if tables else 0
+        trains: list[int] = []
+        for name in list(TRAIN_CLASSES) + list(WAGON_CLASSES):
+            trains.extend(found.get(name) or [])
+        self.train_actors = trains
+
+    def _prop(self, obj: int, class_ptr: int, name: str) -> tuple[int, int] | None:
+        return self._class_props(class_ptr).get(name)
+
+    def _possessed_pawn(self) -> int:
+        if not self.player_controller:
+            return 0
+        pc = self._uobj(self.player_controller)
+        if not pc:
+            self.player_controller = 0
+            return 0
+        props = self._class_props(pc["class_ptr"])
+        for key in ("AcknowledgedPawn", "Pawn"):
+            if key in props:
+                pawn = self.u64(self.player_controller + props[key][0])
+                if pawn:
+                    return pawn
+        return 0
+
+    def _vec3(self, addr: int) -> Vec3:
+        data = self.read(addr, 24)
+        if len(data) != 24:
+            return Vec3()
+        x, y, z = struct.unpack("<ddd", data)
+        return Vec3(x=x, y=y, z=z)
+
+    def _read_train_actor(self, pawn: int) -> TrainTelemetry:
+        train = TrainTelemetry()
+        parsed = self._uobj(pawn) if pawn else None
+        if not parsed or parsed.get("class_name") not in TRAIN_CLASSES | WAGON_CLASSES:
+            return train
+        train.name = parsed["name"]
+        train.class_name = parsed["class_name"]
+        tprops = self._class_props(parsed["class_ptr"])
+        raw_speed = self.f64(pawn + tprops["Speed"][0]) if "Speed" in tprops else None
+        train.speed_cm_s = raw_speed
+        for src, dest in TRAIN_SPEED_FIELDS.items():
+            if src in tprops:
+                setattr(train, dest, cm_s_to_km_h(self.f64(pawn + tprops[src][0])))
+        if "Speedometer" in tprops:
+            needle = self.f64(pawn + tprops["Speedometer"][0])
+            train.speedometer_needle = needle
+            train.speedometer = train.speed
+        max_speed = self.f64(pawn + tprops["Max Speed"][0]) if "Max Speed" in tprops else None
+        possessed = bool(self.u8(pawn + tprops["isPossess?"][0])) if "isPossess?" in tprops else False
+        if max_speed:
+            train.max_speed = cm_s_to_km_h(max_speed)
+        elif possessed and "Pawn Max Speed" in tprops:
+            train.max_speed = cm_s_to_km_h(self.f64(pawn + tprops["Pawn Max Speed"][0]))
+        elif "AI Max Speed" in tprops and self.f64(pawn + tprops["AI Max Speed"][0]):
+            train.max_speed = cm_s_to_km_h(self.f64(pawn + tprops["AI Max Speed"][0]))
+        elif "Pawn Max Speed" in tprops:
+            train.max_speed = cm_s_to_km_h(self.f64(pawn + tprops["Pawn Max Speed"][0]))
+        else:
+            train.max_speed = max_speed
+        for src, dest in TRAIN_FLOATS.items():
+            if src in tprops:
+                setattr(train, dest, self.f64(pawn + tprops[src][0]))
+        for src, dest in TRAIN_FLOATS32.items():
+            if src in tprops:
+                setattr(train, dest, self.f32(pawn + tprops[src][0]))
+        if "desired_speed" in tprops:
+            train.desired_speed = cm_s_to_km_h(self.f64(pawn + tprops["desired_speed"][0]))
+        if "Positive Speed" in tprops:
+            train.positive_speed = cm_s_to_km_h(self.f64(pawn + tprops["Positive Speed"][0]))
+        for src, dest in TRAIN_BOOLS.items():
+            if src in tprops:
+                value = self.u8(pawn + tprops[src][0])
+                setattr(train, dest, None if value is None else bool(value))
+        left_geo = self._door_side_open(pawn, tprops, "doors_leve")
+        right_geo = self._door_side_open(pawn, tprops, "doors_prave")
+        if left_geo is not None:
+            train.left_door_open = left_geo
+        if right_geo is not None:
+            train.right_door_open = right_geo
+        if train.left_door_open is not None or train.right_door_open is not None:
+            train.door_open = bool(train.left_door_open) or bool(train.right_door_open)
+        for src, dest in TRAIN_INTS.items():
+            if src in tprops:
+                setattr(train, dest, self.i32(pawn + tprops[src][0]))
+        if "headlight_state" in tprops:
+            train.headlight_state = self.u8(pawn + tprops["headlight_state"][0])
+        for src, dest in TRAIN_NAMES.items():
+            if src in tprops and getattr(train, dest) is None:
+                setattr(train, dest, self._fname_value(pawn + tprops[src][0]))
+        if "Destinace" in tprops:
+            train.destination = self._ftext_value(pawn + tprops["Destinace"][0])
+        if "Route Code" in tprops:
+            train.route_code = self._ftext_value(pawn + tprops["Route Code"][0]) or self._fname_value(
+                pawn + tprops["Route Code"][0]
+            )
+        if "train_location" in tprops:
+            train.position = self._aligned_location(pawn, tprops)
+        world = self._train_world_position(pawn, tprops)
+        if world.x is not None and world.y is not None:
+            train.world_position = world
+            mapped = world_to_lonlat(world.x, world.y)
+            if mapped:
+                train.map_lon, train.map_lat = mapped
+        for rot_name in ("Move_Train_rotator", "edited_Train_rotator", "New Rotation"):
+            if rot_name in tprops and tprops[rot_name][1] >= 24:
+                train.rotation = self._vec3(pawn + tprops[rot_name][0])
+                break
+        spline_actor = 0
+        if "current_splineBP_actor_front" in tprops:
+            spline_actor = self.u64(pawn + tprops["current_splineBP_actor_front"][0])
+        spline_obj = self._uobj(spline_actor) if spline_actor else None
+        if spline_obj:
+            train.spline_name = spline_obj["name"]
+            train.spline_class = spline_obj["class_name"]
+        if "current_splineBP_actor_back" in tprops:
+            back_actor = self.u64(pawn + tprops["current_splineBP_actor_back"][0])
+            back_obj = self._uobj(back_actor) if back_actor else None
+            if back_obj:
+                train.spline_back_name = back_obj["name"]
+        train.sequence_number = self._sequence_number(pawn, tprops)
+        train.cabin_clock = self._cabin_clock(pawn, tprops)
+        hud_passengers = None
+        if "HUDtrain" in tprops:
+            hud_passengers = self._hud_widget_text(self.u64(pawn + tprops["HUDtrain"][0]), "passengers")
+        if hud_passengers and hud_passengers.isdigit():
+            train.passengers = int(hud_passengers)
+        hud_name = None
+        if "HUDtrain" in tprops:
+            hud = self.u64(pawn + tprops["HUDtrain"][0])
+            hud_name = self._hud_station_name(hud)
+        if train.station_id is None and hud_name and hud_name != "name":
+            train.station_id = hud_name
+        if "timetable" in tprops:
+            table = self.u64(pawn + tprops["timetable"][0])
+            if table:
+                self.timetable_actor = table
+        return train
+
+    def _read_all_trains(self, possessed: int) -> list[TrainTelemetry]:
+        trains: list[TrainTelemetry] = []
+        seen: set[int] = set()
+        for addr in self.train_actors:
+            if addr in seen:
+                continue
+            seen.add(addr)
+            parsed = self._uobj(addr)
+            if not parsed or parsed.get("class_name") not in TRAIN_CLASSES:
+                continue
+            item = self._read_train_actor(addr)
+            if item.class_name:
+                if possessed and addr == possessed:
+                    item.possessed = True
+                trains.append(item)
+        trains.sort(key=lambda item: (not bool(item.possessed), item.name or ""))
+        return trains
+
+    def _read_consist(self, pawn: int) -> list[ConsistVehicle]:
+        parsed = self._uobj(pawn) if pawn else None
+        if not parsed:
+            return []
+        tprops = self._class_props(parsed["class_ptr"])
+        key = "Vagons" if "Vagons" in tprops else "parent_Vagons" if "parent_Vagons" in tprops else None
+        if key is None:
+            return []
+        raw = self.read(pawn + tprops[key][0], 16)
+        if len(raw) != 16:
+            return []
+        ptr, num, _maximum = struct.unpack("<Qii", raw)
+        if not ptr or num <= 0 or num > 16:
+            return []
+        vehicles: list[ConsistVehicle] = []
+        for index in range(num):
+            addr = self.u64(ptr + index * 8)
+            item = self._uobj(addr) if addr else None
+            if not item:
+                continue
+            vehicle = ConsistVehicle(name=item["name"], class_name=item["class_name"])
+            props = self._class_props(item["class_ptr"])
+            if "train_location" in props:
+                vehicle.position = self._aligned_location(addr, props)
+            vehicle.left_door_open = self._door_side_open(addr, props, "doors_leve")
+            vehicle.right_door_open = self._door_side_open(addr, props, "doors_prave")
+            if vehicle.left_door_open is None and "IsLeftDoorOpen?" in props:
+                raw_left = self.u8(addr + props["IsLeftDoorOpen?"][0])
+                vehicle.left_door_open = None if raw_left is None else bool(raw_left)
+            if vehicle.right_door_open is None and "IsRightDoorOpen?" in props:
+                raw_right = self.u8(addr + props["IsRightDoorOpen?"][0])
+                vehicle.right_door_open = None if raw_right is None else bool(raw_right)
+            vehicle.possessed = bool(parsed and item["name"] == parsed["name"])
+            vehicles.append(vehicle)
+        return annotate_consist(vehicles)
+
+    def _hud_widget_text(self, hud: int, key: str) -> str | None:
+        parsed = self._uobj(hud) if hud else None
+        if not parsed:
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if key not in props:
+            return None
+        widget = self.u64(hud + props[key][0])
+        widget_obj = self._uobj(widget) if widget else None
+        if not widget_obj:
+            return None
+        wprops = self._class_props(widget_obj["class_ptr"])
+        if "Text" not in wprops:
+            return None
+        return self._ftext_value(widget + wprops["Text"][0])
+
+    def _read_hud(self, pawn: int) -> HudTelemetry:
+        hud = HudTelemetry()
+        parsed = self._uobj(pawn) if pawn else None
+        if not parsed:
+            return hud
+        tprops = self._class_props(parsed["class_ptr"])
+        if "HUDtrain" not in tprops:
+            return hud
+        widget = self.u64(pawn + tprops["HUDtrain"][0])
+        hud.speed_text = self._hud_widget_text(widget, "Speed")
+        hud.limit_text = self._hud_widget_text(widget, "Limit")
+        hud.station_text = self._hud_widget_text(widget, "stanice_name")
+        hud.passengers_text = self._hud_widget_text(widget, "passengers")
+        hud.ars_text = self._hud_widget_text(widget, "ars_text")
+        return hud
+
+    def _wagon_positions(self, actor: int, props: dict[str, tuple[int, int]]) -> list[Vec3]:
+        key = "Vagons" if "Vagons" in props else "parent_Vagons" if "parent_Vagons" in props else None
+        if key is None:
+            return []
+        raw = self.read(actor + props[key][0], 16)
+        if len(raw) != 16:
+            return []
+        ptr, num, _maximum = struct.unpack("<Qii", raw)
+        if not ptr or num <= 0 or num > 16:
+            return []
+        positions: list[Vec3] = []
+        for index in range(num):
+            addr = self.u64(ptr + index * 8)
+            item = self._uobj(addr) if addr else None
+            if not item or item.get("class_name") not in WAGON_CLASSES:
+                continue
+            wprops = self._class_props(item["class_ptr"])
+            if "train_location" in wprops:
+                positions.append(self._vec3(addr + wprops["train_location"][0]))
+        return positions
+
+    def _spline_geom(self, actor: int) -> dict[str, Any] | None:
+        cached = self.spline_cache.get(actor)
+        if cached and self._uobj(actor):
+            return cached
+        parsed = self._uobj(actor) if actor else None
+        if not parsed:
+            self.spline_cache.pop(actor, None)
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if "RootComponent" not in props or "Spline" not in props:
+            return None
+        root = self.u64(actor + props["RootComponent"][0])
+        spline = self.u64(actor + props["Spline"][0])
+        root_obj = self._uobj(root) if root else None
+        spline_obj = self._uobj(spline) if spline else None
+        if not root_obj or not spline_obj:
+            return None
+        rprops = self._class_props(root_obj["class_ptr"])
+        sprops = self._class_props(spline_obj["class_ptr"])
+        if "RelativeLocation" not in rprops or "RelativeRotation" not in rprops or "SplineCurves" not in sprops:
+            return None
+        loc = self._vec3(root + rprops["RelativeLocation"][0])
+        rot = self._vec3(root + rprops["RelativeRotation"][0])
+        off, size = sprops["SplineCurves"]
+        curves = self.read(spline + off, size)
+        if len(curves) < 16:
+            return None
+        ptr, num, _maximum = struct.unpack_from("<Qii", curves, 0)
+        points: list[tuple[float, float, float]] = []
+        if ptr and 0 < num < 800:
+            for index in range(num):
+                chunk = self.read(ptr + index * 88, 32)
+                if len(chunk) < 32:
+                    break
+                points.append(struct.unpack_from("<ddd", chunk, 8))
+        if len(points) < 2 or loc.x is None or loc.y is None or rot.y is None:
+            return None
+        max_abs = max(max(abs(pt[0]), abs(pt[1])) for pt in points)
+        use_local = not (math.hypot(loc.x, loc.y) < 1000 and max_abs > 50000)
+        geom = {
+            "points": points,
+            "root": loc,
+            "yaw": rot.y,
+            "use_local": use_local,
+        }
+        self.spline_cache[actor] = geom
+        return geom
+
+    def _point_at_distance(
+        self, points: list[tuple[float, float, float]], distance: float
+    ) -> tuple[float, float, float] | None:
+        if not points:
+            return None
+        if distance <= 0:
+            return points[0]
+        travelled = 0.0
+        for start, end in zip(points, points[1:]):
+            segment = math.dist(start, end)
+            if travelled + segment >= distance:
+                t = 0.0 if segment == 0 else (distance - travelled) / segment
+                return tuple(start[i] + (end[i] - start[i]) * t for i in range(3))
+            travelled += segment
+        return points[-1]
+
+    def _train_world_position(self, actor: int, props: dict[str, tuple[int, int]]) -> Vec3:
+        if "current_splineBP_actor_front" not in props:
+            return Vec3()
+        spline_actor = self.u64(actor + props["current_splineBP_actor_front"][0])
+        geom = self._spline_geom(spline_actor) if spline_actor else None
+        if not geom:
+            return Vec3()
+        distance = None
+        if "Front Whell Distance" in props:
+            distance = self.f64(actor + props["Front Whell Distance"][0])
+        if distance is None and "Distance Detect Front" in props:
+            distance = self.f32(actor + props["Distance Detect Front"][0])
+        point = self._point_at_distance(geom["points"], float(distance or 0.0))
+        if point is None:
+            return Vec3()
+        lx, ly, lz = point
+        if geom["use_local"]:
+            yaw = math.radians(float(geom["yaw"]))
+            root = geom["root"]
+            wx = float(root.x) + lx * math.cos(yaw) - ly * math.sin(yaw)
+            wy = float(root.y) + lx * math.sin(yaw) + ly * math.cos(yaw)
+            wz = float(root.z or 0.0) + lz
+            return Vec3(x=wx, y=wy, z=wz)
+        return Vec3(x=lx, y=ly, z=lz)
+
+    def _actor_array(self, addr: int) -> list[int]:
+        raw = self.read(addr, 16)
+        if len(raw) != 16:
+            return []
+        ptr, num, _maximum = struct.unpack("<Qii", raw)
+        if not ptr or num <= 0 or num > 32:
+            return []
+        return [self.u64(ptr + index * 8) for index in range(num)]
+
+    def _component_location(self, component: int) -> tuple[float, float, float] | None:
+        parsed = self._uobj(component) if component else None
+        if not parsed:
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if "RelativeLocation" not in props:
+            return None
+        loc = self._vec3(component + props["RelativeLocation"][0])
+        if loc.x is None or loc.y is None or loc.z is None:
+            return None
+        return (loc.x, loc.y, loc.z)
+
+    def _door_leaves_open(self, door: int) -> bool | None:
+        parsed = self._uobj(door) if door else None
+        if not parsed:
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        moved = False
+        checked = False
+        for leaf_name, default_name in (
+            ("DoorLeft", "doorLeft_default_loc"),
+            ("DoorRight", "doorRight_default_loc"),
+        ):
+            if leaf_name not in props or default_name not in props:
+                continue
+            leaf = self.u64(door + props[leaf_name][0])
+            current = self._component_location(leaf)
+            default = self._vec3(door + props[default_name][0])
+            if current is None or default.x is None or default.y is None or default.z is None:
+                continue
+            checked = True
+            delta = math.dist(current, (default.x, default.y, default.z))
+            if delta > 8.0:
+                moved = True
+        if not checked:
+            return None
+        return moved
+
+    def _door_side_open(self, actor: int, props: dict[str, tuple[int, int]], key: str) -> bool | None:
+        if key not in props:
+            return None
+        opened = False
+        checked = False
+        for door in self._actor_array(actor + props[key][0]):
+            state = self._door_leaves_open(door)
+            if state is None:
+                continue
+            checked = True
+            opened = opened or state
+        if not checked:
+            return None
+        return opened
+
+    def _aligned_location(self, actor: int, props: dict[str, tuple[int, int]]) -> Vec3:
+        location = self._vec3(actor + props["train_location"][0])
+        parsed = self._uobj(actor)
+        if not parsed or parsed.get("class_name") not in TRAIN_CLASSES:
+            return location
+        return align_consist_position(location, self._wagon_positions(actor, props))
+
+    def _sequence_number(self, pawn: int, tprops: dict[str, tuple[int, int]]) -> str | None:
+        if "Poradove_cislo" not in tprops:
+            return None
+        component = self.u64(pawn + tprops["Poradove_cislo"][0])
+        parsed = self._uobj(component) if component else None
+        if not parsed:
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if "Text" not in props:
+            return None
+        return self._ftext_value(component + props["Text"][0])
+
+    def _cabin_clock(self, pawn: int, tprops: dict[str, tuple[int, int]]) -> str | None:
+        if "BP_LCDClock_edit" not in tprops:
+            return None
+        child = self.u64(pawn + tprops["BP_LCDClock_edit"][0])
+        child_obj = self._uobj(child) if child else None
+        if not child_obj:
+            return None
+        cprops = self._class_props(child_obj["class_ptr"])
+        if "ChildActor" not in cprops:
+            return None
+        actor = self.u64(child + cprops["ChildActor"][0])
+        actor_obj = self._uobj(actor) if actor else None
+        if not actor_obj:
+            return None
+        aprops = self._class_props(actor_obj["class_ptr"])
+        needed = ("CustomTimeCacheHour", "CustomTimeCacheMinute", "CustomTimeCacheSecond")
+        if not all(name in aprops for name in needed):
+            return None
+        hour = self.i32(actor + aprops["CustomTimeCacheHour"][0])
+        minute = self.i32(actor + aprops["CustomTimeCacheMinute"][0])
+        second = self.i32(actor + aprops["CustomTimeCacheSecond"][0])
+        if hour is None or minute is None or second is None:
+            return None
+        if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59):
+            return None
+        return f"{hour:02d}:{minute:02d}:{second:02d}"
+
+    def _hud_station_name(self, hud: int) -> str | None:
+        parsed = self._uobj(hud) if hud else None
+        if not parsed:
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if "stanice_name" not in props:
+            return None
+        widget = self.u64(hud + props["stanice_name"][0])
+        widget_obj = self._uobj(widget) if widget else None
+        if not widget_obj:
+            return None
+        wprops = self._class_props(widget_obj["class_ptr"])
+        if "Text" not in wprops:
+            return None
+        return self._ftext_value(widget + wprops["Text"][0])
+
+    def _read_clock(self) -> ClockTelemetry:
+        clock = ClockTelemetry()
+        parsed = self._uobj(self.clock_actor) if self.clock_actor else None
+        if not parsed:
+            return clock
+        props = self._class_props(parsed["class_ptr"])
+        if "Current Time" in props:
+            ticks_data = self.read(self.clock_actor + props["Current Time"][0], 8)
+            if len(ticks_data) == 8:
+                clock.current_time = format_timespan(struct.unpack("<q", ticks_data)[0])
+        if "isMetroOpen?" in props:
+            value = self.u8(self.clock_actor + props["isMetroOpen?"][0])
+            clock.metro_open = None if value is None else bool(value)
+        return clock
+
+    def _read_timetable(self, train: TrainTelemetry) -> TimetableTelemetry:
+        table = TimetableTelemetry()
+        parsed = self._uobj(self.timetable_actor) if self.timetable_actor else None
+        if not parsed or parsed.get("class_name") != "timetable_C":
+            if train.station_id:
+                table.station_name = train.station_id
+            return table
+        props = self._class_props(parsed["class_ptr"])
+        addr = parsed["addr"]
+        if "stanice_name" in props:
+            table.station_name = self._fname_value(addr + props["stanice_name"][0])
+        if "starting_station" in props:
+            table.starting_station = self._fname_value(addr + props["starting_station"][0])
+        if "konecna_current" in props:
+            table.terminal_current = self._fname_value(addr + props["konecna_current"][0])
+        if "smer1" in props:
+            value = self.u8(addr + props["smer1"][0])
+            table.direction_smer1 = None if value is None else bool(value)
+        if "Body" in props:
+            table.delay_score = self.f64(addr + props["Body"][0])
+        for src, dest in (("prijezd_time", "arrival_time"), ("odjezd_time", "departure_time")):
+            if src in props:
+                data = self.read(addr + props[src][0], 8)
+                if len(data) == 8:
+                    setattr(table, dest, format_timespan(struct.unpack("<q", data)[0]))
+        return table
+
+
+class LiveSource:
+    def __init__(self) -> None:
+        self._reader = LiveReader()
+
+    def read(self) -> TelemetrySnapshot:
+        return self._reader.snapshot()

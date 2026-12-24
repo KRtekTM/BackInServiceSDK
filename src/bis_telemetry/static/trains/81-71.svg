@@ -1,0 +1,348 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+<svg xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://web.resource.org/cc/" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:svg="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns1="http://sozi.baierouge.fr" id="svg6738" viewBox="0 0 3195.3 87.5" version="1.0" inkscape:version="0.91 r13725">
+  <defs id="defs6740">
+    <linearGradient id="linearGradient11041" y2="801.88" xlink:href="#linearGradient5924" gradientUnits="userSpaceOnUse" x2="789" y1="801.88" x1="783.87"/>
+    <linearGradient id="linearGradient11039" y2="792.12" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="341.38" gradientTransform="matrix(-1,0,0,1,1126,0)" y1="791.25" x1="334.12"/>
+    <radialGradient id="radialGradient11037" xlink:href="#linearGradient4136" gradientUnits="userSpaceOnUse" cy="770.15" cx="351.35" gradientTransform="matrix(-.22288 1.4087 -.89102 -.14098 1109.3 389.13)" r="8.625"/>
+    <radialGradient id="radialGradient11035" xlink:href="#linearGradient4136" gradientUnits="userSpaceOnUse" cy="770.15" cx="351.35" gradientTransform="matrix(.22288 1.4087 .89102 -.14098 16.69 389.13)" r="8.625"/>
+    <linearGradient id="linearGradient11033" y2="771.62" xlink:href="#linearGradient4747" gradientUnits="userSpaceOnUse" x2="351.88" gradientTransform="translate(-1126)" y1="771.62" x1="342.25"/>
+    <linearGradient id="linearGradient11031" y2="771.62" xlink:href="#linearGradient4747" gradientUnits="userSpaceOnUse" x2="351.88" y1="771.62" x1="342.25"/>
+    <linearGradient id="linearGradient5924">
+      <stop id="stop5926" style="stop-color:#292929" offset="0"/>
+      <stop id="stop5928" style="stop-color:#393939" offset="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient11015" y2="792.12" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="341.38" y1="791.25" x1="334.12"/>
+    <linearGradient id="linearGradient4624">
+      <stop id="stop4626" style="stop-color:#adc6de" offset="0"/>
+      <stop id="stop4628" style="stop-color:#c6d6e7" offset=".49549"/>
+      <stop id="stop4630" style="stop-color:#adc6de" offset="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient4136">
+      <stop id="stop4434" style="stop-color:#737373" offset="0"/>
+      <stop id="stop4140" style="stop-color:#434343" offset="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient4747">
+      <stop id="stop4749" style="stop-color:#5d5d5d" offset="0"/>
+      <stop id="stop4755" style="stop-color:#737373" offset="1"/>
+    </linearGradient>
+    <linearGradient id="linearGradient7056" y2="507.25" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="360.96" gradientTransform="matrix(.67857 0 0 .79762 148.11 102.97)" y1="503.25" x1="349.25"/>
+    <linearGradient id="linearGradient7060" y2="794" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="-1488.4" y1="790.75" x1="-1493.4"/>
+    <linearGradient id="linearGradient7062" y2="508.5" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="358.75" gradientTransform="translate(0,288)" y1="503.25" x1="349.25"/>
+    <linearGradient id="linearGradient7064" y2="795.62" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="453.62" y1="788" x1="448.75"/>
+    <linearGradient id="linearGradient7066" y2="781.75" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="-441.38" y1="786.75" x1="-444"/>
+    <radialGradient id="radialGradient7072" xlink:href="#linearGradient4136" gradientUnits="userSpaceOnUse" cy="770.15" cx="351.35" gradientTransform="matrix(.22288 1.4087 .89102 -.14098 14.336 389.13)" r="8.625"/>
+    <linearGradient id="linearGradient7078" y2="792.12" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="341.38" gradientTransform="matrix(-1 0 0 1 1123.2 0)" y1="791.25" x1="334.12"/>
+    <linearGradient id="linearGradient7080" y2="781.75" xlink:href="#linearGradient4624" gradientUnits="userSpaceOnUse" x2="-441.38" gradientTransform="translate(352.25 -.00018313)" y1="786.75" x1="-444"/>
+  </defs>
+  <g id="layer1" transform="translate(2266.2 -328.61)">
+    <g id="g27122" transform="matrix(1.3889 0 0 1.3889 -1189.4 -367.03)">
+      <g id="g7657" transform="translate(737.06 -264.89)">
+        <use id="use33484" xlink:href="#metro-train-middle-waggon" transform="translate(-462)" height="608" width="1024" y="0" x="0"/>
+        <g id="metro-train-first-waggon">
+          <g id="g5967">
+            <path id="rect4905" style="fill:#e7e7e7" d="m196.97 1050.6c-1.5 0-2.69 1.2-2.69 2.6v0.5h-14.25c2.29 0 4.19 1.9 4.19 4.2v23.6c0 2.3-1.9 4.1-4.19 4.1h-2.06v36.2h19 587.34 19.35v-68.1h-16.66v-0.5c0-1.4-1.19-2.6-2.69-2.6h-587.34zm-2 3.1h13.91c2.28 0 4.15 1.9 4.15 4.2v23.6c0 2.3-1.87 4.1-4.15 4.1h-13.91c-2.29 0-4.16-1.8-4.16-4.1v-23.6c0-2.3 1.87-4.2 4.16-4.2zm50 0h31.25c4.78 0 8.69 3.9 8.69 8.7v51.4l-1.38 1.4h-45.84l-1.41-1.4v-51.4c0-4.8 3.9-8.7 8.69-8.7zm66.69 0h49.62c2.29 0 4.19 1.9 4.19 4.2v5.5 2.8 15.3c0 2.3-1.9 4.1-4.19 4.1h-49.62c-2.29 0-4.19-1.8-4.19-4.1v-15.3-2.8-5.5c0-2.3 1.9-4.2 4.19-4.2zm85.75 0h31.25c4.78 0 8.68 3.9 8.68 8.7v51.4l-1.4 1.4h-45.82l-1.4-1.4v-51.4c0-4.8 3.9-8.7 8.69-8.7zm66.65 0h49.66c2.28 0 4.19 1.9 4.19 4.2v5.5 2.8 15.3c0 2.3-1.91 4.1-4.19 4.1h-49.66c-2.28 0-4.15-1.8-4.15-4.1v-15.3-2.8-5.5c0-2.3 1.87-4.2 4.15-4.2zm85.44 0h31.25c4.79 0 8.66 3.9 8.66 8.7v51.4l-1.38 1.4h-45.84l-1.38-1.4v-51.4c0-4.8 3.91-8.7 8.69-8.7zm67 0h49.66c2.28 0 4.15 1.9 4.15 4.2v5.5 2.8 15.3c0 2.3-1.87 4.1-4.15 4.1h-49.66c-2.28 0-4.16-1.8-4.16-4.1v-15.3-2.8-5.5c0-2.3 1.88-4.2 4.16-4.2zm85.06 0h31.25c4.79 0 8.69 3.9 8.69 8.7v51.4l-1.38 1.4h-45.84l-1.37-1.4v-51.4c0-4.8 3.87-8.7 8.65-8.7z" transform="matrix(.72 0 0 .72 209.62 21.09)"/>
+            <g id="g5956">
+              <rect id="rect4666" style="fill:#9c9c9c" height="4.75" width="443.25" y="803" x="337.75"/>
+              <g id="g5005">
+                <path id="rect5001" style="fill:#cecece" d="m213.03 1076.4v3h23.25v-3h-23.25zm71.88 0v3h22.56v-3h-22.56zm80.56 0v3h23.25v-3h-23.25zm71.87 0v3h22.57v-3h-22.57zm80.57 0v3h22.9v-3h-22.9zm71.5 0v3h22.93v-3h-22.93zm80.9 0v3h22.6v-3h-22.6zm71.19 0v3h23.28v-3h-23.28z" transform="matrix(.72 0 0 .72 209.62 21.09)"/>
+                <path id="rect5003" style="fill:#cecece" d="m213.03 1060.1v3h23.25v-0.7c0-0.8 0.12-1.6 0.31-2.3h-23.56zm71.56 0c0.2 0.7 0.32 1.5 0.32 2.3v0.7h22.56v-3h-22.88zm80.88 0v3h23.25v-0.7c0-0.8 0.12-1.6 0.31-2.3h-23.56zm71.56 0c0.2 0.7 0.31 1.5 0.31 2.3v0.7h22.57v-3h-22.88zm80.88 0v3h22.9v-0.7c0-0.8 0.12-1.6 0.31-2.3h-23.21zm71.21 0c0.2 0.7 0.29 1.5 0.29 2.3v0.7h22.93v-3h-23.22zm81.19 0v3h22.6v-0.7c0-0.8 0.08-1.6 0.28-2.3h-22.88zm70.88 0c0.19 0.7 0.31 1.5 0.31 2.3v0.7h23.28v-3h-23.59z" transform="matrix(.72 0 0 .72 209.62 21.09)"/>
+                <path id="path8685" style="fill:#7b5252" d="m386 491.75c-3.45 0-6.25 2.8-6.25 6.25v37l1 1h33l1-1v-37c0-3.45-2.8-6.25-6.25-6.25h-22.5zm0 2h22.5c2.37 0 4.25 1.88 4.25 4.25v36h-31v-36c0-2.37 1.88-4.25 4.25-4.25z" transform="translate(328.75 288)"/>
+              </g>
+              <g id="g5009">
+                <rect id="rect4983" style="fill:#cecece" height="2.125" width="433.75" y="824.12" x="342.5"/>
+                <rect id="rect4985" style="fill:#cecece" height="2.125" width="433.75" y="819.38" x="342.5"/>
+                <rect id="rect4987" style="fill:#cecece" height="2.125" width="433.75" y="814.88" x="342.5"/>
+                <rect id="rect4989" style="fill:#cecece" height="2.125" width="433.75" y="810.12" x="342.5"/>
+              </g>
+              <rect id="rect5064" style="fill:#cecece" transform="rotate(-90)" height="2.125" width="21" y="337.75" x="-828.75"/>
+            </g>
+            <g id="g4950">
+              <path id="rect4668" style="fill:#9c9c9c" d="m350.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v5.47h11.75v-0.31c0-1.08 0.86-1.94 1.94-1.94h422.87c1.08 0 1.94 0.86 1.94 1.94v0.31h12v-5.47c0-4.72-5.69-8.53-12.75-8.53h-425z"/>
+              <path id="rect4907" style="fill:#5a5a5a" d="m349.31 775c-1.25 0-2.28 1.01-2.31 2.25h-9.25v2.5h9.25 0.25 2.25v-0.31c0-1.08 0.86-1.94 1.94-1.94h422.87c1.08 0 1.94 0.86 1.94 1.94v0.31h2.5 9.5v-2.5h-9.5c-0.03-1.24-1.06-2.25-2.31-2.25h-427.13z"/>
+              <g id="g4881">
+                <g id="g4855">
+                  <g id="g4771">
+                    <rect id="rect4745" style="fill:url(#linearGradient11031)" height="2.25" width="220.75" y="770.5" x="342.25"/>
+                    <rect id="rect4767" style="fill:url(#linearGradient11033)" transform="scale(-1,1)" height="2.25" width="220.75" y="770.5" x="-783.75"/>
+                  </g>
+                  <g id="g4841">
+                    <rect id="rect4811" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="379.75"/>
+                    <rect id="rect4819" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="412.25"/>
+                    <rect id="rect4821" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="445"/>
+                    <rect id="rect4823" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="477.75"/>
+                    <rect id="rect4825" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="510.25"/>
+                    <rect id="rect4827" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="543"/>
+                    <rect id="rect4829" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="575.75"/>
+                    <rect id="rect4831" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="608.25"/>
+                    <rect id="rect4833" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="641"/>
+                    <rect id="rect4835" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="673.75"/>
+                    <rect id="rect4837" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="706.25"/>
+                    <rect id="rect4839" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="739"/>
+                  </g>
+                </g>
+                <g id="g4737">
+                  <path id="path4719" style="fill:url(#radialGradient11035)" d="m771 765.75c7.06 0 12.75 3.81 12.75 8.53v3.28h4.5v-3.28c0-4.72-5.69-8.53-12.75-8.53h-4.5z"/>
+                  <path id="path4695" style="fill:url(#radialGradient11037)" d="m350.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v3.28h4.5v-3.28c0-4.72 5.69-8.53 12.75-8.53h-4.5z"/>
+                </g>
+              </g>
+            </g>
+            <path id="rect3881" style="fill:#424242" d="m336.75 791.44c-0.69 0-1.25 0.56-1.25 1.25v20.75c0 0.69 0.56 1.25 1.25 1.25h1v-23.25h-1z"/>
+          </g>
+          <g id="g5618">
+            <g id="g5538">
+              <g id="metro-train-doors-closed" transform="translate(328.75 288)">
+                <g id="metro-train-doors-left">
+                  <g id="g5884">
+                    <path id="rect5886" style="fill:#ff0000" d="m695.66 1056.5l-2 55.9h23.96v-55.9h-21.96zm6.25 1.7h7.65c2.29 0 4.16 1.9 4.16 4.2v17.7c0 2.3-1.87 4.1-4.16 4.1h-7.65c-2.29 0-4.16-1.8-4.16-4.1v-17.7c0-2.3 1.87-4.2 4.16-4.2z" transform="matrix(.72 0 0 .72 -119.13 -266.91)"/>
+                    <g id="g5888">
+                      <rect id="rect5890" style="opacity:.5;fill:url(#linearGradient7056)" rx=".097143" ry=".097143" height="16.75" width="9.5" y="496" x="384.25"/>
+                      <path id="path5892" style="fill:#635252" d="m386.25 495c-1.64 0-3 1.36-3 3v12.75c0 1.64 1.36 3 3 3h5.5c1.64 0 3-1.36 3-3v-12.75c0-1.64-1.36-3-3-3h-5.5zm0 2h5.5c0.57 0 1 0.43 1 1v12.75c0 0.57-0.43 1-1 1h-5.5c-0.57 0-1-0.43-1-1v-12.75c0-0.57 0.43-1 1-1z"/>
+                    </g>
+                    <rect id="rect5894" style="fill:#efd610" height="4.75" width="14.375" y="515" x="381.75"/>
+                  </g>
+                  <rect id="rect5896" style="fill:#424242" height="40.25" width="2.25" y="493.75" x="396.13"/>
+                </g>
+                <g id="metro-train-doors-right">
+                  <g id="g5900" transform="matrix(-1 0 0 1 794.5 0)">
+                    <path id="rect5902" style="fill:#ff0000" d="m718.75 1056.5v55.9h21.97l-2-55.9h-19.97zm6.09 1.7h7.63c2.28 0 4.19 1.9 4.19 4.2v17.7c0 2.3-1.91 4.1-4.19 4.1h-7.63c-2.28 0-4.18-1.8-4.18-4.1v-17.7c0-2.3 1.9-4.2 4.18-4.2z" transform="matrix(-.72 0 0 .72 913.63 -266.91)"/>
+                    <g id="g5904" transform="matrix(-1,0,0,1,778,0)">
+                      <rect id="rect5906" style="opacity:.5;fill:url(#linearGradient7056)" rx=".097143" ry=".097143" height="16.75" width="9.5" y="496" x="384.25"/>
+                      <path id="path5908" style="fill:#635252" d="m386.25 495c-1.64 0-3 1.36-3 3v12.75c0 1.64 1.36 3 3 3h5.5c1.64 0 3-1.36 3-3v-12.75c0-1.64-1.36-3-3-3h-5.5zm0 2h5.5c0.57 0 1 0.43 1 1v12.75c0 0.57-0.43 1-1 1h-5.5c-0.57 0-1-0.43-1-1v-12.75c0-0.57 0.43-1 1-1z"/>
+                    </g>
+                    <rect id="rect5910" style="fill:#efd610" height="4.75" width="14.375" y="515" x="381.75"/>
+                  </g>
+                  <rect id="rect5912" style="fill:#424242" height="40.25" width="2.25" y="493.75" x="396.13"/>
+                </g>
+                <path id="path5914" style="fill:#7b5252" d="m386 491.75c-3.45 0-6.25 2.8-6.25 6.25v37l1 1h33l1-1v-37c0-3.45-2.8-6.25-6.25-6.25h-22.5zm0 2h22.5c2.37 0 4.25 1.88 4.25 4.25v36h-31v-36c0-2.37 1.88-4.25 4.25-4.25z"/>
+              </g>
+              <rect id="rect5698" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="379.75"/>
+              <rect id="rect5701" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="489.5"/>
+              <rect id="rect5703" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="599"/>
+              <rect id="rect5705" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="708.5"/>
+              <g id="metro-train-driver-door" transform="translate(2258.8 .000061035)">
+                <path id="path7486" style="fill:#e7e7e7" d="m-1498.1 779.75c-1.6 0-2.9 1.32-2.9 2.94v42.56 1h1 16.5 1v-1-42.56c0-1.62-1.3-2.94-2.9-2.94h-12.7z"/>
+                <path id="path7488" style="fill:#848484" d="m-1498.1 779.75c-1.6 0-2.9 1.32-2.9 2.94v42.56 1h1 16.5 1v-1-42.56c0-1.62-1.3-2.94-2.9-2.94h-12.7zm0 2h12.7c0.5 0 0.9 0.4 0.9 0.94v39.06h-14.5v-39.06c0-0.54 0.4-0.94 0.9-0.94z"/>
+                <rect id="rect7490" style="fill:url(#linearGradient7060)" rx=".078929" ry=".078929" height="19" width="11.875" y="783" x="-1497.6"/>
+                <path id="path7492" style="fill:#635252" d="m-1496 782c-1.4 0-2.6 1.19-2.6 2.62v15.76c0 1.43 1.2 2.62 2.6 2.62h8.6c1.5 0 2.6-1.19 2.6-2.62v-15.76c0-1.43-1.1-2.62-2.6-2.62h-8.6zm0 2h8.6c0.4 0 0.6 0.26 0.6 0.62v15.76c0 0.36-0.2 0.62-0.6 0.62h-8.6c-0.4 0-0.6-0.26-0.6-0.62v-15.76c0-0.36 0.2-0.62 0.6-0.62z"/>
+              </g>
+              <use id="use9747" xlink:href="#metro-train-doors-closed" transform="translate(-109.5)" height="1000" width="800" y="0" x="0"/>
+              <use id="use9749" xlink:href="#metro-train-doors-closed" transform="translate(-219)" height="1000" width="800" y="0" x="0"/>
+              <use id="use9751" xlink:href="#metro-train-doors-closed" transform="translate(-328.75)" height="1000" width="800" y="0" x="0"/>
+            </g>
+            <g id="g5596">
+              <use id="use33332" xlink:href="#metro-train-window" transform="translate(-219.5)" height="608" width="1024" y="0" x="0"/>
+              <g id="metro-train-small-window">
+                <path id="rect15703" style="opacity:.5;fill:url(#linearGradient7062)" d="m350 780.75h10c1.11 0 2 0.89 2 2v17c0 1.11-0.89 2-2 2h-10c-1.11 0-2-0.89-2-2v-17c0-1.11 0.89-2 2-2z"/>
+                <path id="rect5753" style="fill:#848484" d="m350 779.75c-1.64 0-3 1.36-3 3v17c0 1.64 1.36 3 3 3h10c1.64 0 3-1.36 3-3v-17c0-1.64-1.36-3-3-3h-10zm0 2h10c0.57 0 1 0.43 1 1v17c0 0.57-0.43 1-1 1h-10c-0.57 0-1-0.43-1-1v-17c0-0.57 0.43-1 1-1z"/>
+              </g>
+              <use id="use33330" xlink:href="#metro-train-window" transform="translate(-109.75)" height="608" width="1024" y="0" x="0"/>
+              <g id="metro-train-window" transform="translate(219.5)">
+                <path id="path4652" style="opacity:.5;fill:url(#linearGradient7064)" d="m434 779.75c-1.64 0-3 1.36-3 3v4 2 11c0 1.64 1.36 3 3 3h35.75c1.64 0 3-1.36 3-3v-11-2-4c0-1.64-1.36-3-3-3h-35.75z"/>
+                <rect id="rect4654" style="opacity:0.06;fill:url(#linearGradient7066)" transform="scale(-1,1)" height="5" width="16.75" y="781.75" x="-449.75"/>
+                <rect id="rect4656" style="fill:#b5b5ad" height="5" width="2.25" y="781.75" x="449.75"/>
+                <path id="path4658" style="fill:#848484" d="m434 779.75c-1.64 0-3 1.36-3 3v4 2 11c0 1.64 1.36 3 3 3h35.75c1.64 0 3-1.36 3-3v-11-2-4c0-1.64-1.36-3-3-3h-35.75zm0 2h35.75c0.57 0 1 0.43 1 1v4h-37.75v-4c0-0.57 0.43-1 1-1zm-1 7h37.75v11c0 0.57-0.43 1-1 1h-35.75c-0.57 0-1-0.43-1-1v-11z"/>
+              </g>
+              <path id="rect5707" style="opacity:.5;fill:url(#linearGradient11015)" d="m337.75 779.75v23h1.5c1.64 0 3-1.36 3-3v-17c0-1.64-1.36-3-3-3h-1.5z"/>
+              <path id="path5734" style="fill:#848484" d="m337.75 779.75v2h1.5c0.57 0 1 0.43 1 1v17c0 0.57-0.43 1-1 1h-1.5v2h1.5c1.64 0 3-1.36 3-3v-17c0-1.64-1.36-3-3-3h-1.5z"/>
+              <g id="g5947">
+                <path id="rect5920" style="fill:url(#linearGradient11041)" d="m785.75 780.75c-2.08 0-3.75 1.67-3.75 3.75v22.75c0 2.08 1.67 3.75 3.75 3.75h2.5v-30.25h-2.5z"/>
+                <path id="rect5934" style="fill:#424242" d="m785.75 779.75c-2.61 0-4.75 2.14-4.75 4.75v34.75c0 2.61 2.14 4.75 4.75 4.75h2.5v-14h-2.5c-1.54 0-2.75-1.21-2.75-2.75v-22.75c0-1.54 1.21-2.75 2.75-2.75h2.5v-2h-2.5z"/>
+              </g>
+            </g>
+          </g>
+        </g>
+        <g id="metro-train-middle-waggon">
+          <g id="g33348" transform="matrix(.99912 0 0 1 -461.7 0)">
+            <path id="path33350" style="fill:#e7e7e7" d="m-444.69 1050.6c-1.49 0-2.69 1.2-2.69 2.6v0.5h-14.24c2.28 0 4.15 1.9 4.15 4.2v23.6c0 2.3-1.87 4.1-4.15 4.1h-2.1v36.2h621.88v-36.2h-2.07c-2.28 0-4.18-1.8-4.18-4.1v-23.6c0-2.3 1.9-4.2 4.18-4.2h-14.53v-0.5c0-1.4-1.22-2.6-2.72-2.6h-583.53zm-2 3.1h13.88c2.28 0 4.19 1.9 4.19 4.2v23.6c0 2.3-1.91 4.1-4.19 4.1h-13.88c-2.28 0-4.15-1.8-4.15-4.1v-23.6c0-2.3 1.87-4.2 4.15-4.2zm50 0h31.25c4.79 0 8.69 3.9 8.69 8.7v51.4l-1.41 1.4h-45.81l-1.41-1.4v-51.4c0-4.8 3.91-8.7 8.69-8.7zm66.66 0h49.65c2.29 0 4.16 1.9 4.16 4.2v5.5 2.8 15.3c0 2.3-1.87 4.1-4.16 4.1h-49.65c-2.29 0-4.16-1.8-4.16-4.1v-15.3-2.8-5.5c0-2.3 1.87-4.2 4.16-4.2zm85.78 0h31.25c4.78 0 8.66 3.9 8.66 8.7v51.4l-1.38 1.4h-45.84l-1.38-1.4v-51.4c0-4.8 3.9-8.7 8.69-8.7zm66.66 0h49.65c2.29 0 4.16 1.9 4.16 4.2v5.5 2.8 15.3c0 2.3-1.87 4.1-4.16 4.1h-49.65c-2.29 0-4.16-1.8-4.16-4.1v-15.3-2.8-5.5c0-2.3 1.87-4.2 4.16-4.2zm85.402 0h31.25c4.786 0 8.688 3.9 8.688 8.7v51.4l-1.375 1.4h-45.844l-1.371-1.4v-51.4c0-4.8 3.868-8.7 8.652-8.7zm67.032 0h49.656c2.284 0 4.156 1.9 4.156 4.2v5.5 2.8 15.3c0 2.3-1.872 4.1-4.156 4.1h-49.656c-2.285 0-4.188-1.8-4.188-4.1v-15.3-2.8-5.5c0-2.3 1.903-4.2 4.188-4.2zm85.062 0h31.25c4.785 0 8.688 3.9 8.688 8.7v51.4l-1.406 1.4h-45.813l-1.406-1.4v-51.4c0-4.8 3.902-8.7 8.687-8.7zm67.374 0h13.88c2.28 0 4.15 1.9 4.15 4.2v23.6c0 2.3-1.87 4.1-4.15 4.1h-13.88c-2.28 0-4.19-1.8-4.19-4.1v-23.6c0-2.3 1.91-4.2 4.19-4.2z" transform="matrix(.72064 0 0 .72 671.92 21.09)"/>
+            <g id="g33352">
+              <rect id="rect33354" style="fill:#9c9c9c" height="4.75" width="448.15" y="803" x="337.75"/>
+              <g id="g33356">
+                <path id="rect33358" style="fill:#cecece" d="m-428.62 1076.4v3h23.24v-3h-23.24zm71.87 0v3h22.56v-3h-22.56zm80.53 0v3h23.28v-3h-23.28zm71.88 0v3h22.59v-3h-22.59zm80.56 0v3h22.94v-3h-22.94zm71.53 0v3h22.906v-3h-22.906zm80.906 0v3h22.563v-3h-22.563zm71.188 0v3h23.216v-3h-23.216z" transform="matrix(.72064 0 0 .72 671.92 21.09)"/>
+                <path id="rect33360" style="fill:#cecece" d="m-428.62 1060.1v3h23.24v-0.7c0-0.8 0.13-1.6 0.32-2.3h-23.56zm71.56 0c0.19 0.7 0.31 1.5 0.31 2.3v0.7h22.56v-3h-22.87zm80.84 0v3h23.28v-0.7c0-0.8 0.12-1.6 0.32-2.3h-23.6zm71.6 0c0.19 0.7 0.28 1.5 0.28 2.3v0.7h22.59v-3h-22.87zm80.84 0v3h22.94v-0.7c0-0.8 0.08-1.6 0.28-2.3h-23.22zm71.218 0c0.195 0.7 0.312 1.5 0.312 2.3v0.7h22.906v-3h-23.218zm81.218 0v3h22.563v-0.7c0-0.8 0.118-1.6 0.312-2.3h-22.875zm70.875 0c0.195 0.7 0.313 1.5 0.313 2.3v0.7h23.216v-3h-23.529z" transform="matrix(.72064 0 0 .72 671.92 21.09)"/>
+              </g>
+              <g id="g33362">
+                <rect id="rect33364" style="fill:#cecece" height="2.125" width="438.89" y="824.12" x="342.5"/>
+                <rect id="rect33366" style="fill:#cecece" height="2.125" width="438.89" y="819.38" x="342.5"/>
+                <rect id="rect33368" style="fill:#cecece" height="2.125" width="438.89" y="814.88" x="342.5"/>
+                <rect id="rect33370" style="fill:#cecece" height="2.125" width="438.89" y="810.12" x="342.5"/>
+              </g>
+              <rect id="rect33372" style="fill:#cecece" transform="rotate(-90)" height="2.125" width="21" y="337.75" x="-828.75"/>
+              <rect id="rect33374" style="fill:#cecece" transform="rotate(-90)" height="2.125" width="21" y="783.77" x="-828.75"/>
+            </g>
+            <g id="g33376">
+              <path id="path33378" style="fill:#9c9c9c" d="m-111.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v5.47h11.75v-0.31c0-1.08 0.86-1.94 1.94-1.94h420.15c1.08 0 1.94 0.86 1.94 1.94v0.31h11.97v-5.47c0-4.72-5.66-8.53-12.72-8.53h-422.28z" transform="matrix(1.0009 0 0 1 462.11 0)"/>
+              <g id="g33380">
+                <g id="g33382" transform="matrix(.99377 0 0 1 2.1318 0)">
+                  <g id="g33384">
+                    <rect id="rect33386" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="379.94"/>
+                    <rect id="rect33388" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="412.76"/>
+                    <rect id="rect33390" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="445.74"/>
+                    <rect id="rect33392" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="477.75"/>
+                    <rect id="rect33394" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="510.25"/>
+                    <rect id="rect33396" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="543"/>
+                    <rect id="rect33398" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="577.18"/>
+                    <rect id="rect33400" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="610.16"/>
+                    <rect id="rect33402" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="643.14"/>
+                    <rect id="rect33404" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="675.88"/>
+                    <rect id="rect33406" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="708.86"/>
+                    <rect id="rect33408" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="741.85"/>
+                  </g>
+                  <g id="g33410" transform="matrix(1.0009 0 0 1 -.30299 0)">
+                    <rect id="rect33412" style="fill:url(#linearGradient11031)" height="2.25" width="220.75" y="770.5" x="342.25"/>
+                    <rect id="rect33414" style="fill:url(#linearGradient11033)" transform="scale(-1,1)" height="2.25" width="220.75" y="770.5" x="-783.75"/>
+                  </g>
+                </g>
+                <g id="g33416">
+                  <path id="path33418" style="fill:url(#radialGradient7072)" d="m768.65 765.75c7.06 0 12.75 3.81 12.75 8.53v3.28h4.5v-3.28c0-4.72-5.69-8.53-12.75-8.53h-4.5z"/>
+                  <path id="path33420" style="fill:url(#radialGradient11037)" d="m350.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v3.28h4.5v-3.28c0-4.72 5.69-8.53 12.75-8.53h-4.5z"/>
+                </g>
+              </g>
+              <path id="path33422" style="fill:#5a5a5a" d="m-112.69 775c-1.25 0-2.28 1.01-2.31 2.25h-9.25v2.5h9.25 0.25 2.25v-0.31c0-1.08 0.86-1.94 1.94-1.94h420.15c1.08 0 1.94 0.86 1.94 1.94v0.31h2.5 9.47v-2.5h-9.47c-0.03-1.24-1.06-2.25-2.31-2.25h-424.41z" transform="matrix(1.0009 0 0 1 462.11 0)"/>
+            </g>
+            <path id="path33424" style="fill:#424242" d="m336.75 791.44c-0.69 0-1.25 0.56-1.25 1.25v20.75c0 0.69 0.56 1.25 1.25 1.25h1v-23.25h-1z"/>
+            <path id="path33426" style="fill:#424242" d="m786.9 791.44c0.69 0 1.25 0.56 1.25 1.25v20.75c0 0.69-0.56 1.25-1.25 1.25h-1v-23.25h1z"/>
+          </g>
+          <g id="g33428" transform="translate(-462 -.00018313)">
+            <g id="g33430">
+              <use id="use33432" xlink:href="#metro-train-doors-closed" transform="translate(-328.75,-6e-5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33434" xlink:href="#metro-train-doors-closed" transform="translate(-219)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33436" xlink:href="#metro-train-doors-closed" transform="translate(-109.5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33438" xlink:href="#metro-train-doors-closed" height="608" width="1024" y="0" x="0"/>
+              <rect id="rect33440" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="379.75"/>
+              <rect id="rect33442" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="489.5"/>
+              <rect id="rect33444" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="599"/>
+              <rect id="rect33446" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="708.5"/>
+            </g>
+            <g id="g33448">
+              <use id="use33450" xlink:href="#metro-train-window" transform="translate(-219.5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33507" xlink:href="#metro-train-small-window" height="608" width="1024" y="0" x="0"/>
+              <use id="use33510" xlink:href="#metro-train-small-window" transform="translate(413.25 .000061035)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33464" xlink:href="#metro-train-window" transform="translate(-109.75)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33466" xlink:href="#metro-train-window" height="608" width="1024" y="0" x="0"/>
+              <path id="path33468" style="opacity:.5;fill:url(#linearGradient11015)" d="m337.75 779.75v23h1.5c1.64 0 3-1.36 3-3v-17c0-1.64-1.36-3-3-3h-1.5z"/>
+              <path id="path33470" style="fill:#848484" d="m337.75 779.75v2h1.5c0.57 0 1 0.43 1 1v17c0 0.57-0.43 1-1 1h-1.5v2h1.5c1.64 0 3-1.36 3-3v-17c0-1.64-1.36-3-3-3h-1.5z"/>
+              <path id="path33472" style="opacity:.5;fill:url(#linearGradient7078)" d="m785.5 779.75v23h-1.5c-1.64 0-3-1.36-3-3v-17c0-1.64 1.36-3 3-3h1.5z"/>
+              <path id="path33474" style="fill:#848484" d="m785.5 779.75v2h-1.5c-0.57 0-1 0.43-1 1v17c0 0.57 0.43 1 1 1h1.5v2h-1.5c-1.64 0-3-1.36-3-3v-17c0-1.64 1.36-3 3-3h1.5z"/>
+            </g>
+          </g>
+          <rect id="rect8859" style="opacity:0.06;fill:url(#linearGradient7080)" transform="scale(-1,1)" height="5" width="16.75" y="781.75" x="-97.5"/>
+        </g>
+        <use id="use33486" xlink:href="#metro-train-middle-waggon" transform="translate(-924)" height="608" width="1024" y="0" x="0"/>
+        <g id="metro-train-last-waggon">
+          <g id="g7006" transform="translate(-1850.1)">
+            <path id="path7008" style="fill:#e7e7e7" d="m-2372.7 1050.6c-1.5 0-2.6 1.2-2.6 2.6v0.5h-16.4v68.1h19 587.4 19.3v-36h-2c-2.3 0-4.2-1.9-4.2-4.1v-23.7c0-2.3 1.9-4.1 4.2-4.1h2v-0.2h-16.6v-0.5c0-1.4-1.2-2.6-2.7-2.6h-587.4zm51 3.3h31.3c4.7 0 8.7 3.9 8.6 8.7v51.3l-1.4 1.4h-45.8l-1.4-1.4v-51.3c0-4.8 3.9-8.7 8.7-8.7zm63.7 0h49.7c2.3 0 4.1 1.8 4.1 4.1v5.6 2.8 15.3c0 2.2-1.8 4.1-4.1 4.1h-49.7c-2.3 0-4.2-1.9-4.2-4.1v-15.3-2.8-5.6c0-2.3 1.9-4.1 4.2-4.1zm88.8 0h31.2c4.8 0 8.7 3.9 8.7 8.7v51.3l-1.4 1.4h-45.9l-1.3-1.4v-51.3c0-4.8 3.9-8.7 8.7-8.7zm63.7 0h49.6c2.3 0 4.2 1.8 4.2 4.1v5.6 2.8 15.3c0 2.2-1.9 4.1-4.2 4.1h-49.6c-2.3 0-4.2-1.9-4.2-4.1v-15.3-2.8-5.6c0-2.3 1.9-4.1 4.2-4.1zm88.3 0h31.3c4.7 0 8.7 3.9 8.7 8.7v51.3l-1.4 1.4h-45.9l-1.3-1.4v-51.3c0-4.8 3.8-8.7 8.6-8.7zm64.1 0h49.6c2.3 0 4.2 1.8 4.2 4.1v5.6 2.8 15.3c0 2.2-1.9 4.1-4.2 4.1h-49.6c-2.3 0-4.2-1.9-4.2-4.1v-15.3-2.8-5.6c0-2.3 1.9-4.1 4.2-4.1zm88 0h31.3c4.7 0 8.6 3.9 8.6 8.7v51.3l-1.4 1.4h-45.8l-1.4-1.4v-51.3c0-4.8 3.9-8.7 8.7-8.7zm68.2 0h13.9c2.3 0 4.2 1.8 4.2 4.1v23.7c0 2.2-1.9 4.1-4.2 4.1h-13.9c-2.3 0-4.1-1.9-4.1-4.1v-23.7c0-2.3 1.8-4.1 4.1-4.1z" transform="matrix(.72 0 0 .72 2059.7 21.09)"/>
+            <g id="g7010">
+              <rect id="rect7012" style="fill:#9c9c9c" height="4.75" width="450.5" y="803" x="337.75"/>
+              <g id="g7014" transform="translate(-.0090841)">
+                <path id="rect7016" style="fill:#cecece" d="m-2356.6 1076.4v3h26.2v-3h-26.2zm74.8 0v3h19.6v-3h-19.6zm77.6 0v3h26.3v-3h-26.3zm74.9 0v3h19.6v-3h-19.6zm77.6 0v3h25.9v-3h-25.9zm74.5 0v3h19.9v-3h-19.9zm77.9 0v3h25.5v-3h-25.5zm74.1 0v3h24.2v-3h-24.2z" transform="matrix(.71998 0 0 .72 2059.7 21.09)"/>
+                <path id="rect7018" style="fill:#cecece" d="m-2356.6 1060.1v3h26.2v-0.5c0-0.9 0.2-1.7 0.4-2.5h-26.6zm74.5 0c0.2 0.8 0.3 1.6 0.3 2.5v0.5h19.6v-3h-19.9zm77.9 0v3h26.3v-0.5c0-0.9 0.1-1.7 0.3-2.5h-26.6zm74.5 0c0.2 0.8 0.4 1.6 0.4 2.5v0.5h19.6v-3h-20zm78 0v3h25.9v-0.5c0-0.9 0.1-1.7 0.3-2.5h-26.2zm74.1 0c0.2 0.8 0.4 1.6 0.4 2.5v0.5h19.9v-3h-20.3zm78.3 0v3h25.5v-0.5c0-0.9 0.2-1.7 0.4-2.5h-25.9zm73.8 0c0.2 0.8 0.3 1.6 0.3 2.5v0.5h24.2v-3h-24.5z" transform="matrix(.71998 0 0 .72 2059.7 21.09)"/>
+              </g>
+              <g id="g7020">
+                <rect id="rect7022" style="fill:#cecece" height="2.125" width="440.75" y="824.12" x="342.5"/>
+                <rect id="rect7024" style="fill:#cecece" height="2.125" width="440.75" y="819.38" x="342.5"/>
+                <rect id="rect7026" style="fill:#cecece" height="2.125" width="440.75" y="814.88" x="342.5"/>
+                <rect id="rect7028" style="fill:#cecece" height="2.125" width="440.75" y="810.12" x="342.5"/>
+              </g>
+              <rect id="rect7030" style="fill:#cecece" transform="rotate(-90)" height="2.125" width="21" y="786.12" x="-828.75"/>
+            </g>
+            <g id="g7032">
+              <path id="path7034" style="fill:#9c9c9c" d="m350.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v5.47h11.75v-0.31c0-1.08 0.86-1.94 1.94-1.94h422.87c1.08 0 1.94 0.86 1.94 1.94v0.31h12v-5.47c0-4.72-5.69-8.53-12.75-8.53h-425z"/>
+              <path id="path7036" style="fill:#5a5a5a" d="m349.31 775c-1.25 0-2.28 1.01-2.31 2.25h-9.25v2.5h9.25 0.25 2.25v-0.31c0-1.08 0.86-1.94 1.94-1.94h422.87c1.08 0 1.94 0.86 1.94 1.94v0.31h2.5 9.5v-2.5h-9.5c-0.03-1.24-1.06-2.25-2.31-2.25h-427.13z"/>
+              <g id="g7038">
+                <g id="g7040">
+                  <g id="g7042">
+                    <rect id="rect7044" style="fill:url(#linearGradient11031)" height="2.25" width="220.75" y="770.5" x="342.25"/>
+                    <rect id="rect7046" style="fill:url(#linearGradient11033)" transform="scale(-1,1)" height="2.25" width="220.75" y="770.5" x="-783.75"/>
+                  </g>
+                  <g id="g7048">
+                    <rect id="rect7050" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="379.75"/>
+                    <rect id="rect7052" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="412.25"/>
+                    <rect id="rect7054" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="445"/>
+                    <rect id="rect7056" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="477.75"/>
+                    <rect id="rect7058" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="510.25"/>
+                    <rect id="rect7060" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="543"/>
+                    <rect id="rect7062" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="575.75"/>
+                    <rect id="rect7064" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="608.25"/>
+                    <rect id="rect7066" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="641"/>
+                    <rect id="rect7068" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="673.75"/>
+                    <rect id="rect7070" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="706.25"/>
+                    <rect id="rect7072" style="fill:#737373" height="4.75" width="2.25" y="765.75" x="739"/>
+                  </g>
+                </g>
+                <g id="g7074">
+                  <path id="path7076" style="fill:url(#radialGradient11035)" d="m771 765.75c7.06 0 12.75 3.81 12.75 8.53v3.28h4.5v-3.28c0-4.72-5.69-8.53-12.75-8.53h-4.5z"/>
+                  <path id="path7078" style="fill:url(#radialGradient11037)" d="m350.5 765.75c-7.06 0-12.75 3.81-12.75 8.53v3.28h4.5v-3.28c0-4.72 5.69-8.53 12.75-8.53h-4.5z"/>
+                </g>
+              </g>
+            </g>
+            <path id="path7080" style="fill:#424242" d="m789.25 791.44c0.69 0 1.25 0.56 1.25 1.25v20.75c0 0.69-0.56 1.25-1.25 1.25h-1v-23.25h1z"/>
+          </g>
+          <g id="g7082" transform="translate(-1850.1 .12510)">
+            <g id="g7084" transform="translate(2.125)">
+              <use id="use33318" xlink:href="#metro-train-doors-closed" transform="translate(-328.75,-6e-5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33316" xlink:href="#metro-train-doors-closed" transform="translate(-219)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33314" xlink:href="#metro-train-doors-closed" transform="translate(-109.5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33312" xlink:href="#metro-train-doors-closed" height="608" width="1024" y="0" x="0"/>
+              <rect id="rect7230" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="379.75"/>
+              <rect id="rect7232" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="489.5"/>
+              <rect id="rect7234" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="599"/>
+              <rect id="rect7236" style="fill:#9c9c9c" height="2.125" width="35" y="824" x="708.5"/>
+              <use id="use33504" xlink:href="#metro-train-driver-door" transform="translate(-410.75 -.12505)" height="608" width="1024" y="0" x="0"/>
+            </g>
+            <g id="g7238">
+              <use id="use33340" xlink:href="#metro-train-window" height="608" width="1024" y="0" x="0"/>
+              <use id="use33344" xlink:href="#metro-train-window" transform="translate(-219.5)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33512" xlink:href="#metro-train-small-window" transform="translate(416)" height="608" width="1024" y="0" x="0"/>
+              <use id="use33342" xlink:href="#metro-train-window" transform="translate(-109.75)" height="608" width="1024" y="0" x="0"/>
+              <path id="path7282" style="opacity:.5;fill:url(#linearGradient11039)" d="m788.25 779.75v23h-1.5c-1.64 0-3-1.36-3-3v-17c0-1.64 1.36-3 3-3h1.5z"/>
+              <path id="path7284" style="fill:#848484" d="m788.25 779.75v2h-1.5c-0.57 0-1 0.43-1 1v17c0 0.57 0.43 1 1 1h1.5v2h-1.5c-1.64 0-3-1.36-3-3v-17c0-1.64 1.36-3 3-3h1.5z"/>
+              <g id="g7286" transform="matrix(-1,0,0,1,1126,0)">
+                <path id="path7288" style="fill:url(#linearGradient11041)" d="m785.75 780.75c-2.08 0-3.75 1.67-3.75 3.75v22.75c0 2.08 1.67 3.75 3.75 3.75h2.5v-30.25h-2.5z"/>
+                <path id="path7290" style="fill:#424242" d="m785.75 779.75c-2.61 0-4.75 2.14-4.75 4.75v34.75c0 2.61 2.14 4.75 4.75 4.75h2.5v-14h-2.5c-1.54 0-2.75-1.21-2.75-2.75v-22.75c0-1.54 1.21-2.75 2.75-2.75h2.5v-2h-2.5z"/>
+              </g>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+  <metadata>
+    <rdf:RDF>
+      <cc:Work>
+        <dc:format>image/svg+xml</dc:format>
+        <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+        <cc:license rdf:resource="http://creativecommons.org/licenses/publicdomain/"/>
+        <dc:publisher>
+          <cc:Agent rdf:about="http://openclipart.org/">
+            <dc:title>Openclipart</dc:title>
+          </cc:Agent>
+        </dc:publisher>
+        <dc:title>Metro 81-71</dc:title>
+        <dc:date>2008-07-27T15:26:02</dc:date>
+        <dc:description>Prague Metro Train 81-71.</dc:description>
+        <dc:source>https://openclipart.org/detail/18986/metro-81-71-by-masekj</dc:source>
+        <dc:creator>
+          <cc:Agent>
+            <dc:title>masekj</dc:title>
+          </cc:Agent>
+        </dc:creator>
+        <dc:subject>
+          <rdf:Bag>
+            <rdf:li>metro</rdf:li>
+            <rdf:li>prague</rdf:li>
+            <rdf:li>subway</rdf:li>
+            <rdf:li>traffic</rdf:li>
+            <rdf:li>transport</rdf:li>
+            <rdf:li>underground</rdf:li>
+          </rdf:Bag>
+        </dc:subject>
+      </cc:Work>
+      <cc:License rdf:about="http://creativecommons.org/licenses/publicdomain/">
+        <cc:permits rdf:resource="http://creativecommons.org/ns#Reproduction"/>
+        <cc:permits rdf:resource="http://creativecommons.org/ns#Distribution"/>
+        <cc:permits rdf:resource="http://creativecommons.org/ns#DerivativeWorks"/>
+      </cc:License>
+    </rdf:RDF>
+  </metadata>
+</svg>

@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="cs" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Back in Service telemetry · hra 25714832 · SDK 25714832</title>
+  <style>
+    :root, html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #111;
+      --panel: #1c1c1c;
+      --panel-2: #161616;
+      --line: #333;
+      --text: #eee;
+      --muted: #9aa;
+      --accent: #75AC40;
+      --map-bg: #141414;
+      --map-other: #3a3a3a;
+      --map-label: #dfe;
+      --map-station: #ddd;
+      --shadow: rgba(0,0,0,.35);
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f3f4f6;
+      --panel: #fff;
+      --panel-2: #f8f8f8;
+      --line: #d5d8de;
+      --text: #1c1f24;
+      --muted: #5c6570;
+      --accent: #3f7d1f;
+      --map-bg: #e7edf2;
+      --map-other: #8b949e;
+      --map-label: #1d3b12;
+      --map-station: #4b5563;
+      --shadow: rgba(0,0,0,.08);
+    }
+    * { box-sizing: border-box; }
+    body { font-family: Segoe UI, sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+    header.app {
+      display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; justify-content: space-between;
+      padding: 16px 22px; border-bottom: 1px solid var(--line); background: var(--panel);
+      position: sticky; top: 0; z-index: 5;
+    }
+    h1 { font-size: 20px; margin: 0; }
+    .versions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .badge { border: 1px solid var(--line); background: var(--panel-2); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--muted); }
+    .badge strong { color: var(--text); font-weight: 600; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, .toolbar button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+      border-radius: 6px; padding: 7px 10px; cursor: pointer;
+    }
+    button.active { border-color: var(--accent); color: var(--accent); }
+    main { padding: 16px 22px 28px; display: flex; flex-direction: column; gap: 12px; }
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 0 var(--shadow); }
+    .panel.dragging { opacity: .55; }
+    .panel-head {
+      display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; user-select: none;
+    }
+    .panel-head h2 { font-size: 16px; margin: 0; flex: 1; }
+    .handle { display: none; color: var(--muted); cursor: grab; font-size: 18px; }
+    body.editing .handle { display: inline; }
+    body.editing .panel { outline: 1px dashed var(--accent); }
+    .panel-body { padding: 0 14px 14px; }
+    .panel.collapsed .panel-body { display: none; }
+    .chevron { color: var(--muted); width: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .group { margin-top: 12px; }
+    .group h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .card { background: var(--panel-2); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; }
+    .label { color: var(--muted); font-size: 12px; }
+    .value { font-size: 20px; margin-top: 4px; overflow-wrap: anywhere; }
+    .consist-stage { overflow-x: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+    .train-row { display: flex; align-items: stretch; gap: 8px; width: 100%; }
+    .car-slice {
+      flex: 1 1 0; aspect-ratio: 636 / 87.5; background-color: #fff; background-repeat: no-repeat;
+      border-radius: 4px; min-width: 0;
+    }
+    .car-slice.possessed { outline: 2px solid var(--accent); }
+    .train-photo { display: block; width: min(100%, 920px); height: auto; border-radius: 6px; }
+    .cars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .car-chip { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 120px; background: var(--panel); }
+    .car-chip.possessed { border-color: var(--accent); }
+    .map-wrap { position: relative; background: var(--map-bg); border: 1px solid var(--line); height: 68vh; min-height: 420px; overflow: hidden; border-radius: 8px; }
+    canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    canvas.dragging { cursor: grabbing; }
+    .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
+    .map-tools button { width: 32px; height: 32px; padding: 0; }
+    .map-hint { position: absolute; left: 10px; bottom: 10px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; }
+    .tooltip { position: absolute; display: none; pointer-events: none; background: var(--panel); border: 1px solid var(--accent); color: var(--text); padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 180px; z-index: 3; }
+    .tooltip strong { color: var(--accent); }
+    pre { background: var(--panel-2); padding: 12px; overflow: auto; max-height: 280px; margin: 0; border-radius: 8px; }
+    .attr, .credit { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+    .credit a { color: var(--accent); }
+    .edit-note { display: none; color: var(--muted); font-size: 13px; padding: 0 22px; }
+    body.editing .edit-note { display: block; }
+  </style>
+</head>
+<body>
+  <header class="app">
+    <div>
+      <h1>Back in Service telemetry</h1>
+      <div class="versions">
+        <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832</strong></span>
+        <span class="badge" id="status">Načítám…</span>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button type="button" id="themeToggle">Světlý režim</button>
+      <button type="button" id="editLayout">Upravit rozložení</button>
+      <button type="button" id="resetLayout">Obnovit rozložení</button>
+    </div>
+  </header>
+  <p class="edit-note">Režim úprav: panely přetáhnete za úchyt. Sbalení zůstává dostupné kliknutím na nadpis.</p>
+  <main id="board">
+    <section class="panel" id="panel-values" data-panel="values">
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Hodnoty</h2></div>
+      <div class="panel-body" id="cards"></div>
+    </section>
+    <section class="panel" id="panel-consist" data-panel="consist">
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Souprava</h2></div>
+      <div class="panel-body" id="consist"></div>
+    </section>
+    <section class="panel" id="panel-map" data-panel="map">
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Mapa pražského metra</h2></div>
+      <div class="panel-body">
+        <div class="map-wrap" id="mapWrap">
+          <canvas id="map"></canvas>
+          <div class="map-tools">
+            <button type="button" id="zoomIn" title="Přiblížit">+</button>
+            <button type="button" id="zoomOut" title="Oddálit">−</button>
+            <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
+          </div>
+          <div class="map-hint">Kolečko myši přibližuje k kurzoru, tažení posouvá. Najetí na vlak ukáže údaje.</div>
+          <div class="tooltip" id="tooltip"></div>
+        </div>
+        <p class="attr" id="attr"></p>
+      </div>
+    </section>
+    <section class="panel" id="panel-json" data-panel="json">
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>JSON</h2></div>
+      <div class="panel-body"><pre id="raw"></pre></div>
+    </section>
+  </main>
+  <script>
+    const groups = [
+      ["Jízda", [
+        ["speed_kmh", d => d.train.speed],
+        ["hud_speed", d => d.hud && d.hud.speed_text],
+        ["speed_limit", d => d.train.speed_limit],
+        ["hud_limit", d => d.hud && d.hud.limit_text],
+        ["brake", d => d.train.braking],
+        ["parking_brake", d => d.train.parking_brake],
+        ["brake_pressure", d => d.train.brake_pressure],
+        ["power", d => d.train.power],
+        ["camshaft", d => d.train.camshaft_value],
+      ]],
+      ["Provoz", [
+        ["station", d => stationLabel(d.train.station_id) || (d.hud && d.hud.station_text)],
+        ["hud_station", d => d.hud && d.hud.station_text],
+        ["destination", d => d.train.destination],
+        ["terminal_1", d => stationLabel(d.train.terminal_1) || d.train.terminal_1],
+        ["terminal_2", d => stationLabel(d.train.terminal_2) || d.train.terminal_2],
+        ["passengers", d => d.train.passengers ?? (d.hud && d.hud.passengers_text)],
+        ["sequence", d => d.train.sequence_number],
+        ["game_time", d => d.clock.current_time],
+        ["metro_open", d => d.clock.metro_open],
+      ]],
+      ["Souprava", [
+        ["Levé dveře", d => doorText(d.train.left_door_open)],
+        ["Pravé dveře", d => doorText(d.train.right_door_open)],
+        ["possessed", d => d.train.possessed],
+        ["cabin_on", d => d.train.cabin_on],
+        ["wagons", d => d.train.wagon_count],
+        ["consist", d => (d.consist || []).length],
+        ["train_type", d => consistType(d)],
+        ["class_name", d => d.train.class_name],
+        ["evc", d => d.train.evc],
+        ["headlights", d => d.train.headlights_on],
+        ["cabin_clock", d => d.train.cabin_clock],
+      ]],
+      ["Poloha", [
+        ["map_lon", d => d.train.map_lon],
+        ["map_lat", d => d.train.map_lat],
+        ["yaw", d => d.train.rotation && d.train.rotation.y],
+        ["spline", d => d.train.spline_name],
+        ["wheel_front", d => d.train.wheel_distance_front],
+        ["other_trains", d => (d.trains || []).length],
+        ["source", d => d.source],
+        ["connected", d => d.connected],
+      ]],
+    ];
+    const fields = groups.flatMap(([, items]) => items);
+
+    const canvas = document.getElementById("map");
+    const wrap = document.getElementById("mapWrap");
+    const tooltip = document.getElementById("tooltip");
+    const cards = document.getElementById("cards");
+    const board = document.getElementById("board");
+    const ctx = canvas.getContext("2d");
+    let mapData = null;
+    let latest = null;
+    let view = { lon: 14.45, lat: 50.08, scale: 80 };
+    let fitScale = 80;
+    let drag = null;
+    let drawQueued = false;
+    let jsonStamp = 0;
+    let layoutDrag = null;
+    const LAT0 = 50.08;
+    const LON0 = 14.45;
+    const MX = 111320 * Math.cos(LAT0 * Math.PI / 180);
+    const MY = 110540;
+    const LAYOUT_KEY = "bis-dashboard-layout";
+    const THEME_KEY = "bis-dashboard-theme";
+    const COLLAPSE_KEY = "bis-dashboard-collapsed";
+    const defaultOrder = ["values", "consist", "map", "json"];
+    const cardNodes = [];
+    groups.forEach(([title, items]) => {
+      const group = document.createElement("div");
+      group.className = "group";
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      const grid = document.createElement("div");
+      grid.className = "grid";
+      items.forEach(([label]) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        const name = document.createElement("div");
+        name.className = "label";
+        name.textContent = label;
+        const value = document.createElement("div");
+        value.className = "value";
+        value.textContent = "—";
+        card.append(name, value);
+        grid.append(card);
+        cardNodes.push(value);
+      });
+      group.append(heading, grid);
+      cards.append(group);
+    });
+
+    function formatValue(value) {
+      if (value == null || value === "") return "—";
+      if (typeof value === "number" && Number.isFinite(value)) {
+        if (Number.isInteger(value)) return String(value);
+        return String(Number(value.toFixed(4)));
+      }
+      if (typeof value === "string" && /^-?\d+\.\d+$/.test(value)) {
+        return formatValue(Number(value));
+      }
+      return String(value);
+    }
+
+    function doorText(value) {
+      if (value == null) return "—";
+      return value ? "otevřené" : "zavřené";
+    }
+
+    function consistType(data) {
+      const hit = (data.consist || []).find(item => item.train_type);
+      return hit ? hit.train_type : null;
+    }
+
+    function stationLabel(id) {
+      if (!mapData || id == null || id === "") return null;
+      const hit = (mapData.game_stations || []).find(s => String(s.id) === String(id));
+      return hit ? hit.name : null;
+    }
+
+    function themeColors() {
+      const styles = getComputedStyle(document.documentElement);
+      return {
+        mapBg: styles.getPropertyValue("--map-bg").trim(),
+        other: styles.getPropertyValue("--map-other").trim(),
+        label: styles.getPropertyValue("--map-label").trim(),
+        station: styles.getPropertyValue("--map-station").trim(),
+        text: styles.getPropertyValue("--muted").trim(),
+      };
+    }
+
+    function toXY(lon, lat) {
+      return { x: (lon - LON0) * MX, y: (lat - LAT0) * MY };
+    }
+
+    function project(lon, lat) {
+      const p = toXY(lon, lat);
+      const c = toXY(view.lon, view.lat);
+      return {
+        x: canvas.clientWidth / 2 + (p.x - c.x) * view.scale / 1000,
+        y: canvas.clientHeight / 2 - (p.y - c.y) * view.scale / 1000,
+      };
+    }
+
+    function screenToLonLat(sx, sy) {
+      const c = toXY(view.lon, view.lat);
+      const x = c.x + (sx - canvas.clientWidth / 2) * 1000 / view.scale;
+      const y = c.y - (sy - canvas.clientHeight / 2) * 1000 / view.scale;
+      return { lon: LON0 + x / MX, lat: LAT0 + y / MY };
+    }
+
+    function minScale() {
+      return Math.max(4, fitScale * 0.92);
+    }
+
+    function maxScale() {
+      return Math.max(minScale() * 4, fitScale * 90);
+    }
+
+    function clampScale(scale) {
+      return Math.min(maxScale(), Math.max(minScale(), scale));
+    }
+
+    function resize() {
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.max(1, wrap.clientWidth);
+      const height = Math.max(1, wrap.clientHeight);
+      const backingW = Math.max(1, Math.round(width * ratio));
+      const backingH = Math.max(1, Math.round(height * ratio));
+      if (canvas.width !== backingW || canvas.height !== backingH) {
+        canvas.width = backingW;
+        canvas.height = backingH;
+      }
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      requestDraw();
+    }
+
+    function fitView() {
+      const pts = [];
+      for (const line of (mapData && mapData.metro_lines) || []) {
+        for (const coord of line.coordinates || []) pts.push(coord);
+      }
+      if (!pts.length) return;
+      const xs = pts.map(p => toXY(p[0], p[1]).x);
+      const ys = pts.map(p => toXY(p[0], p[1]).y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const cssW = canvas.clientWidth || wrap.clientWidth;
+      const cssH = canvas.clientHeight || wrap.clientHeight;
+      const scaleX = (cssW - 64) / Math.max((maxX - minX) / 1000, 0.1);
+      const scaleY = (cssH - 64) / Math.max((maxY - minY) / 1000, 0.1);
+      fitScale = Math.min(scaleX, scaleY);
+      view.scale = fitScale;
+      const midX = (minX + maxX) / 2, midY = (minY + maxY) / 2;
+      view.lon = LON0 + midX / MX;
+      view.lat = LAT0 + midY / MY;
+    }
+
+    function zoomAt(factor, cx, cy) {
+      const before = screenToLonLat(cx, cy);
+      const next = clampScale(view.scale * factor);
+      if (Math.abs(next - view.scale) < 0.01) return;
+      view.scale = next;
+      const after = screenToLonLat(cx, cy);
+      view.lon += before.lon - after.lon;
+      view.lat += before.lat - after.lat;
+      requestDraw();
+    }
+
+    function requestDraw() {
+      if (drawQueued) return;
+      drawQueued = true;
+      requestAnimationFrame(() => {
+        drawQueued = false;
+        draw();
+      });
+    }
+
+    function clampPoint(point) {
+      const limit = Math.max(canvas.clientWidth, canvas.clientHeight, 1) * 6;
+      return {
+        x: Math.max(-limit, Math.min(limit, point.x)),
+        y: Math.max(-limit, Math.min(limit, point.y)),
+      };
+    }
+
+    function drawLine(coords, color, width) {
+      if (!coords || coords.length < 2) return;
+      const margin = 64;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      ctx.beginPath();
+      let pen = false;
+      for (let i = 0; i < coords.length - 1; i++) {
+        const a = project(coords[i][0], coords[i][1]);
+        const b = project(coords[i + 1][0], coords[i + 1][1]);
+        const minX = Math.min(a.x, b.x);
+        const maxX = Math.max(a.x, b.x);
+        const minY = Math.min(a.y, b.y);
+        const maxY = Math.max(a.y, b.y);
+        if (maxX < -margin || minX > w + margin || maxY < -margin || minY > h + margin) {
+          pen = false;
+          continue;
+        }
+        const start = clampPoint(a);
+        const end = clampPoint(b);
+        if (!pen) ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
+        pen = true;
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+
+    function trainList(data) {
+      if (!data) return [];
+      const trains = data.trains && data.trains.length ? data.trains : [data.train];
+      return trains.filter(t => t && t.map_lon != null && t.map_lat != null);
+    }
+
+    function draw() {
+      const colors = themeColors();
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, h);
+      ctx.clip();
+      ctx.fillStyle = colors.mapBg;
+      ctx.fillRect(0, 0, w, h);
+      if (!mapData) {
+        ctx.fillStyle = colors.text;
+        ctx.fillText("Načítám mapu…", 16, 24);
+        ctx.restore();
+        return;
+      }
+      for (const line of mapData.metro_lines || []) {
+        const dim = line.ref === "A" ? line.colour || "#75AC40" : colors.other;
+        drawLine(line.coordinates, dim, line.ref === "A" ? 5 : 3);
+      }
+      for (const track of mapData.game_tracks || []) {
+        drawLine(track.coordinates, "rgba(117, 172, 64, 0.55)", 1.4);
+      }
+      for (const station of mapData.metro_stations || []) {
+        const p = project(station.lon, station.lat);
+        if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+        ctx.beginPath();
+        ctx.fillStyle = colors.station;
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.font = "12px Segoe UI, sans-serif";
+      for (const station of mapData.game_stations || []) {
+        const p = project(station.lon, station.lat);
+        if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) continue;
+        ctx.beginPath();
+        ctx.fillStyle = "#75AC40";
+        ctx.strokeStyle = "#e8ffe0";
+        ctx.lineWidth = 1.5;
+        ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = colors.label;
+        ctx.fillText(station.name + " (" + station.id + ")", p.x + 8, p.y - 8);
+      }
+      for (const train of trainList(latest)) {
+        const p = project(train.map_lon, train.map_lat);
+        train._sx = p.x;
+        train._sy = p.y;
+        if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+        ctx.beginPath();
+        ctx.fillStyle = train.possessed ? "#3c3" : "#48c";
+        ctx.arc(p.x, p.y, train.possessed ? 7 : 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#111";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function tooltipHtml(train) {
+      const station = stationLabel(train.station_id) || train.station_id || "—";
+      return `<strong>${train.possessed ? "Hráčův vlak" : "Vlak"}</strong><br>` +
+        `${train.name || "—"}<br>` +
+        `EVČ: ${train.evc || "—"} · pořadí ${train.sequence_number || "—"}<br>` +
+        `Cíl: ${train.destination || "—"}<br>` +
+        `Stanice: ${station}<br>` +
+        `Rychlost: ${formatValue(train.speed)} km/h · limit ${formatValue(train.speed_limit)}<br>` +
+        `Levé dveře: ${doorText(train.left_door_open)} · pravé: ${doorText(train.right_door_open)}<br>` +
+        `Cestující: ${train.passengers ?? "—"}`;
+    }
+
+    function updateHover(ev) {
+      const rect = canvas.getBoundingClientRect();
+      const x = ev.clientX - rect.left;
+      const y = ev.clientY - rect.top;
+      let best = null, bestDist = 14;
+      for (const train of trainList(latest)) {
+        if (train._sx == null) continue;
+        const dist = Math.hypot(train._sx - x, train._sy - y);
+        if (dist < bestDist) {
+          best = train;
+          bestDist = dist;
+        }
+      }
+      if (!best) {
+        tooltip.style.display = "none";
+        return;
+      }
+      tooltip.innerHTML = tooltipHtml(best);
+      tooltip.style.display = "block";
+      tooltip.style.left = Math.min(x + 14, wrap.clientWidth - 230) + "px";
+      tooltip.style.top = Math.max(8, y - 12) + "px";
+    }
+
+    canvas.addEventListener("wheel", ev => {
+      ev.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const delta = ev.deltaMode === 1 ? ev.deltaY * 16 : ev.deltaY;
+      zoomAt(Math.exp(-delta * 0.0016), ev.clientX - rect.left, ev.clientY - rect.top);
+    }, { passive: false });
+    canvas.addEventListener("mousedown", ev => {
+      if (ev.button !== 0) return;
+      drag = { x: ev.clientX, y: ev.clientY, lon: view.lon, lat: view.lat };
+      canvas.classList.add("dragging");
+    });
+    window.addEventListener("mousemove", ev => {
+      if (drag) {
+        const dx = ev.clientX - drag.x;
+        const dy = ev.clientY - drag.y;
+        view.lon = drag.lon - (dx * 1000 / view.scale) / MX;
+        view.lat = drag.lat + (dy * 1000 / view.scale) / MY;
+        tooltip.style.display = "none";
+        requestDraw();
+        return;
+      }
+      if (ev.target === canvas) updateHover(ev);
+    });
+    window.addEventListener("mouseup", () => {
+      drag = null;
+      canvas.classList.remove("dragging");
+    });
+    canvas.addEventListener("mouseleave", () => { tooltip.style.display = "none"; });
+    document.getElementById("zoomIn").onclick = () => zoomAt(1.2, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    document.getElementById("zoomOut").onclick = () => zoomAt(1 / 1.2, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    document.getElementById("zoomReset").onclick = () => { fitView(); requestDraw(); };
+    new ResizeObserver(resize).observe(wrap);
+
+    function carSlice(car, index, total) {
+      const sheet = 3195.3;
+      const slice = index === 0
+        ? { x: 0, w: 636 }
+        : index === total - 1
+          ? { x: 2560, w: 635 }
+          : { x: 1280, w: 636 };
+      const size = (sheet / slice.w) * 100;
+      const pos = slice.x / (sheet - slice.w) * 100;
+      return `<div class="car-slice${car.possessed ? " possessed" : ""}" title="${index + 1}" ` +
+        `style="background-image:url('/static/trains/81-71.svg');background-size:${size}% auto;background-position:${pos}% 50%"></div>`;
+    }
+
+    let consistStamp = "";
+    function renderConsist(data) {
+      const cars = data.consist && data.consist.length ? data.consist : [{
+        role: "cab",
+        train_type: consistType(data) || "81-71",
+        possessed: true,
+        left_door_open: data.train.left_door_open,
+        right_door_open: data.train.right_door_open,
+      }];
+      const type = cars.find(car => car.train_type)?.train_type || "souprava";
+      const stamp = JSON.stringify([type, data.train.left_door_open, data.train.right_door_open, cars.map(car => [car.role, car.train_type, car.possessed, car.left_door_open, car.right_door_open])]);
+      if (stamp === consistStamp) return;
+      consistStamp = stamp;
+      const ecs = type === "Ečs";
+      const image = ecs
+        ? `<img class="train-photo" src="/static/trains/ecs.jpg" alt="Souprava Ečs v depu Kačerov">`
+        : `<div class="train-row">${cars.map((car, index) => carSlice(car, index, cars.length)).join("")}</div>`;
+      const credit = ecs
+        ? `Foto: Che, <a href="https://commons.wikimedia.org/wiki/File:Praha_metro_stary_vlak.jpg">Wikimedia Commons</a>, CC BY-SA 2.5.`
+        : `Bokorys: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.`;
+      const chips = cars.map((car, index) => {
+        const role = car.role === "wagon" ? "vůz" : "kabina";
+        const doors = (car.left_door_open || car.right_door_open) ? "dveře otevřené" : "dveře zavřené";
+        return `<div class="car-chip${car.possessed ? " possessed" : ""}"><div class="label">${index + 1}. ${role}</div><div>${doors}</div></div>`;
+      }).join("");
+      document.getElementById("consist").innerHTML =
+        `<div class="consist-stage">${image}</div>` +
+        `<div class="cars">${chips}</div>` +
+        `<p class="label">${type} · levé dveře ${doorText(data.train.left_door_open)} · pravé dveře ${doorText(data.train.right_door_open)}</p>` +
+        `<p class="credit">${credit}</p>`;
+    }
+
+    function readJson(key, fallback) {
+      try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
+      catch { return fallback; }
+    }
+
+    function applyTheme(theme) {
+      const next = theme === "light" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem(THEME_KEY, next);
+      document.getElementById("themeToggle").textContent = next === "dark" ? "Světlý režim" : "Tmavý režim";
+      requestDraw();
+    }
+
+    function applyCollapsed(collapsed) {
+      document.querySelectorAll(".panel").forEach(panel => {
+        const closed = collapsed.includes(panel.dataset.panel);
+        panel.classList.toggle("collapsed", closed);
+        panel.querySelector(".chevron").textContent = closed ? "▸" : "▾";
+      });
+      resize();
+    }
+
+    function currentOrder() {
+      return [...board.querySelectorAll(".panel")].map(panel => panel.dataset.panel);
+    }
+
+    function applyOrder(order) {
+      const known = new Set(defaultOrder);
+      const next = [...order.filter(id => known.has(id)), ...defaultOrder.filter(id => !order.includes(id))];
+      next.forEach(id => board.appendChild(document.getElementById("panel-" + id)));
+    }
+
+    function setEditing(on) {
+      document.body.classList.toggle("editing", on);
+      document.getElementById("editLayout").classList.toggle("active", on);
+      document.getElementById("editLayout").textContent = on ? "Hotovo" : "Upravit rozložení";
+      document.querySelectorAll(".panel").forEach(panel => {
+        panel.draggable = on;
+        panel.querySelector(".panel-head").draggable = on;
+      });
+    }
+
+    document.querySelectorAll(".panel-head").forEach(head => {
+      head.addEventListener("click", ev => {
+        if (ev.target.classList.contains("handle")) return;
+        const panel = head.parentElement;
+        const collapsed = readJson(COLLAPSE_KEY, []);
+        const id = panel.dataset.panel;
+        const next = panel.classList.contains("collapsed")
+          ? collapsed.filter(item => item !== id)
+          : [...collapsed.filter(item => item !== id), id];
+        localStorage.setItem(COLLAPSE_KEY, JSON.stringify(next));
+        applyCollapsed(next);
+      });
+    });
+    document.querySelectorAll(".panel").forEach(panel => {
+      const startDrag = ev => {
+        if (!document.body.classList.contains("editing")) { ev.preventDefault(); return; }
+        layoutDrag = panel;
+        panel.classList.add("dragging");
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", panel.dataset.panel);
+      };
+      panel.addEventListener("dragstart", startDrag);
+      panel.querySelector(".panel-head").addEventListener("dragstart", startDrag);
+      panel.addEventListener("dragend", () => {
+        panel.classList.remove("dragging");
+        layoutDrag = null;
+        localStorage.setItem(LAYOUT_KEY, JSON.stringify(currentOrder()));
+      });
+      panel.addEventListener("dragover", ev => {
+        if (!layoutDrag || layoutDrag === panel) return;
+        ev.preventDefault();
+        const rect = panel.getBoundingClientRect();
+        const before = ev.clientY < rect.top + rect.height / 2;
+        board.insertBefore(layoutDrag, before ? panel : panel.nextSibling);
+      });
+    });
+    document.getElementById("themeToggle").onclick = () => {
+      applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+    };
+    document.getElementById("editLayout").onclick = () => setEditing(!document.body.classList.contains("editing"));
+    document.getElementById("resetLayout").onclick = () => {
+      localStorage.removeItem(LAYOUT_KEY);
+      localStorage.removeItem(COLLAPSE_KEY);
+      applyOrder(defaultOrder);
+      applyCollapsed([]);
+    };
+    applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+    applyOrder(readJson(LAYOUT_KEY, defaultOrder));
+    applyCollapsed(readJson(COLLAPSE_KEY, []));
+
+    async function loadMap() {
+      const res = await fetch("/map");
+      mapData = await res.json();
+      document.getElementById("attr").textContent = mapData.attribution || "";
+      resize();
+      fitView();
+      requestDraw();
+    }
+
+    async function tick() {
+      const res = await fetch("/telemetry");
+      const data = await res.json();
+      latest = data;
+      const health = await fetch("/health").then(r => r.json()).catch(() => null);
+      if (health) {
+        document.getElementById("sdkVersion").textContent = health.sdk_version;
+        document.getElementById("gameVersion").textContent = "build " + health.game_steam_build;
+        document.title = "Back in Service telemetry · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
+      }
+      document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
+      fields.forEach(([, fn], index) => {
+        cardNodes[index].textContent = formatValue(fn(data));
+      });
+      renderConsist(data);
+      const now = performance.now();
+      if (now - jsonStamp > 800) {
+        document.getElementById("raw").textContent = JSON.stringify(data, null, 2);
+        jsonStamp = now;
+      }
+      requestDraw();
+    }
+
+    loadMap();
+    tick();
+    setInterval(tick, 250);
+  </script>
+</body>
+</html>
