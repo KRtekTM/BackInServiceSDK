@@ -34,11 +34,12 @@ StaticFindObject = function(path)
     return nil
 end
 
-local function make_mesh_component(name, mesh, location)
+local function make_mesh_component(name, mesh, location, rotation)
     local component = {
         name = name,
         StaticMesh = mesh,
         location = location,
+        rotation = rotation or { Pitch = 0, Yaw = 0, Roll = 0 },
     }
     function component:IsValid() return true end
     function component:GetName() return self.name end
@@ -46,7 +47,7 @@ local function make_mesh_component(name, mesh, location)
         return { X = self.location.x, Y = self.location.y, Z = self.location.z }
     end
     function component:GetComponentLocation() return self:K2_GetComponentLocation() end
-    function component:K2_GetComponentRotation() return { Pitch = 0, Yaw = 0, Roll = 0 } end
+    function component:K2_GetComponentRotation() return self.rotation end
     function component:GetComponentRotation() return self:K2_GetComponentRotation() end
     function component:K2_GetComponentScale() return { X = 1, Y = 1, Z = 1 } end
     function component:GetComponentScale() return self:K2_GetComponentScale() end
@@ -54,19 +55,23 @@ local function make_mesh_component(name, mesh, location)
     return component
 end
 
-local function make_source_car(name, x, components)
+local function make_source_car(name, x, y, yaw, components, class_unknown)
     local class_name = "BP_Train_Master_TM_NewOVRDRW_V2_C"
     local actor = {
         name = name,
         class_name = class_name,
-        location = { X = x, Y = 100000, Z = 0 },
-        rotation = { Pitch = 0, Yaw = 0, Roll = 0 },
+        location = { X = x, Y = y, Z = 0 },
+        rotation = { Pitch = 0, Yaw = yaw, Roll = 0 },
         components = components,
+        class_unknown = class_unknown,
         alive = true,
     }
     function actor:IsValid() return self.alive end
     function actor:GetName() return self.name end
-    function actor:GetClass() return make_class(self.class_name) end
+    function actor:GetClass()
+        if self.class_unknown then return nil end
+        return make_class(self.class_name)
+    end
     function actor:K2_GetActorLocation() return self.location end
     function actor:K2_GetActorRotation() return self.rotation end
     function actor:K2_GetComponentsByClass(component_class)
@@ -86,22 +91,59 @@ local function make_source_car(name, x, components)
     return actor
 end
 
-local function car_components(name, actor_x)
+local function car_components(name, actor_x, actor_y, actor_yaw)
+    local angle = math.rad(actor_yaw)
+    local function component_location(local_x, local_y, local_z)
+        return {
+            x = actor_x + local_x * math.cos(angle) - local_y * math.sin(angle),
+            y = actor_y + local_x * math.sin(angle) + local_y * math.cos(angle),
+            z = local_z,
+        }
+    end
     return {
-        make_mesh_component(name .. "_body", { name = name .. "_body_mesh" },
-            { x = actor_x, y = 100000, z = 0 }),
-        make_mesh_component(name .. "_chassis", { name = name .. "_chassis_mesh" },
-            { x = actor_x + 250, y = 100000, z = -100 }),
+        make_mesh_component(
+            name .. "_body",
+            { name = name .. "_body_mesh" },
+            component_location(0, 0, 0),
+            { Pitch = 0, Yaw = actor_yaw + 30, Roll = 0 }
+        ),
+        make_mesh_component(
+            name .. "_chassis",
+            { name = name .. "_chassis_mesh" },
+            component_location(250, 0, -100),
+            { Pitch = 0, Yaw = actor_yaw, Roll = 0 }
+        ),
     }
 end
 
-local front_car = make_source_car("source_front", 100000, car_components("front", 100000))
-local middle_car = make_source_car("source_middle", 98000, car_components("middle", 98000))
-local rear_car = make_source_car("source_rear", 96000, car_components("rear", 96000))
+local source_yaw = 90
+local front_car = make_source_car(
+    "source_front", 100000, 100000, source_yaw,
+    car_components("front", 100000, 100000, source_yaw), true
+)
+local middle_car = make_source_car(
+    "source_middle", 98000, 100000, source_yaw,
+    car_components("middle", 98000, 100000, source_yaw), true
+)
+local rear_car = make_source_car(
+    "source_rear", 96000, 100000, source_yaw,
+    car_components("rear", 96000, 100000, source_yaw), true
+)
+local function make_child_actor_component(name, child_actor)
+    local component = { name = name, ChildActor = child_actor }
+    function component:IsValid() return true end
+    function component:GetName() return self.name end
+    return component
+end
+front_car.components[#front_car.components + 1] = make_child_actor_component("front_sibling_link", middle_car)
+middle_car.components[#middle_car.components + 1] = make_child_actor_component("middle_sibling_link", rear_car)
+front_car.Vagons = { front_car, middle_car, rear_car }
+middle_car.Vagons = { front_car, middle_car, rear_car }
+rear_car.Vagons = { front_car, middle_car, rear_car }
 local root_mesh = { name = "whole_train_mesh_must_not_be_copied" }
-local source_root = make_source_car("whole_train_source", 100000, {
+local source_root = make_source_car("whole_train_source", 100000, 100000, 0, {
     make_mesh_component("whole_train", root_mesh, { x = 100000, y = 100000, z = 0 }),
-})
+}, true)
 source_root.Vagons = { front_car, middle_car, rear_car }
 
 local world = {}
@@ -164,13 +206,13 @@ io.open = function(_path, mode)
     }
 end
 
-local function peer_state(stamp, front_x)
+local function peer_state(stamp, front_x, front_y, yaw)
     local class_name = source_root.class_name
-    local function car(name, role, x, possessed)
+    local function car(name, role, x, y, possessed)
         return string.format(
             '{"name":"%s","class_name":"%s","role":"%s","possessed":%s,' ..
-            '"world_position":{"x":%d,"y":50000,"z":0},"rotation":{"x":0,"y":0,"z":0}}',
-            name, class_name, role, possessed and "true" or "false", x
+            '"world_position":{"x":%d,"y":%d,"z":0},"rotation":{"x":0,"y":%d,"z":0}}',
+            name, class_name, role, possessed and "true" or "false", x, y, yaw
         )
     end
     local middle_x = front_x - 2000
@@ -178,19 +220,19 @@ local function peer_state(stamp, front_x)
     return string.format(
         '{"peers":[{"player_id":"remote","name":"Remote","timestamp_ms":%d,' ..
         '"train":{"class_name":"%s","wagon_count":3,' ..
-        '"world_position":{"x":%d,"y":50000,"z":0},"rotation":{"x":0,"y":0,"z":0}},' ..
+        '"world_position":{"x":%d,"y":%d,"z":0},"rotation":{"x":0,"y":%d,"z":0}},' ..
         '"consist":[%s,%s,%s]}]}',
-        stamp, class_name, front_x,
-        car("front", "cab", front_x, true),
-        car("middle", "wagon", middle_x, false),
-        car("rear", "cab", rear_x, false)
+        stamp, class_name, front_x, front_y, yaw,
+        car("front", "cab", front_x, front_y, true),
+        car("middle", "wagon", middle_x, front_y, false),
+        car("rear", "cab", rear_x, front_y, false)
     )
 end
 
 dofile(script_path)
 assert(type(captured_tick) == "function", "BisGhost did not register its game-thread callback")
 
-payload_text = peer_state(1000, 20000)
+payload_text = peer_state(1000, 20000, 50000, 0)
 captured_tick()
 assert(#spawned == 6, "one source car template should produce two parts for each of three cars")
 for _, actor in ipairs(spawned) do
@@ -199,13 +241,21 @@ for _, actor in ipairs(spawned) do
 end
 assert(spawned[1].location.X == 20000, "front body should be anchored at the front car position")
 assert(spawned[2].location.X == 20250, "front chassis should preserve its component offset")
+assert(spawned[2].location.Y == 50000, "source yaw must be removed before applying the remote car yaw")
 assert(spawned[3].location.X == 18000, "middle body should be anchored at the middle car position")
 assert(spawned[5].location.X == 16000, "rear body should be anchored at the rear car position")
 assert(spawned[1].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
 assert(spawned[3].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
     "wagon and cab slots should use their role-specific source car templates")
+local function angle_distance(left, right)
+    return math.abs((left - right + 180) % 360 - 180)
+end
+assert(angle_distance(spawned[1].rotation.Yaw, 30) < 0.01,
+    "a component's local yaw must be preserved when source and remote headings differ")
+assert(angle_distance(spawned[2].rotation.Yaw, 0) < 0.01,
+    "the chassis must inherit the remote car heading, not the template source heading")
 
-payload_text = peer_state(1100, 20100)
+payload_text = peer_state(1100, 20100, 50000, 0)
 current_time = 1100
 captured_tick()
 current_time = 1133
@@ -214,7 +264,7 @@ local smoothed_x = spawned[1].location.X
 assert(smoothed_x > 20000 and smoothed_x < 20100,
     "intermediate game-thread ticks should interpolate between network snapshots")
 
-payload_text = peer_state(3000, 28000)
+payload_text = peer_state(3000, 28000, 50000, 0)
 current_time = 3000
 captured_tick()
 local recovered_x = spawned[1].location.X

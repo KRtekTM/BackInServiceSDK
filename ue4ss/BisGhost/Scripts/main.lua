@@ -16,7 +16,7 @@ local DATA_LOSS_TIMEOUT_MS = 5000
 local TRANSFORM_LOSS_GRACE_MS = 2500
 local LABEL_Z_OFFSET = 300.0
 local LABEL_WORLD_SIZE = 130.0
-local MAX_STATIC_MESH_PARTS = 48
+local MAX_STATIC_MESH_PARTS = 64
 local MAX_TEMPLATE_ACTORS = 24
 local MAX_CHILD_ACTOR_DEPTH = 3
 local MAX_CONSIST_TEMPLATE_DEPTH = 4
@@ -663,9 +663,14 @@ end
 local function actor_class_name(actor)
     if not valid(actor) then return nil end
     local ok, class = pcall(function() return actor:GetClass() end)
-    if not ok or not valid(class) then return nil end
-    local name_ok, name = pcall(function() return class:GetName() end)
-    if name_ok and name ~= nil then return tostring(name) end
+    if not ok or class == nil then return nil end
+    for _, method in ipairs({ "GetName", "GetFName", "GetFullName" }) do
+        local name_ok, name = pcall(function() return class[method](class) end)
+        if name_ok and name ~= nil then
+            local text = tostring(name)
+            if text ~= "" then return text end
+        end
+    end
     return nil
 end
 
@@ -679,6 +684,26 @@ local function consist_actors(actor)
         end
     end
     return actors
+end
+
+local function exclude_consist_siblings(excluded, actors, selected)
+    local out = {}
+    for actor, value in pairs(excluded or {}) do
+        if value then out[actor] = true end
+    end
+    for _, actor in ipairs(actors or {}) do
+        if actor ~= selected then
+            out[actor] = true
+            out["name:" .. actor_object_name(actor)] = true
+        end
+    end
+    return out
+end
+
+local function actor_is_excluded(excluded, actor)
+    if type(excluded) ~= "table" then return false end
+    if excluded[actor] then return true end
+    return excluded["name:" .. actor_object_name(actor)] == true
 end
 
 local function is_wagon_class(class_name)
@@ -762,9 +787,30 @@ local function components_by_class(actor, component_class)
     return items
 end
 
-local function collect_static_mesh_components(actor, path, depth, seen_actors, seen_components, out)
-    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor] then return end
+local function collect_static_mesh_components(
+    actor,
+    path,
+    depth,
+    seen_actors,
+    seen_components,
+    out,
+    excluded_actors,
+    overflow
+)
+    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor]
+        or (overflow and overflow.value) then
+        return
+    end
     seen_actors[actor] = true
+
+    local function mark_overflow()
+        if overflow then overflow.value = true end
+        warn_once(
+            "mesh-part-cap-" .. path,
+            "static mesh component limit reached while collecting " .. path
+                .. "; refusing to use an incomplete car template."
+        )
+    end
 
     local candidates, candidate_set = {}, {}
     local function add_candidates(items)
@@ -795,18 +841,19 @@ local function collect_static_mesh_components(actor, path, depth, seen_actors, s
     end
 
     for _, component in ipairs(candidates) do
+        if overflow and overflow.value then return end
         if not seen_components[component] then
             seen_components[component] = true
             local mesh = member(component, "StaticMesh")
             if valid(mesh) then
+                if #out >= MAX_STATIC_MESH_PARTS then
+                    mark_overflow()
+                    return
+                end
                 out[#out + 1] = {
                     component = component,
                     key = path .. "/" .. actor_object_name(component),
                 }
-                if #out >= MAX_STATIC_MESH_PARTS then
-                    warn_once("mesh-part-cap", "static mesh component limit reached while collecting a car template.")
-                    return
-                end
             end
 
             if depth < MAX_CHILD_ACTOR_DEPTH then
@@ -817,15 +864,25 @@ local function collect_static_mesh_components(actor, path, depth, seen_actors, s
                 end
                 if valid(child_actor) then
                     local child_name = actor_object_name(child_actor)
-                    collect_static_mesh_components(
-                        child_actor,
-                        path .. "/" .. child_name,
-                        depth + 1,
-                        seen_actors,
-                        seen_components,
-                        out
-                    )
-                    if #out >= MAX_STATIC_MESH_PARTS then return end
+                    local child_consist = consist_actors(child_actor)
+                    if actor_is_excluded(excluded_actors, child_actor) or #child_consist > 1 then
+                        warn_once(
+                            "skip-consist-child-" .. child_name,
+                            "skipping a ChildActor that belongs to or exposes a multi-car consist while collecting a one-car template."
+                        )
+                    else
+                        collect_static_mesh_components(
+                            child_actor,
+                            path .. "/" .. child_name,
+                            depth + 1,
+                            seen_actors,
+                            seen_components,
+                            out,
+                            excluded_actors,
+                            overflow
+                        )
+                    end
+                    if overflow and overflow.value then return end
                 end
             end
         end
@@ -898,7 +955,15 @@ local function make_component_template(actor, component, component_key, anchor, 
     }
 end
 
-local function make_car_template(actor, role, expected_class, depth, seen_actors)
+local function make_car_template(
+    actor,
+    role,
+    expected_class,
+    depth,
+    seen_actors,
+    excluded_actors,
+    selected_from_consist
+)
     if not valid(actor) then return nil end
     depth = tonumber(depth) or 0
     seen_actors = seen_actors or {}
@@ -907,44 +972,59 @@ local function make_car_template(actor, role, expected_class, depth, seen_actors
 
     local consist = consist_actors(actor)
     if #consist > 1 then
-        if depth >= MAX_CONSIST_TEMPLATE_DEPTH then
+        if selected_from_consist then
+            -- Some car actors retain a reference to their parent's complete
+            -- Vagons array. Do not select another sibling; exclude them only
+            -- while walking ChildActorComponent descendants.
+            excluded_actors = exclude_consist_siblings(excluded_actors, consist, actor)
+        else
+            if depth >= MAX_CONSIST_TEMPLATE_DEPTH then
+                warn_once(
+                    "template-consist-depth-" .. actor_object_name(actor),
+                    "a multi-car train template could not be reduced to one car; refusing to duplicate the complete consist."
+                )
+                return nil
+            end
+            local source_car = select_consist_template_actor(consist, role, expected_class)
+            if source_car then
+                local siblings = exclude_consist_siblings(excluded_actors, consist, source_car)
+                siblings[actor] = true
+                siblings["name:" .. actor_object_name(actor)] = true
+                local isolated = make_car_template(
+                    source_car,
+                    role,
+                    expected_class,
+                    depth + 1,
+                    seen_actors,
+                    siblings,
+                    true
+                )
+                if isolated then
+                    isolated.source_actor = source_car
+                    return isolated
+                end
+            end
             warn_once(
-                "template-consist-depth-" .. actor_object_name(actor),
-                "a multi-car train template could not be reduced to one car; refusing to duplicate the complete consist."
+                "template-consist-unresolved-" .. actor_object_name(actor),
+                "a multi-car train Blueprint did not expose an individual car template; the whole consist will not be reused as one car."
             )
             return nil
         end
-        local source_car = select_consist_template_actor(consist, role, expected_class)
-        if source_car then
-            local isolated = make_car_template(source_car, role, expected_class, depth + 1, seen_actors)
-            if isolated then
-                isolated.source_actor = source_car
-                print(string.format(
-                    "[BisGhost] isolated %s template from multi-car actor %s to car %s (%s)",
-                    role or "cab",
-                    actor_object_name(actor),
-                    actor_object_name(source_car),
-                    actor_class_name(source_car) or "unknown class"
-                ))
-                return isolated
-            end
-        end
-        warn_once(
-            "template-consist-unresolved-" .. actor_object_name(actor),
-            "a multi-car train Blueprint did not expose an individual car template; the whole consist will not be reused as one car."
-        )
-        return nil
     end
 
     local components = {}
+    local overflow = { value = false }
     collect_static_mesh_components(
         actor,
         actor_object_name(actor),
         0,
         {},
         {},
-        components
+        components,
+        excluded_actors,
+        overflow
     )
+    if overflow.value then return nil end
     if #components == 0 then
         warn_once(
             "template-components-" .. actor_object_name(actor),
@@ -994,7 +1074,7 @@ local function make_car_template(actor, role, expected_class, depth, seen_actors
         )
         return nil
     end
-    return { parts = parts }
+    return { parts = parts, source_actor = actor }
 end
 
 local function loaded_actors(class_name)
@@ -1108,11 +1188,16 @@ local function get_car_template(class_name, fallback_actor, role)
     end
     if best_template then
         car_templates[cache_key] = best_template
+        local source_actor = best_template.source_actor
+        local source_label = valid(source_actor)
+            and (actor_object_name(source_actor) .. " / " .. (actor_class_name(source_actor) or "unknown class"))
+            or "unknown source actor"
         print(string.format(
-            "[BisGhost] loaded %d static mesh parts for %s car template %s",
+            "[BisGhost] loaded %d static mesh parts for %s car template %s from %s",
             best_count,
             role,
-            class_name
+            class_name,
+            source_label
         ))
         return best_template
     end
