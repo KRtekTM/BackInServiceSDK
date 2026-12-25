@@ -224,8 +224,10 @@ def annotate_consist(vehicles: list[ConsistVehicle]) -> list[ConsistVehicle]:
     possessed_index = next((i for i, item in enumerate(vehicles) if item.possessed), None)
     if possessed_index is not None and possessed_index > len(vehicles) / 2:
         vehicles.reverse()
-    types = {train_type_for(item.class_name) for item in vehicles}
-    consist_type = next((item for item in types if item), None)
+    consist_type = next(
+        (train_type_for(item.class_name) for item in vehicles if train_type_for(item.class_name)),
+        None,
+    )
     for index, item in enumerate(vehicles):
         item.train_type = train_type_for(item.class_name) or consist_type
         if item.class_name and "vagon" in item.class_name.lower():

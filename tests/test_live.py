@@ -61,6 +61,27 @@ def test_consist_marks_8171_cabs_and_wagons() -> None:
     assert ordered[0].train_type == "81-71"
 
 
+def test_consist_preserves_mixed_vehicle_classes_and_roles() -> None:
+    vehicles = annotate_consist(
+        [
+            ConsistVehicle(name="front", class_name="BP_Train_8171_C", possessed=True),
+            ConsistVehicle(name="inserted_8172", class_name="BP_Train_8172_C"),
+            ConsistVehicle(name="inserted_wagon", class_name="BP_Train_8171_vagon_C"),
+            ConsistVehicle(
+                name="inserted_master",
+                class_name="BP_Train_Master_TM_NewOVRDRW_V2_C",
+            ),
+        ]
+    )
+    assert [item.class_name for item in vehicles] == [
+        "BP_Train_8171_C",
+        "BP_Train_8172_C",
+        "BP_Train_8171_vagon_C",
+        "BP_Train_Master_TM_NewOVRDRW_V2_C",
+    ]
+    assert [item.role for item in vehicles] == ["cab", "cab", "wagon", "cab"]
+
+
 def test_consist_order_does_not_flip_when_world_axis_changes() -> None:
     cars = [
         ConsistVehicle(name="front", class_name="BP_Train_8171_C", possessed=True),

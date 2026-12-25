@@ -11,17 +11,21 @@ def test_bisghost_lua_harness() -> None:
         pytest.skip("set BIS_LUA_RUNTIME to the supplied Lua runtime to run the ghost harness")
 
     root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        [
-            lua_runtime,
-            str(root / "tests" / "lua" / "ghost_harness.lua"),
-            str(root / "ue4ss" / "BisGhost" / "Scripts" / "main.lua"),
-        ],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert result.returncode == 0, f"Lua harness failed:\n{result.stdout}\n{result.stderr}"
-    assert "BisGhost harness passed" in result.stdout
+    for harness_name, expected in (
+        ("ghost_harness.lua", "BisGhost harness passed"),
+        ("mixed_ghost_harness.lua", "BisGhost mixed-consist harness passed"),
+    ):
+        result = subprocess.run(
+            [
+                lua_runtime,
+                str(root / "tests" / "lua" / harness_name),
+                str(root / "ue4ss" / "BisGhost" / "Scripts" / "main.lua"),
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, f"Lua harness {harness_name} failed:\n{result.stdout}\n{result.stderr}"
+        assert expected in result.stdout

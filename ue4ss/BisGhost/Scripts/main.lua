@@ -728,6 +728,31 @@ local function is_wagon_class(class_name)
     return type(class_name) == "string" and class_name:lower():find("vagon", 1, true) ~= nil
 end
 
+local function known_vehicle_role(class_name)
+    if type(class_name) ~= "string" then return nil end
+    local lowered = class_name:lower()
+    if lowered:find("vagon", 1, true) then return "wagon" end
+    if lowered:find("8171_c", 1, true) or lowered:find("8171 ", 1, true) then return "cab" end
+    if lowered == "bp_train_8171_c" then return "cab" end
+    return nil
+end
+
+local function vehicle_template_class(train_class, role)
+    if role == "cab" then
+        return train_class
+    end
+    if type(train_class) == "string" then
+        local lowered = train_class:lower()
+        if lowered:find("8171", 1, true) or lowered:find("8172", 1, true) then
+            return "BP_Train_8171_vagon_C"
+        end
+        if lowered:find("master_tm", 1, true) or lowered:find("train_master_base", 1, true) then
+            return train_class
+        end
+    end
+    return nil
+end
+
 local function template_family(class_name)
     if type(class_name) ~= "string" then return nil end
     local lowered = class_name:lower()
@@ -737,6 +762,11 @@ local function template_family(class_name)
         return "ecs"
     end
     return nil
+end
+
+local function vehicle_role_matches(class_name, role)
+    local known_role = known_vehicle_role(class_name)
+    return known_role == nil or known_role == role
 end
 
 local function select_consist_template_actor(actors, role, expected_class)
@@ -1127,7 +1157,7 @@ local function get_fallback_car_template(actor, role, expected_class)
     local seen = { [actor] = true }
     for _, class_name in ipairs(TEMPLATE_SOURCE_CLASSES) do
         local compatible = family == nil or template_family(class_name) == family
-        if compatible then
+        if compatible and vehicle_role_matches(class_name, role) then
             for _, candidate in ipairs(loaded_actors(class_name)) do
                 if valid(candidate) and not seen[candidate] then
                     seen[candidate] = true
@@ -1150,7 +1180,8 @@ local function get_fallback_car_template(actor, role, expected_class)
     end
     -- world_ready() can still be the only usable actor for an unlisted class.
     local context_class = actor_class_name(actor)
-    if family == nil or template_family(context_class) == family then
+    if (family == nil or template_family(context_class) == family)
+        and vehicle_role_matches(context_class or expected_class, role) then
         fallback_templates[fallback_key] = make_car_template(actor, role, expected_class)
     end
     if fallback_templates[fallback_key] then
@@ -1196,11 +1227,14 @@ local function get_car_template(class_name, fallback_actor, role)
     local best_count = 0
     for _, actor in ipairs(candidates) do
         if valid(actor) then
-            local template = make_car_template(actor, role, class_name)
-            local part_count = type(template) == "table" and type(template.parts) == "table" and #template.parts or 0
-            if part_count > best_count then
-                best_template = template
-                best_count = part_count
+            local candidate_class = actor_class_name(actor) or class_name
+            if vehicle_role_matches(candidate_class, role) then
+                local template = make_car_template(actor, role, class_name)
+                local part_count = type(template) == "table" and type(template.parts) == "table" and #template.parts or 0
+                if part_count > best_count then
+                    best_template = template
+                    best_count = part_count
+                end
             end
         end
     end
@@ -1381,11 +1415,17 @@ local function normalize_consist(peer)
     local cars = {}
     for index = 1, count do
         local car = type(raw[index]) == "table" and raw[index] or {}
-        local class_name = car.class_name or train.class_name
+        local class_name = car.class_name
         if type(class_name) ~= "string" or class_name == "" then class_name = nil end
-        if class_name and index > 1 and index < count
-            and (class_name:find("8171_C", 1, true) or class_name:find("8172_C", 1, true)) then
-            class_name = "BP_Train_8171_vagon_C"
+        local possessed = nil
+        if type(car.possessed) == "boolean" then possessed = car.possessed end
+        local role = (car.role == "cab" or car.role == "wagon") and car.role
+            or known_vehicle_role(class_name)
+        if not role then
+            role = index > 1 and index < count and "wagon" or "cab"
+        end
+        if class_name == nil then
+            class_name = vehicle_template_class(train.class_name, role)
         end
         local position = vector_from(car.world_position)
         if not position and base then
@@ -1395,12 +1435,6 @@ local function normalize_consist(peer)
                 y = base.y - spacing * math.sin(yaw),
                 z = base.z,
             }
-        end
-        local possessed = nil
-        if type(car.possessed) == "boolean" then possessed = car.possessed end
-        local role = (car.role == "cab" or car.role == "wagon") and car.role or nil
-        if not role then
-            role = index > 1 and index < count and "wagon" or "cab"
         end
         cars[#cars + 1] = {
             name = type(car.name) == "string" and car.name or nil,
