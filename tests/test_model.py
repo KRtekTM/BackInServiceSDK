@@ -4,6 +4,8 @@ from bis_telemetry.model import TelemetrySnapshot
 
 def test_roundtrip_from_mock() -> None:
     original = mock_snapshot(now=1_700_000_000.0)
+    original.consist[0].map_lon = 14.515196
+    original.consist[0].map_lat = 50.073245
     restored = TelemetrySnapshot.from_dict(original.to_dict())
     assert restored.schema == "bis.telemetry.v1"
     assert restored.source == "mock"
@@ -12,6 +14,9 @@ def test_roundtrip_from_mock() -> None:
     assert restored.train.wagon_count == 4
     assert restored.consist[0].train_type == "81-71"
     assert restored.consist[0].role == "cab"
+    assert restored.consist[0].possessed is True
+    assert restored.consist[0].map_lon == original.consist[0].map_lon
+    assert restored.consist[0].map_lat == original.consist[0].map_lat
     assert restored.timetable.station_name == original.timetable.station_name
     assert restored.clock.metro_open is True
     assert restored.train.sequence_number == "42"

@@ -1,7 +1,10 @@
 import pytest
+from types import SimpleNamespace
 
+from bis_telemetry import GAME_STEAM_BUILD, __version__
 from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
+from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
 
 def test_parse_http_port() -> None:
@@ -20,7 +23,10 @@ def test_launcher_window_builds() -> None:
     try:
         app.update_idletasks()
         assert app.title() == "Back in Service SDK"
-        assert app.install_btn.cget("text") == "Nainstalovat UE4SS"
+        assert app._icon_path is not None
+        assert app._icon_path.name == "bis-sdk.ico"
+        assert app._icon_path.is_file()
+        assert app.version_var.get() == f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}"
         assert app.uninstall_btn.cget("text") == "Odinstalovat"
         assert app.server_btn.cget("text") == "Spustit telemetrický webserver"
         assert app.reload_btn.cget("text") == "Znovu načíst"
@@ -28,12 +34,41 @@ def test_launcher_window_builds() -> None:
         assert app.launch_btn.cget("text") == "Spustit hru"
         assert app.relay_btn.cget("text") == "Spustit multiplayer relay"
         assert app.client_btn.cget("text") == "Připojit klienta"
+        assert app.demo_check.master.cget("text") == "Multiplayer relay"
         app._sync_controls()
         assert str(app.reload_btn.cget("state")) == "disabled"
         status = inspect_install()
+        if not status.ue4ss_installed:
+            install_text = "Nainstalovat UE4SS"
+        elif status.telemetry_mod_outdated or status.ghost_mod_outdated:
+            stale_names = []
+            if status.telemetry_mod and status.telemetry_mod_outdated is True:
+                stale_names.append("telemetrie")
+            if status.ghost_mod and status.ghost_mod_outdated is True:
+                stale_names.append("multiplayer")
+            install_text = "Aktualizovat skripty: " + " + ".join(stale_names)
+        elif not status.telemetry_mod or not status.ghost_mod:
+            missing_names = []
+            if not status.telemetry_mod:
+                missing_names.append("telemetrie")
+            if not status.ghost_mod:
+                missing_names.append("multiplayer")
+            install_text = "Doinstalovat: " + " + ".join(missing_names)
+        else:
+            install_text = "Vybrané skripty jsou aktuální"
+        assert app.install_btn.cget("text") == install_text
         game_ready = status.game_found and not status.game_running
         installed = status.ue4ss_installed
-        assert str(app.install_btn.cget("state")) == ("normal" if game_ready and not installed else "disabled")
+        scripts_need_action = (
+            not installed
+            or status.telemetry_mod_outdated is True
+            or status.ghost_mod_outdated is True
+            or not status.telemetry_mod
+            or not status.ghost_mod
+        )
+        assert str(app.install_btn.cget("state")) == (
+            "normal" if game_ready and scripts_need_action else "disabled"
+        )
         assert str(app.uninstall_btn.cget("state")) == ("normal" if game_ready and installed else "disabled")
         assert str(app.launch_btn.cget("state")) == ("disabled" if status.game_running else "normal")
         assert app.port_var.get() == "27100"
@@ -48,3 +83,171 @@ def test_launcher_window_builds() -> None:
         assert app.winfo_height() <= 620
     finally:
         app.destroy()
+
+
+def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        install_status = SimpleNamespace(
+            game_found=True,
+            game_running=False,
+            ue4ss_installed=True,
+            summary=lambda: "UE4SS je nainstalované.",
+        )
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: install_status)
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        monkeypatch.setattr("bis_telemetry.launcher.port_open", lambda *_args: False)
+        monkeypatch.setattr("bis_telemetry.launcher.read_save_nickname", lambda: None)
+        monkeypatch.setattr(app, "after", lambda *_args: None)
+        app.runtime.session = SimpleNamespace(
+            mp_payload=lambda: {
+                "relay_connected": False,
+                "notes": ["Relay: timed out"],
+            }
+        )
+        app.mp_var.set(True)
+
+        app.refresh_status()
+
+        assert app.client_var.get() == "Multiplayer klient: čeká na relay — timed out"
+        assert app.status_var.get() == "Připraveno."
+    finally:
+        app.destroy()
+
+
+def test_multiplayer_groups_follow_ghost_install_and_busy_state(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        base_status = {
+            "game_found": True,
+            "game_running": False,
+            "ue4ss_installed": True,
+        }
+
+        def walk(widget):
+            yield widget
+            for child in widget.winfo_children():
+                yield from walk(child)
+
+        groups = (app.relay_group, app.client_group)
+
+        def assert_groups_disabled(disabled: bool) -> None:
+            for group in groups:
+                for widget in walk(group):
+                    state = widget.state()
+                    assert ("disabled" in state) is disabled
+
+        app._sync_controls(SimpleNamespace(**base_status, ghost_mod=False))
+        assert_groups_disabled(True)
+
+        app._sync_controls(SimpleNamespace(**base_status, ghost_mod=True))
+        assert_groups_disabled(False)
+
+        app.busy = True
+        app._sync_controls(SimpleNamespace(**base_status, ghost_mod=True))
+        assert_groups_disabled(True)
+
+        app.busy = False
+        app._sync_controls(SimpleNamespace(**base_status, ghost_mod=True))
+        assert_groups_disabled(False)
+    finally:
+        app.destroy()
+
+
+def test_install_button_names_and_updates_only_stale_components(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        status = SimpleNamespace(
+            game_found=True,
+            game_running=False,
+            ue4ss_installed=True,
+            telemetry_mod=True,
+            ghost_mod=True,
+            telemetry_mod_outdated=False,
+            ghost_mod_outdated=True,
+        )
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
+
+        app._sync_controls(status)
+        assert app.install_btn.cget("text") == "Aktualizovat skripty: multiplayer"
+        assert str(app.install_btn.cget("state")) == "normal"
+        assert "Zastaralé skripty: multiplayer." in app.mod_scripts_var.get()
+
+        status.telemetry_mod_outdated = True
+        status.ghost_mod_outdated = False
+        app._sync_controls(status)
+        assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie"
+        assert "Zastaralé skripty: telemetrie." in app.mod_scripts_var.get()
+
+        status.ghost_mod_outdated = True
+        status.telemetry_mod_outdated = True
+        app._sync_controls(status)
+        assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie + multiplayer"
+        assert "Zastaralé skripty: telemetrie + multiplayer." in app.mod_scripts_var.get()
+
+        status.telemetry_mod_outdated = False
+        calls = {}
+
+        def update_mods(**kwargs):
+            calls.update(kwargs)
+
+        def run_bg(work, message):
+            calls["message"] = message
+            work()
+
+        monkeypatch.setattr("bis_telemetry.launcher.update_installed_mods", update_mods)
+        monkeypatch.setattr(app, "_run_bg", run_bg)
+        app._install()
+        assert calls == {
+            "telemetry": False,
+            "ghost": True,
+            "message": "Aktualizace skriptů hotová.",
+        }
+    finally:
+        app.destroy()
+
+
+def test_launcher_restores_and_saves_network_preferences(monkeypatch, tmp_path) -> None:
+    user_home = tmp_path / "user-data"
+    monkeypatch.setenv("BIS_TELEMETRY_HOME", str(user_home))
+    save_launcher_settings(
+        {
+            "source": "ue4ss",
+            "player_name": "Ondra",
+            "http_port": "27120",
+            "relay_bind_host": "192.168.1.10",
+            "relay_port": "27110",
+            "client_host": "10.0.0.42",
+            "client_port": "27200",
+        }
+    )
+    app = LauncherApp()
+    try:
+        assert app.source_var.get() == "ue4ss"
+        assert app.name_var.get() == "Ondra"
+        assert app.port_var.get() == "27120"
+        assert app.relay_bind_var.get() == "192.168.1.10"
+        assert app.relay_port_var.get() == "27110"
+        assert app.client_host_var.get() == "10.0.0.42"
+        assert app.client_port_var.get() == "27200"
+
+        app.client_host_var.set("192.168.1.25")
+        app.client_port_var.set("27300")
+        app.relay_bind_var.set("0.0.0.0")
+        app.relay_port_var.set("27111")
+        assert app._preferences_save_after_id is not None
+        app._on_close()
+        app = None
+
+        saved = load_launcher_settings()
+        assert saved["client_host"] == "192.168.1.25"
+        assert saved["client_port"] == "27300"
+        assert saved["relay_bind_host"] == "0.0.0.0"
+        assert saved["relay_port"] == "27111"
+        assert saved["source"] == "ue4ss"
+        assert saved["player_name"] == "Ondra"
+    finally:
+        if app is not None:
+            app.destroy()

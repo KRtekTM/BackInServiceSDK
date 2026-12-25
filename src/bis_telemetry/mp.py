@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import math
+import select
 import socket
 import threading
 import time
@@ -10,13 +12,17 @@ from typing import Any, Callable
 
 from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
-from .model import TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
+from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
 from .ipc import RemotePipeServer
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
+MP_STATE_INTERVAL_S = 0.1
 DEMO_OFFSET_CM = 4500.0
+DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
+DEMO_ECS_CAR_COUNT = 3
+DEMO_ECS_CAR_SPACING_CM = 1950.0
 
 
 def now_ms() -> int:
@@ -43,6 +49,30 @@ def load_player_id(name: str | None = None) -> str:
 def vec_dict(value: Vec3 | None) -> dict[str, float | None]:
     point = value or Vec3()
     return {"x": point.x, "y": point.y, "z": point.z}
+
+
+def consist_vehicle_state(item: ConsistVehicle) -> dict[str, Any]:
+    world = item.world_position
+    map_lon, map_lat = item.map_lon, item.map_lat
+    world_ok = world.x is not None and world.y is not None and (abs(world.x) > 1000 or abs(world.y) > 1000)
+    if (map_lon is None or map_lat is None) and world_ok:
+        mapped = world_to_lonlat(world.x, world.y)
+        if mapped:
+            map_lon, map_lat = mapped
+    return {
+        "name": item.name,
+        "class_name": item.class_name,
+        "role": item.role,
+        "train_type": item.train_type,
+        "possessed": item.possessed,
+        "left_door_open": item.left_door_open,
+        "right_door_open": item.right_door_open,
+        "position": vec_dict(item.position),
+        "world_position": vec_dict(world),
+        "map_lon": map_lon,
+        "map_lat": map_lat,
+        "rotation": vec_dict(item.rotation),
+    }
 
 
 def extract_local_state(
@@ -97,16 +127,7 @@ def extract_local_state(
             "map_lon": lon,
             "map_lat": lat,
         },
-        "consist": [
-            {
-                "name": item.name,
-                "class_name": item.class_name,
-                "role": item.role,
-                "train_type": item.train_type,
-                "position": vec_dict(item.position),
-            }
-            for item in snapshot.consist
-        ],
+        "consist": [consist_vehicle_state(item) for item in snapshot.consist],
     }
 
 
@@ -147,6 +168,22 @@ def _world_xyz(value: Any) -> tuple[float, float, float | None] | None:
     return None
 
 
+def _track_world_xyz(
+    track_world: Callable[[str | None, float | None], Any] | None,
+    spline_name: str | None,
+    distance: float | None,
+) -> tuple[float, float, float | None] | None:
+    if track_world is None or distance is None:
+        return None
+    try:
+        point = _world_xyz(track_world(spline_name, distance))
+    except Exception:
+        return None
+    if point is None or (abs(point[0]) <= 1000 and abs(point[1]) <= 1000):
+        return None
+    return point
+
+
 def demo_peer_state(
     local: dict[str, Any],
     now: float | None = None,
@@ -156,14 +193,11 @@ def demo_peer_state(
     train = dict(local.get("train") or {})
     local_world = dict(train.get("world_position") or {})
     distance = demo_track_distance(train)
-    placed = None
-    if track_world is not None and train.get("spline_name") and distance is not None:
-        placed = _world_xyz(track_world(train.get("spline_name"), distance))
-        if placed is not None and abs(placed[0]) <= 1000 and abs(placed[1]) <= 1000:
-            placed = None
+    spline_name = _as_str(train.get("spline_name"))
+    placed = _track_world_xyz(track_world, spline_name, distance)
     if placed is None:
         mapped = world_on_game_track(
-            _as_str(train.get("spline_name")),
+            spline_name,
             _as_float(train.get("map_lon")),
             _as_float(train.get("map_lat")),
             DEMO_OFFSET_CM,
@@ -183,8 +217,54 @@ def demo_peer_state(
         train["map_lat"] = None
     train["consist_id"] = "DEMO"
     train["evc"] = "9999"
-    train["name"] = "DEMO_CAB"
+    train["name"] = "DEMO_ECS_CAB_FRONT"
+    train["class_name"] = DEMO_ECS_CLASS
+    train["wagon_count"] = DEMO_ECS_CAR_COUNT
     train["destination"] = train.get("destination") or "Depo"
+    rotation = dict(train.get("rotation") or {})
+    yaw = _as_float(rotation.get("y")) or 0.0
+    radians = yaw * 3.141592653589793 / 180.0
+    spacing_direction = -1.0
+    spline_length = _as_float(train.get("spline_length_front"))
+    if distance is not None:
+        last_offset = DEMO_ECS_CAR_SPACING_CM * (DEMO_ECS_CAR_COUNT - 1)
+        if distance < last_offset:
+            spacing_direction = 1.0
+        if spline_length is not None and distance + last_offset > spline_length:
+            spacing_direction = -1.0
+
+    demo_consist: list[dict[str, Any]] = []
+    for index in range(DEMO_ECS_CAR_COUNT):
+        car_distance = None
+        if distance is not None:
+            car_distance = distance + spacing_direction * DEMO_ECS_CAR_SPACING_CM * index
+        car_world = placed if index == 0 else _track_world_xyz(track_world, spline_name, car_distance)
+        if car_world is None and placed is not None:
+            offset = DEMO_ECS_CAR_SPACING_CM * index
+            car_world = (
+                placed[0] + spacing_direction * offset * math.cos(radians),
+                placed[1] + spacing_direction * offset * math.sin(radians),
+                placed[2],
+            )
+        car_map = world_to_lonlat(car_world[0], car_world[1]) if car_world is not None else None
+        demo_consist.append(
+            {
+                "name": f"DEMO_ECS_{index + 1}",
+                "class_name": DEMO_ECS_CLASS,
+                "role": "wagon" if 0 < index < DEMO_ECS_CAR_COUNT - 1 else "cab",
+                "train_type": "Ečs",
+                "possessed": index == 0,
+                "position": {"x": None, "y": None, "z": None},
+                "world_position": {
+                    "x": None if car_world is None else car_world[0],
+                    "y": None if car_world is None else car_world[1],
+                    "z": None if car_world is None else car_world[2],
+                },
+                "map_lon": None if car_map is None else car_map[0],
+                "map_lat": None if car_map is None else car_map[1],
+                "rotation": rotation,
+            }
+        )
     return {
         "schema": MP_SCHEMA,
         "type": "state",
@@ -195,7 +275,7 @@ def demo_peer_state(
         "source": "demo",
         "clock": local.get("clock"),
         "train": train,
-        "consist": list(local.get("consist") or []),
+        "consist": demo_consist,
         "demo": True,
     }
 
@@ -229,6 +309,7 @@ def player_record(
         "consist_count": len(consist) if consist else wagon_count,
         "train": {
             "evc": train.get("evc"),
+            "class_name": train.get("class_name"),
             "speed": train.get("speed"),
             "destination": train.get("destination"),
             "station_id": train.get("station_id"),
@@ -238,6 +319,8 @@ def player_record(
             "consist_id": train.get("consist_id"),
             "map_lon": train.get("map_lon"),
             "map_lat": train.get("map_lat"),
+            "world_position": train.get("world_position"),
+            "rotation": train.get("rotation"),
         },
     }
 
@@ -412,6 +495,7 @@ class MpRelay:
                 state["schema"] = MP_SCHEMA
                 state["type"] = "state"
                 info["state"] = state
+                info["state_seen"] = time.monotonic()
                 self._broadcast_locked(state, exclude=client)
                 return
             if kind == "ping":
@@ -420,6 +504,18 @@ class MpRelay:
     def roster(self) -> list[dict[str, Any]]:
         with self._lock:
             return self._roster_locked()
+
+    def peer_states(self, exclude: str | None = None) -> list[dict[str, Any]]:
+        cutoff = time.monotonic() - PEER_STALE_S
+        with self._lock:
+            return [
+                dict(state)
+                for info in self._clients.values()
+                if (state := info.get("state"))
+                and info.get("player_id")
+                and info.get("player_id") != exclude
+                and float(info.get("state_seen") or 0) >= cutoff
+            ]
 
     def _roster_locked(self) -> list[dict[str, Any]]:
         players = []
@@ -513,7 +609,10 @@ class MpClient:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._state_lock = threading.Lock()
         self._sock: socket.socket | None = None
+        self._pending_state: dict[str, Any] | None = None
         self._peers: dict[str, dict[str, Any]] = {}
         self._players: dict[str, dict[str, Any]] = {}
         self.connected = False
@@ -525,12 +624,21 @@ class MpClient:
 
     def stop(self) -> None:
         self._stop.set()
-        sock = self._sock
-        if sock is not None:
-            try:
-                sock.close()
-            except OSError:
-                pass
+        with self._send_lock:
+            sock = self._sock
+            self._sock = None
+            self.connected = False
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+        with self._state_lock:
+            self._pending_state = None
 
     def peers(self) -> dict[str, dict[str, Any]]:
         cutoff = now_ms() - int(PEER_STALE_S * 1000)
@@ -548,35 +656,50 @@ class MpClient:
             return [dict(item) for item in self._players.values()]
 
     def publish(self, state: dict[str, Any]) -> None:
-        sock = self._sock
-        if sock is None or not self.connected:
-            return
-        try:
-            sock.sendall(encode_message(state))
-        except OSError as exc:
-            self.last_error = str(exc)
-            self.connected = False
+        # Never let slow network writes block the telemetry reader. Keep only
+        # the newest state; the socket-owning thread sends it when writable.
+        with self._state_lock:
+            self._pending_state = dict(state)
+
+    def _take_pending_state(self) -> dict[str, Any] | None:
+        with self._state_lock:
+            state = self._pending_state
+            self._pending_state = None
+            return state
 
     def _loop(self) -> None:
         delay = 0.4
         while not self._stop.is_set():
+            attempt_started = time.monotonic()
             try:
                 self._connect_once()
-                delay = 0.4
             except OSError as exc:
-                self.last_error = str(exc)
-                self.connected = False
-                self._stop.wait(delay)
-                delay = min(delay * 1.6, 4.0)
+                if not self._stop.is_set() and self.last_error is None:
+                    self.last_error = f"Relay connection error: {exc}"
+            except Exception as exc:  # noqa: BLE001
+                if not self._stop.is_set():
+                    self.last_error = f"Relay client error: {type(exc).__name__}: {exc}"
+            if self._stop.is_set():
+                break
+            if time.monotonic() - attempt_started >= 5.0:
+                delay = 0.4
+            self._stop.wait(delay)
+            delay = min(delay * 1.6, 4.0)
 
     def _connect_once(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(2.0)
-        sock.connect((self.host, self.port))
-        sock.settimeout(0.3)
-        self._sock = sock
-        sock.sendall(
-            encode_message(
+        phase = "connect"
+        tx_data: bytes | None = None
+        tx_offset = 0
+        tx_kind: str | None = None
+        try:
+            sock.settimeout(2.0)
+            sock.connect((self.host, self.port))
+            sock.setblocking(False)
+            with self._send_lock:
+                self._sock = sock
+                self.connected = False
+            tx_data = encode_message(
                 {
                     "schema": MP_SCHEMA,
                     "type": "hello",
@@ -584,33 +707,105 @@ class MpClient:
                     "name": self.name,
                 }
             )
-        )
-        self.connected = True
-        self.last_error = None
-        buffer = LineBuffer()
-        last_ping = time.time()
-        try:
+            tx_kind = "hello"
+            buffer = LineBuffer()
+            last_ping = time.monotonic()
+            last_state_sent: float | None = None
+            handshake_deadline = time.monotonic() + 5.0
             while not self._stop.is_set():
-                if time.time() - last_ping > 1.0:
-                    sock.sendall(encode_message({"schema": MP_SCHEMA, "type": "ping"}))
-                    last_ping = time.time()
+                now = time.monotonic()
+                if not self.connected and now >= handshake_deadline:
+                    phase = "handshake"
+                    raise TimeoutError("relay did not send a welcome message")
+
+                if self.connected and tx_data is None:
+                    if last_state_sent is None or now - last_state_sent >= MP_STATE_INTERVAL_S:
+                        state = self._take_pending_state()
+                        if state is not None:
+                            tx_data = encode_message(state)
+                            tx_kind = "state"
+                            tx_offset = 0
+                    if tx_data is None and now - last_ping >= 1.0:
+                        tx_data = encode_message({"schema": MP_SCHEMA, "type": "ping"})
+                        tx_kind = "ping"
+                        tx_offset = 0
+
+                # If a state frame has not started yet, replace it with the
+                # latest snapshot rather than queueing stale positions.
+                if self.connected and tx_kind == "state" and tx_offset == 0:
+                    newer_state = self._take_pending_state()
+                    if newer_state is not None:
+                        tx_data = encode_message(newer_state)
+
+                phase = "wait for relay"
                 try:
-                    data = sock.recv(65536)
-                except TimeoutError:
-                    continue
-                if not data:
-                    break
-                for message in buffer.feed(data):
-                    self._handle(message)
+                    readable, writable, _ = select.select(
+                        [sock], [sock] if tx_data is not None else [], [], 0.1
+                    )
+                except (OSError, ValueError) as exc:
+                    if self._stop.is_set():
+                        break
+                    phase = "socket poll"
+                    raise OSError(f"socket poll failed: {exc}") from exc
+
+                if sock in readable:
+                    phase = "receive"
+                    try:
+                        data = sock.recv(65536)
+                    except BlockingIOError:
+                        data = None
+                    if data == b"":
+                        if not self._stop.is_set():
+                            self.last_error = "Relay closed the connection."
+                        break
+                    if data:
+                        for message in buffer.feed(data):
+                            self._handle(message)
+                            if message.get("type") == "welcome":
+                                with self._send_lock:
+                                    if self._sock is sock:
+                                        self.connected = True
+                                        self.last_error = None
+                                last_ping = time.monotonic()
+
+                if sock in writable and tx_data is not None:
+                    phase = f"send {tx_kind or 'message'}"
+                    try:
+                        sent = sock.send(memoryview(tx_data)[tx_offset:])
+                    except BlockingIOError:
+                        continue
+                    if sent <= 0:
+                        raise OSError("socket closed while sending")
+                    tx_offset += sent
+                    if tx_offset >= len(tx_data):
+                        completed_kind = tx_kind
+                        tx_data = None
+                        tx_offset = 0
+                        tx_kind = None
+                        if completed_kind == "state":
+                            last_state_sent = time.monotonic()
+                        elif completed_kind == "ping":
+                            last_ping = time.monotonic()
+        except OSError as exc:
+            if not self._stop.is_set():
+                self.last_error = f"{phase}: {exc}"
+            raise
         finally:
-            self.connected = False
-            self._sock = None
+            with self._send_lock:
+                if self._sock is sock:
+                    self._sock = None
+                    self.connected = False
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                try:
+                    sock.close()
+                except OSError:
+                    pass
             with self._lock:
                 self._players.clear()
-            try:
-                sock.close()
-            except OSError:
-                pass
+                self._peers.clear()
 
     def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
@@ -737,8 +932,12 @@ class MpSession:
         players = self._player_list(local, peers)
         payload = {
             "schema": MP_SCHEMA,
+            "session_running": True,
             "connected": bool(self._client and self._client.connected) or self.demo,
             "relay_connected": bool(self._client and self._client.connected),
+            "relay_host": None if self._client is None else self._client.host,
+            "relay_port": None if self._client is None else self._client.port,
+            "demo": self.demo,
             "player_id": self.player_id,
             "name": self.name,
             "self": local,

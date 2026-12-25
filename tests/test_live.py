@@ -1,8 +1,11 @@
+import struct
+
 from bis_telemetry.live import (
     align_consist_position,
     annotate_consist,
     decode_fname_entry,
     format_timespan,
+    LiveReader,
     usable_text,
 )
 from bis_telemetry.model import ConsistVehicle
@@ -56,6 +59,52 @@ def test_consist_marks_8171_cabs_and_wagons() -> None:
     assert [item.role for item in ordered] == ["cab", "wagon", "cab"]
     assert ordered[0].name == "front"
     assert ordered[0].train_type == "81-71"
+
+
+def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> None:
+    class Reader:
+        _read_consist = LiveReader._read_consist
+        possession_flags = {}
+
+        def _uobj(self, address: int):
+            return {
+                900: {"name": "CAB", "class_name": "BP_Train_8171_C", "class_ptr": 1},
+                1000: {"name": "CAB", "class_name": "BP_Train_8171_C", "class_ptr": 2},
+                1010: {"name": "CAB", "class_name": "BP_Train_8171_C", "class_ptr": 3},
+                1020: {"name": "WAGON", "class_name": "BP_Train_8171_vagon_C", "class_ptr": 4},
+            }.get(address)
+
+        def _class_props(self, class_ptr: int):
+            if class_ptr == 1:
+                return {"Vagons": (0x10, 16)}
+            return {"isPossess?": (0x08, 1)}
+
+        def read(self, address: int, length: int) -> bytes:
+            if address == 916 and length == 16:
+                return struct.pack("<Qii", 5000, 3, 3)
+            return b""
+
+        def u64(self, address: int) -> int | None:
+            return {5000: 1000, 5008: 1010, 5016: 1020}.get(address)
+
+        def u8(self, address: int) -> int | None:
+            return self.possession_flags.get(address, 0)
+
+        def _train_world_position(self, _address: int, _props):
+            return Vec3()
+
+        def _door_side_open(self, _address: int, _props, _side: str):
+            return None
+
+    reader = Reader()
+    reader.possession_flags = {1008: 1, 1018: 0, 1028: 0}
+    by_actor = LiveReader._read_consist(reader, 900, possessed_actor=1010)
+    reader.possession_flags = {1008: 0, 1018: 1, 1028: 0}
+    by_flag = LiveReader._read_consist(reader, 900)
+
+    assert [vehicle.name for vehicle in by_actor] == ["CAB", "CAB", "WAGON"]
+    assert [vehicle.possessed for vehicle in by_actor] == [False, True, False]
+    assert [vehicle.possessed for vehicle in by_flag] == [False, True, False]
 
 
 def test_usable_text_rejects_icon_garbage() -> None:

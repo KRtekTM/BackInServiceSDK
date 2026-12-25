@@ -1,3 +1,9 @@
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
 from bis_telemetry.mapdata import load_map, station_name, world_to_lonlat
 from bis_telemetry.mock import mock_snapshot
 
@@ -28,3 +34,59 @@ def test_mock_train_has_map_position() -> None:
     assert snapshot.train.map_lat is not None
     assert 14.3 < snapshot.train.map_lon < 14.6
     assert 50.0 < snapshot.train.map_lat < 50.2
+
+
+def test_dashboard_uses_local_track_tangent_for_each_car() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; skipping the executable dashboard geometry test.")
+    root = Path(__file__).resolve().parents[1]
+    probe = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const start = script.indexOf("    function mapCoordinates(value)");
+const end = script.indexOf("    function drawTrainGroup(train, colors)");
+assert(start >= 0 && end > start, "dashboard map helpers were not found");
+const mapData = {
+  transform: {
+    lat0: 50.08, lon0: 14.45, mx: 71435.97914685917, my: 110540,
+    a: 1, b: 0, tx: 0, ty: 0, flip_y: false,
+  },
+  game_tracks: [{ coordinates: [
+    [14.45, 50.08], [14.4507, 50.08], [14.4507, 50.08045],
+  ] }],
+};
+const context = {
+  mapData,
+  view: { lon: 14.45, lat: 50.08, scale: 1000 },
+  canvas: { clientWidth: 1000, clientHeight: 800 },
+  cachedTrackMap: null,
+  cachedTrackGeometry: [],
+  LON0: 14.45,
+  LAT0: 50.08,
+  MX: 71435.97914685917,
+  MY: 110540,
+  toXY: (lon, lat) => ({ x: (lon - 14.45) * 71435.97914685917, y: (lat - 50.08) * 110540 }),
+  project: (lon, lat) => ({ x: 500 + (lon - 14.45) * 71435.97914685917, y: 400 - (lat - 50.08) * 110540 }),
+};
+vm.createContext(context);
+vm.runInContext(script.slice(start, end) + `
+globalThis.probe = { carCenters, mapPlanePosition, nearestTrackSample, trainHeading };
+`, context);
+const { carCenters, mapPlanePosition, nearestTrackSample, trainHeading } = context.probe;
+const eastbound = { map_lon: 14.45035, map_lat: 50.08, rotation: { y: 0 } };
+const northbound = { map_lon: 14.4507, map_lat: 50.080225, rotation: { y: 90 } };
+const eastTangent = nearestTrackSample(mapPlanePosition(eastbound), trainHeading({ rotation: eastbound.rotation })).direction;
+const northTangent = nearestTrackSample(mapPlanePosition(northbound), trainHeading({ rotation: northbound.rotation })).direction;
+assert(Math.abs(eastTangent.x) > 0.99 && Math.abs(eastTangent.y) < 0.02, JSON.stringify(eastTangent));
+assert(northTangent.y < -0.99 && Math.abs(northTangent.x) < 0.02, JSON.stringify(northTangent));
+const centers = carCenters({ rotation: { y: 0 } }, [eastbound, northbound]);
+const expectedEast = context.project(eastbound.map_lon, eastbound.map_lat);
+const expectedNorth = context.project(northbound.map_lon, northbound.map_lat);
+assert(Math.abs(centers[0].x - expectedEast.x) < 1e-6);
+assert(Math.abs(centers[1].x - expectedNorth.x) < 1e-6);
+'''
+    subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)

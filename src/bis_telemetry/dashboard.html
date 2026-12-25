@@ -51,7 +51,20 @@
       border-radius: 6px; padding: 7px 10px; cursor: pointer;
     }
     button.active { border-color: var(--accent); color: var(--accent); }
-    main { padding: 16px 22px 28px; display: flex; flex-direction: column; gap: 12px; }
+    main#board {
+      padding: 16px 22px 28px; display: grid;
+      grid-template-columns: repeat(var(--layout-columns, 1), minmax(0, 1fr));
+      align-items: start; gap: 12px;
+    }
+    .layout-column { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 36px; }
+    .column-tools {
+      display: none; align-items: center; justify-content: space-between; gap: 8px;
+      color: var(--muted); font-size: 12px;
+    }
+    .column-tools button { padding: 4px 8px; font-size: 12px; }
+    body.editing .layout-column { min-height: 120px; padding: 8px; border: 1px dashed var(--line); border-radius: 10px; }
+    body.editing .layout-column.drop-target { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+    body.editing .column-tools { display: flex; }
     .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 0 var(--shadow); }
     .panel.dragging { opacity: .55; }
     .panel-head {
@@ -71,34 +84,46 @@
     .label { color: var(--muted); font-size: 12px; }
     .value { font-size: 20px; margin-top: 4px; overflow-wrap: anywhere; }
     .consist-stage { overflow-x: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
-    .train-row { display: flex; align-items: stretch; gap: 8px; width: 100%; }
+    .train-row { display: flex; align-items: stretch; gap: 0; width: 100%; }
     .car-slice {
       flex: 1 1 0; aspect-ratio: 636 / 87.5; background-color: #fff; background-repeat: no-repeat;
       border-radius: 4px; min-width: 0;
     }
-    .car-slice.possessed { outline: 2px solid var(--accent); }
+    .car-slice.possessed { outline: 2.5px solid var(--accent); }
     .cars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .car-chip { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 120px; background: var(--panel); }
-    .car-chip.possessed { border-color: var(--accent); }
+    .car-chip.possessed { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
     .map-wrap { position: relative; background: var(--map-bg); border: 1px solid var(--line); height: 68vh; min-height: 420px; overflow: hidden; border-radius: 8px; }
     canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
     canvas.dragging { cursor: grabbing; }
     .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
     .map-tools button { width: 32px; height: 32px; padding: 0; }
-    .map-hint { position: absolute; left: 10px; bottom: 10px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; }
+    .map-hint { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; pointer-events: none; }
     .peer-list { display: flex; flex-direction: column; gap: 8px; }
     .peer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); }
+    .peer.selectable { cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+    .peer.selectable:hover, .peer.map-highlighted { border-color: #ff4fa3; box-shadow: 0 0 0 2px #ff4fa3; }
+    .peer.selectable:focus-visible { outline: 2px solid #ff4fa3; outline-offset: 2px; }
     .peer strong { color: #e0a100; }
     .peer.self { border-color: var(--accent); }
     .peer.self strong { color: var(--accent); }
     .peer.demo strong { color: #e0a100; }
+    .peer.self.map-highlighted { border-color: #ff4fa3; }
+    .peer-empty { cursor: default; }
     .tooltip { position: absolute; display: none; pointer-events: none; background: var(--panel); border: 1px solid var(--accent); color: var(--text); padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 180px; z-index: 3; }
     .tooltip strong { color: var(--accent); }
     pre { background: var(--panel-2); padding: 12px; overflow: auto; max-height: 280px; margin: 0; border-radius: 8px; }
     .attr, .credit { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
     .credit a { color: var(--accent); }
-    .edit-note { display: none; color: var(--muted); font-size: 13px; padding: 0 22px; }
-    body.editing .edit-note { display: block; }
+    .edit-note {
+      display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px;
+      color: var(--muted); font-size: 13px; padding: 0 22px;
+    }
+    body.editing .edit-note { display: flex; }
+    .edit-note span { flex: 1 1 360px; }
+    @media (max-width: 760px) {
+      main#board { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -118,7 +143,10 @@
       <button type="button" id="resetLayout">Obnovit rozložení</button>
     </div>
   </header>
-  <p class="edit-note">Režim úprav: panely přetáhnete za úchyt. Sbalení zůstává dostupné kliknutím na nadpis.</p>
+  <div class="edit-note" id="editNote">
+    <span>Režim úprav: panely přetáhněte za úchyt do libovolného sloupce. Odebráním sloupce se jeho panely přesunou do sousedního; nadpisem panel sbalíte nebo rozbalíte.</span>
+    <button type="button" id="addColumn">＋ Přidat sloupec</button>
+  </div>
   <main id="board">
     <section class="panel" id="panel-values" data-panel="values">
       <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Hodnoty</h2></div>
@@ -146,7 +174,7 @@
             <button type="button" id="zoomPlayer" title="Vycentrovat na soupravu">◎</button>
             <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
           </div>
-          <div class="map-hint">Kolečko myši přibližuje k kurzoru, tažení posouvá. Najetí na vlak ukáže údaje.</div>
+          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapnete sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíte. Hover zvýrazní vlak i spárovaného hráče.</div>
           <div class="tooltip" id="tooltip"></div>
         </div>
         <p class="attr" id="attr"></p>
@@ -212,6 +240,7 @@
     const wrap = document.getElementById("mapWrap");
     const tooltip = document.getElementById("tooltip");
     const cards = document.getElementById("cards");
+    const peers = document.getElementById("peers");
     const board = document.getElementById("board");
     const ctx = canvas.getContext("2d");
     let mapData = null;
@@ -220,9 +249,17 @@
     let view = { lon: 14.45, lat: 50.08, scale: 80 };
     let fitScale = 80;
     let drag = null;
+    let suppressNextMapClick = false;
+    let selectedTrainId = null;
+    let trackedTrainId = null;
+    let hoveredTrainId = null;
+    let mapPointer = null;
     let drawQueued = false;
     let jsonStamp = 0;
     let layoutDrag = null;
+    let drawnTrains = [];
+    let cachedTrackMap = null;
+    let cachedTrackGeometry = [];
     const LAT0 = 50.08;
     const LON0 = 14.45;
     const MX = 111320 * Math.cos(LAT0 * Math.PI / 180);
@@ -231,6 +268,7 @@
     const THEME_KEY = "bis-dashboard-theme";
     const COLLAPSE_KEY = "bis-dashboard-collapsed";
     const defaultOrder = ["values", "consist", "mp", "map", "json"];
+    const MAX_LAYOUT_COLUMNS = 6;
     const cardNodes = [];
     groups.forEach(([title, items]) => {
       const group = document.createElement("div");
@@ -292,6 +330,7 @@
         label: styles.getPropertyValue("--map-label").trim(),
         station: styles.getPropertyValue("--map-station").trim(),
         text: styles.getPropertyValue("--muted").trim(),
+        accent: styles.getPropertyValue("--accent").trim(),
       };
     }
 
@@ -372,6 +411,7 @@
       const after = screenToLonLat(cx, cy);
       view.lon += before.lon - after.lon;
       view.lat += before.lat - after.lat;
+      if (trackedTrainId) followTrackedTrain();
       requestDraw();
     }
 
@@ -429,21 +469,589 @@
       return trains.filter(t => t && t.map_lon != null && t.map_lat != null);
     }
 
+    function fallbackConsist(train, requestedCount) {
+      const count = Math.max(1, Math.min(16, Math.floor(Number(requestedCount) || 1)));
+      return Array.from({ length: count }, (_unused, index) => ({
+        class_name: train && train.class_name,
+        possessed: Boolean(train && train.possessed && index === 0),
+        rotation: train && train.rotation,
+        world_position: null,
+      }));
+    }
+
     function remoteList(mp) {
       if (!mp) return [];
-      return (mp.peers || []).map(peer => {
+      const peers = mp.peers && mp.peers.length
+        ? mp.peers
+        : (mp.players || []).filter(peer => !peer.self);
+      return peers.map(peer => {
         const train = Object.assign({}, peer.train || {});
+        train.consist = Array.isArray(peer.consist) ? peer.consist : [];
+        if (!train.consist.length) {
+          train.consist = fallbackConsist(train, peer.consist_count || train.wagon_count);
+        }
         train.remote = true;
         train.player_name = peer.name;
         train.player_id = peer.player_id;
         train.possessed = false;
         return train;
-      }).filter(t => t.map_lon != null && t.map_lat != null);
+      }).filter(t => trainScreenPoint(t, t.consist) !== null);
+    }
+
+    function mapCoordinates(value) {
+      if (!value || value.map_lon == null || value.map_lat == null) return null;
+      const lon = Number(value.map_lon), lat = Number(value.map_lat);
+      return Number.isFinite(lon) && Number.isFinite(lat) ? { lon, lat } : null;
+    }
+
+    function worldToLonLat(world) {
+      const transform = mapData && mapData.transform;
+      if (!world || !transform || world.x == null || world.y == null) return null;
+      const x = Number(world.x), y = Number(world.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || (Math.abs(x) <= 1000 && Math.abs(y) <= 1000)) return null;
+      const lat0 = Number(transform.lat0), lon0 = Number(transform.lon0);
+      const mx = Number(transform.mx), my = Number(transform.my);
+      const a = Number(transform.a), b = Number(transform.b);
+      const tx = Number(transform.tx), ty = Number(transform.ty);
+      if (![lat0, lon0, mx, my, a, b, tx, ty].every(Number.isFinite) || mx === 0 || my === 0) return null;
+      const gy = transform.flip_y ? -y : y;
+      const east = a * x - b * gy + tx;
+      const north = b * x + a * gy + ty;
+      return { lon: lon0 + east / mx, lat: lat0 + north / my };
+    }
+
+    function projectedPosition(value) {
+      const coordinates = mapCoordinates(value) || worldToLonLat(value && value.world_position);
+      return coordinates ? project(coordinates.lon, coordinates.lat) : null;
+    }
+
+    function mapPlanePosition(value) {
+      const coordinates = mapCoordinates(value) || worldToLonLat(value && value.world_position);
+      return coordinates ? toXY(coordinates.lon, coordinates.lat) : null;
+    }
+
+    function mapPlaneFromScreen(point) {
+      if (!point) return null;
+      const center = toXY(view.lon, view.lat);
+      const scale = Number(view.scale) || 80;
+      return {
+        x: center.x + (point.x - canvas.clientWidth / 2) * 1000 / scale,
+        y: center.y - (point.y - canvas.clientHeight / 2) * 1000 / scale,
+      };
+    }
+
+    function mapPlaneToScreen(point) {
+      if (!point) return null;
+      const center = toXY(view.lon, view.lat);
+      const scale = Number(view.scale) || 80;
+      return {
+        x: canvas.clientWidth / 2 + (point.x - center.x) * scale / 1000,
+        y: canvas.clientHeight / 2 - (point.y - center.y) * scale / 1000,
+      };
+    }
+
+    function gameTrackGeometry() {
+      if (cachedTrackMap === mapData) return cachedTrackGeometry;
+      cachedTrackMap = mapData;
+      cachedTrackGeometry = [];
+      for (const source of (mapData && mapData.game_tracks) || []) {
+        const points = (source.coordinates || [])
+          .map(coord => toXY(Number(coord[0]), Number(coord[1])))
+          .filter(point => Number.isFinite(point.x) && Number.isFinite(point.y));
+        const segments = [];
+        let length = 0;
+        for (let index = 0; index + 1 < points.length; index++) {
+          const start = points[index], end = points[index + 1];
+          const dx = end.x - start.x, dy = end.y - start.y;
+          const segmentLength = Math.hypot(dx, dy);
+          if (segmentLength < 0.01) continue;
+          segments.push({ startDistance: length, length: segmentLength, start, end, dx, dy });
+          length += segmentLength;
+        }
+        if (segments.length) cachedTrackGeometry.push({ points, segments, length });
+      }
+      return cachedTrackGeometry;
+    }
+
+    function pointAtTrackDistance(track, distance, clamp = true) {
+      if (!track || !track.segments.length || !Number.isFinite(distance)) return null;
+      if (!clamp && (distance < 0 || distance > track.length)) return null;
+      const target = Math.max(0, Math.min(track.length, distance));
+      let low = 0, high = track.segments.length - 1;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        const segment = track.segments[middle];
+        if (target > segment.startDistance + segment.length) low = middle + 1;
+        else high = middle;
+      }
+      const segment = track.segments[low];
+      const fraction = Math.max(0, Math.min(1, (target - segment.startDistance) / segment.length));
+      return {
+        x: segment.start.x + segment.dx * fraction,
+        y: segment.start.y + segment.dy * fraction,
+      };
+    }
+
+    function nearestTrackSample(point, preferredDirection) {
+      if (!point) return null;
+      let best = null;
+      let bestScore = Infinity;
+      for (const track of gameTrackGeometry()) {
+        for (const segment of track.segments) {
+          const lengthSquared = segment.length * segment.length;
+          const fraction = Math.max(0, Math.min(1,
+            ((point.x - segment.start.x) * segment.dx + (point.y - segment.start.y) * segment.dy) / lengthSquared));
+          const nearest = {
+            x: segment.start.x + segment.dx * fraction,
+            y: segment.start.y + segment.dy * fraction,
+          };
+          const offsetX = point.x - nearest.x, offsetY = point.y - nearest.y;
+          const distanceSquared = offsetX * offsetX + offsetY * offsetY;
+          const rawDirection = unitVector(segment.dx, -segment.dy, { x: 1, y: 0 });
+          const alignment = preferredDirection
+            ? Math.abs(rawDirection.x * preferredDirection.x + rawDirection.y * preferredDirection.y)
+            : 0;
+          // At crossings, use the car's heading only as a small tie-breaker;
+          // distance to the actual track remains the primary signal.
+          const score = distanceSquared + (preferredDirection ? (1 - alignment) * 16 : 0);
+          if (score < bestScore) {
+            bestScore = score;
+            best = {
+              track,
+              along: segment.startDistance + segment.length * fraction,
+              point: nearest,
+              distanceSquared,
+              rawDirection,
+            };
+          }
+        }
+      }
+      if (!best || best.distanceSquared > 200 * 200) return null;
+      const before = pointAtTrackDistance(best.track, best.along - 8);
+      const after = pointAtTrackDistance(best.track, best.along + 8);
+      const direction = unitVector(
+        (after || best.point).x - (before || best.point).x,
+        -((after || best.point).y - (before || best.point).y),
+        best.rawDirection,
+      );
+      const pathDirection = preferredDirection &&
+        direction.x * preferredDirection.x + direction.y * preferredDirection.y < 0 ? -1 : 1;
+      return {
+        track: best.track,
+        along: best.along,
+        point: best.point,
+        direction: pathDirection === 1 ? direction : { x: -direction.x, y: -direction.y },
+        pathDirection,
+      };
+    }
+
+    function trackOffsetCenter(value, screenPoint, train, offsetMeters) {
+      const anchor = mapPlanePosition(value) || mapPlaneFromScreen(screenPoint);
+      const sample = nearestTrackSample(anchor, trainHeading(train));
+      if (!sample) return null;
+      const point = pointAtTrackDistance(
+        sample.track,
+        sample.along + sample.pathDirection * offsetMeters,
+        false,
+      );
+      return mapPlaneToScreen(point);
+    }
+
+    function averagePoint(points) {
+      if (!points.length) return null;
+      return points.reduce((sum, point) => ({ x: sum.x + point.x, y: sum.y + point.y }), { x: 0, y: 0 });
+    }
+
+    function meanPoint(points) {
+      const sum = averagePoint(points);
+      return sum ? { x: sum.x / points.length, y: sum.y / points.length } : null;
+    }
+
+    function trainScreenPoint(train, cars) {
+      const direct = projectedPosition(train);
+      if (direct) return direct;
+      const points = (cars || []).map(projectedPosition).filter(Boolean);
+      return meanPoint(points);
+    }
+
+    function unitVector(x, y, fallback) {
+      const length = Math.hypot(x, y);
+      return length > 0.001 ? { x: x / length, y: y / length } : fallback;
+    }
+
+    function trainHeading(train) {
+      const rotation = train && train.rotation;
+      const yaw = rotation && Number(rotation.y);
+      if (!Number.isFinite(yaw)) return { x: 1, y: 0 };
+      const radians = yaw * Math.PI / 180;
+      const dx = Math.cos(radians), dy = Math.sin(radians);
+      const transform = mapData && mapData.transform;
+      if (!transform) return unitVector(dx, -dy, { x: 1, y: 0 });
+      const a = Number(transform.a), b = Number(transform.b);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return unitVector(dx, -dy, { x: 1, y: 0 });
+      const gy = transform.flip_y ? -dy : dy;
+      const east = a * dx - b * gy;
+      const north = b * dx + a * gy;
+      return unitVector(east, -north, { x: 1, y: 0 });
+    }
+
+    function estimatedCarSpacing() {
+      return Math.max(0.1, (Number(view.scale) || 80) * MAP_CAR_LENGTH_METERS / 1000);
+    }
+
+    const MAP_CAR_LENGTH_METERS = 19.5;
+    const MAP_CAR_WIDTH_METERS = 2.8;
+    const MIN_CAR_LENGTH_PX = 6;
+    const MIN_CAR_WIDTH_PX = 3;
+
+    function carDimensions(centers) {
+      const fallbackLength = estimatedCarSpacing();
+      return centers.map((center, index) => {
+        const before = index > 0
+          ? Math.hypot(center.x - centers[index - 1].x, center.y - centers[index - 1].y)
+          : 0;
+        const after = index + 1 < centers.length
+          ? Math.hypot(centers[index + 1].x - center.x, centers[index + 1].y - center.y)
+          : 0;
+        // Use the largest neighboring center distance so adjacent car bodies meet
+        // even when the reported spacing varies slightly along a curve.
+        const length = Math.max(MIN_CAR_LENGTH_PX, before, after, fallbackLength);
+        const width = Math.max(MIN_CAR_WIDTH_PX, length * MAP_CAR_WIDTH_METERS / MAP_CAR_LENGTH_METERS);
+        return { length, width };
+      });
+    }
+
+    function carCenters(train, cars) {
+      const points = cars.map(projectedPosition);
+      const known = points
+        .map((point, index) => point ? { point, index } : null)
+        .filter(Boolean);
+      const spacing = estimatedCarSpacing();
+      const heading = trainHeading(train);
+      if (!known.length) {
+        const anchor = trainScreenPoint(train, cars);
+        if (!anchor) return [];
+        const anchorIndex = Math.max(0, cars.findIndex(car => car && car.possessed === true));
+        const onTrack = cars.map((car, index) => trackOffsetCenter(
+          car || train,
+          anchor,
+          train,
+          -19.5 * (index - anchorIndex),
+        ));
+        return cars.map((_car, index) => ({
+          ...(onTrack[index] || {
+            x: anchor.x + heading.x * (index - anchorIndex) * spacing,
+            y: anchor.y + heading.y * (index - anchorIndex) * spacing,
+          }),
+        }));
+      }
+      if (known.length === 1) {
+        const { point, index: knownIndex } = known[0];
+        const anchorCar = cars[knownIndex] || train;
+        const onTrack = cars.map((car, index) => trackOffsetCenter(
+          car || anchorCar,
+          point,
+          train,
+          -19.5 * (index - knownIndex),
+        ));
+        onTrack[knownIndex] = point;
+        return cars.map((_car, index) => ({
+          ...(onTrack[index] || {
+            x: point.x + heading.x * (index - knownIndex) * spacing,
+            y: point.y + heading.y * (index - knownIndex) * spacing,
+          }),
+        }));
+      }
+      const first = known[0], last = known[known.length - 1];
+      const direction = unitVector(last.point.x - first.point.x, last.point.y - first.point.y, heading);
+      const centers = points.slice();
+      for (let index = 0; index < centers.length; index++) {
+        if (centers[index]) continue;
+        const left = [...known].reverse().find(item => item.index < index);
+        const right = known.find(item => item.index > index);
+        if (left && right) {
+          const fraction = (index - left.index) / (right.index - left.index);
+          const estimate = {
+            x: left.point.x + (right.point.x - left.point.x) * fraction,
+            y: left.point.y + (right.point.y - left.point.y) * fraction,
+          };
+          const sample = nearestTrackSample(mapPlaneFromScreen(estimate), heading);
+          centers[index] = sample ? mapPlaneToScreen(sample.point) : estimate;
+        } else if (left) {
+          centers[index] = trackOffsetCenter(
+            cars[left.index] || train,
+            left.point,
+            train,
+            -19.5 * (index - left.index),
+          ) || {
+            x: left.point.x + direction.x * spacing * (index - left.index),
+            y: left.point.y + direction.y * spacing * (index - left.index),
+          };
+        } else if (right) {
+          centers[index] = trackOffsetCenter(
+            cars[right.index] || train,
+            right.point,
+            train,
+            -19.5 * (index - right.index),
+          ) || {
+            x: right.point.x - direction.x * spacing * (right.index - index),
+            y: right.point.y - direction.y * spacing * (right.index - index),
+          };
+        }
+      }
+      return centers;
+    }
+
+    function consistGroupKey(train) {
+      if (!train) return null;
+      const value = train.consist_id != null && String(train.consist_id).trim()
+        ? train.consist_id
+        : train.evc;
+      return value == null || String(value).trim() === "" ? null : `consist:${String(value)}`;
+    }
+
+    function sameTrainRecord(a, b) {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      const aKey = consistGroupKey(a), bKey = consistGroupKey(b);
+      if (aKey && aKey === bKey) return true;
+      return Boolean(a.name && b.name && String(a.name) === String(b.name));
+    }
+
+    function orderedTrainCars(cars, train) {
+      const heading = trainHeading(train);
+      return cars.map((car, index) => {
+        const point = mapPlanePosition(car);
+        return {
+          car,
+          index,
+          along: point ? point.x * heading.x + point.y * heading.y : null,
+        };
+      }).sort((a, b) => {
+        if (a.along == null || b.along == null) return a.index - b.index;
+        return a.along - b.along || a.index - b.index;
+      }).map(item => item.car);
+    }
+
+    function groupTrainRecords(trains, localTrain, localPlayerId) {
+      const groups = [];
+      const byConsist = new Map();
+      for (const train of trains) {
+        const key = consistGroupKey(train);
+        if (!key) {
+          groups.push({ key: trainMapId(train), members: [train] });
+          continue;
+        }
+        let group = byConsist.get(key);
+        if (!group) {
+          group = { key, members: [] };
+          byConsist.set(key, group);
+          groups.push(group);
+        }
+        group.members.push(train);
+      }
+
+      return groups.map(group => {
+        const members = group.members;
+        const train = members.find(item => item.possessed === true) || members[0];
+        const observedConsist = members.find(item => Array.isArray(item.consist) && item.consist.length);
+        const local = members.some(item => item.possessed === true || sameTrainRecord(item, localTrain));
+        let consist;
+        if (observedConsist) {
+          consist = observedConsist.consist;
+        } else if (members.length > 1) {
+          consist = orderedTrainCars(members, train);
+        } else {
+          const count = Math.max(1, Number(train.wagon_count) || 1);
+          consist = count > 1 ? fallbackConsist(train, count) : [];
+        }
+        return Object.assign({}, train, {
+          consist,
+          local,
+          possessed: local || Boolean(train.possessed),
+          player_id: local ? localPlayerId || train.player_id : train.player_id,
+        });
+      });
+    }
+
+    function mapTrainGroups() {
+      const trains = trainList(latest);
+      const ownState = latestMp && latestMp.self;
+      const cars = latest && latest.consist && latest.consist.length
+        ? latest.consist
+        : ownState && Array.isArray(ownState.consist) ? ownState.consist : [];
+      const localPlayerId = latestMp && (latestMp.player_id || (ownState && ownState.player_id));
+      const mainTrain = trains.find(train => train.possessed) ||
+        (latest && latest.train) || (ownState && ownState.train) || trains[0] || {};
+      const groups = [];
+      if (cars.length && trainScreenPoint(mainTrain, cars)) {
+        groups.push(Object.assign({}, mainTrain, {
+          consist: cars,
+          local: true,
+          possessed: true,
+          player_id: localPlayerId || mainTrain.player_id,
+        }));
+        const carNames = new Set(cars.map(car => car && car.name).filter(Boolean));
+        const mainKey = consistGroupKey(mainTrain);
+        const otherTrains = trains.filter(train =>
+          !train.possessed &&
+          !(mainTrain.name && train.name === mainTrain.name) &&
+          !(train.name && carNames.has(train.name)) &&
+          !(mainKey && consistGroupKey(train) === mainKey)
+        );
+        groups.push(...groupTrainRecords(otherTrains, mainTrain, localPlayerId));
+      } else {
+        const candidates = trains.slice();
+        if (trainScreenPoint(mainTrain) && !candidates.some(train =>
+          train === mainTrain || (mainTrain.name && train.name === mainTrain.name)
+        )) {
+          candidates.unshift(mainTrain);
+        }
+        groups.push(...groupTrainRecords(candidates, mainTrain, localPlayerId));
+      }
+      groups.push(...remoteList(latestMp));
+      return groups;
+    }
+
+    function playerMapKey(playerId) {
+      return playerId == null || String(playerId) === "" ? null : `player:${String(playerId)}`;
+    }
+
+    function trainMapId(train) {
+      if (!train) return null;
+      const playerKey = playerMapKey(train.player_id);
+      if (playerKey) return playerKey;
+      if (train.local) return "local";
+      const groupKey = consistGroupKey(train);
+      if (groupKey) return groupKey;
+      if (train.name) return `train:${String(train.name)}`;
+      return null;
+    }
+
+    function findMapTrainById(id) {
+      if (!id) return null;
+      return mapTrainGroups().find(train => trainMapId(train) === id) || null;
+    }
+
+    function centerOnTrain(train, redraw = true) {
+      const point = trainScreenPoint(train, train && train.consist || []);
+      if (!point) return false;
+      const center = screenToLonLat(point.x, point.y);
+      if (!Number.isFinite(center.lon) || !Number.isFinite(center.lat)) return false;
+      view.lon = center.lon;
+      view.lat = center.lat;
+      if (redraw) requestDraw();
+      return true;
+    }
+
+    function followTrackedTrain() {
+      if (!trackedTrainId) return false;
+      const train = findMapTrainById(trackedTrainId);
+      return train ? centerOnTrain(train, false) : false;
+    }
+
+    function selectMapTrainById(id) {
+      if (!id) return false;
+      selectedTrainId = id;
+      trackedTrainId = id;
+      const train = findMapTrainById(id);
+      if (train) centerOnTrain(train, false);
+      syncPeerSelection();
+      requestDraw();
+      return true;
+    }
+
+    function selectMapTrain(train) {
+      return selectMapTrainById(trainMapId(train));
+    }
+
+    function stopFollowingTrain() {
+      if (!trackedTrainId) return;
+      trackedTrainId = null;
+      syncPeerSelection();
+      requestDraw();
+    }
+
+    function trainIsHighlighted(train) {
+      const id = trainMapId(train);
+      return Boolean(id && (id === selectedTrainId || id === hoveredTrainId));
+    }
+
+    function drawTrainGroup(train, colors) {
+      const cars = train.consist && train.consist.length ? train.consist : [null];
+      const centers = carCenters(train, cars);
+      if (!centers.length) return;
+      const groupCenter = meanPoint(centers);
+      const sizes = carDimensions(centers);
+      const groupExtent = centers.reduce((extent, point, index) => {
+        const shapeRadius = Math.hypot(sizes[index].length / 2, sizes[index].width / 2);
+        return Math.max(extent, Math.hypot(point.x - groupCenter.x, point.y - groupCenter.y) + shapeRadius);
+      }, 0);
+      const margin = Math.max(128, groupExtent);
+      if (groupCenter.x < -margin || groupCenter.y < -margin ||
+          groupCenter.x > canvas.clientWidth + margin || groupCenter.y > canvas.clientHeight + margin) return;
+      const mapId = trainMapId(train);
+      const highlighted = trainIsHighlighted(train);
+      const color = highlighted ? "#ff4fa3" : train.remote ? "#e0a100" : train.local || train.possessed ? "#3c3" : "#48c";
+      const boxes = [];
+      const angles = centers.map((point, index) => {
+        const car = cars[index];
+        const carYaw = car && car.rotation && car.rotation.y != null ? Number(car.rotation.y) : NaN;
+        const carTrain = Number.isFinite(carYaw)
+          ? Object.assign({}, train, { rotation: car.rotation })
+          : train;
+        const reference = trainHeading(carTrain);
+        const trackPoint = mapPlanePosition(car) || mapPlaneFromScreen(point);
+        const sample = nearestTrackSample(trackPoint, reference);
+        const heading = sample ? sample.direction : reference;
+        return Math.atan2(heading.y, heading.x);
+      });
+      ctx.save();
+      if (highlighted) {
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 8;
+      }
+      if (centers.length > 1) {
+        ctx.beginPath();
+        centers.forEach((point, index) => index === 0 ? ctx.moveTo(point.x, point.y) : ctx.lineTo(point.x, point.y));
+        const connectorWidth = Math.max(MIN_CAR_WIDTH_PX, Math.min(...sizes.map(size => size.width)) * 0.82);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = connectorWidth;
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+      centers.forEach((point, index) => {
+        const car = cars[index];
+        const possessed = car ? car.possessed === true : train.possessed === true;
+        const { length, width } = sizes[index];
+        ctx.save();
+        ctx.translate(point.x, point.y);
+        ctx.rotate(angles[index]);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = highlighted ? "#fff" : possessed ? colors.accent || "#fff26a" : "#111820";
+        ctx.lineWidth = highlighted ? 3.2 : possessed ? 2.5 : 1;
+        ctx.fillRect(-length / 2, -width / 2, length, width);
+        ctx.strokeRect(-length / 2, -width / 2, length, width);
+        ctx.restore();
+        boxes.push({ x: point.x, y: point.y, length, width, angle: angles[index] });
+      });
+      ctx.restore();
+      train._mapId = mapId;
+      train._hitCars = boxes;
+      train._sx = groupCenter.x;
+      train._sy = groupCenter.y;
+      if (train.remote) {
+        const labelPoint = centers[centers.length - 1];
+        ctx.fillStyle = highlighted ? color : colors.label;
+        ctx.fillText(train.player_name || "hráč", labelPoint.x + 10, labelPoint.y + 4);
+      }
+      drawnTrains.push(train);
     }
 
     function draw() {
       const colors = themeColors();
       const w = canvas.clientWidth, h = canvas.clientHeight;
+      drawnTrains = [];
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -489,35 +1097,9 @@
         ctx.fillStyle = colors.label;
         ctx.fillText(station.name + " (" + station.id + ")", p.x + 8, p.y - 8);
       }
-      for (const train of trainList(latest)) {
-        const p = project(train.map_lon, train.map_lat);
-        train._sx = p.x;
-        train._sy = p.y;
-        if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
-        ctx.beginPath();
-        ctx.fillStyle = train.possessed ? "#3c3" : "#48c";
-        ctx.arc(p.x, p.y, train.possessed ? 7 : 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#111";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
-      for (const train of remoteList(latestMp)) {
-        const p = project(train.map_lon, train.map_lat);
-        train._sx = p.x;
-        train._sy = p.y;
-        if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
-        ctx.beginPath();
-        ctx.fillStyle = "#e0a100";
-        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#111";
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        ctx.fillStyle = colors.label;
-        ctx.fillText(train.player_name || "hráč", p.x + 10, p.y + 4);
-      }
+      for (const train of mapTrainGroups()) drawTrainGroup(train, colors);
       ctx.restore();
+      if (mapPointer && !drag) updateHoverAt(mapPointer.x, mapPointer.y);
     }
 
     function tooltipHtml(train) {
@@ -533,27 +1115,46 @@
         `Cestující: ${train.passengers ?? "—"}`;
     }
 
-    function updateHover(ev) {
-      const rect = canvas.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      let best = null, bestDist = 14;
-      for (const train of trainList(latest).concat(remoteList(latestMp))) {
-        if (train._sx == null) continue;
-        const dist = Math.hypot(train._sx - x, train._sy - y);
-        if (dist < bestDist) {
-          best = train;
-          bestDist = dist;
+    function findTrainAt(x, y, tolerance = 12) {
+      let best = null, bestDist = tolerance;
+      for (const train of drawnTrains) {
+        for (const car of train._hitCars || []) {
+          const dx = x - car.x, dy = y - car.y;
+          const along = dx * Math.cos(car.angle) + dy * Math.sin(car.angle);
+          const across = -dx * Math.sin(car.angle) + dy * Math.cos(car.angle);
+          const outsideX = Math.max(0, Math.abs(along) - car.length / 2);
+          const outsideY = Math.max(0, Math.abs(across) - car.width / 2);
+          const dist = Math.hypot(outsideX, outsideY);
+          if (dist < bestDist) {
+            best = train;
+            bestDist = dist;
+          }
         }
       }
+      return best;
+    }
+
+    function setHoveredTrain(id) {
+      if (hoveredTrainId === id) return;
+      hoveredTrainId = id;
+      syncPeerSelection();
+      requestDraw();
+    }
+
+    function updateHoverAt(x, y) {
+      mapPointer = { x, y };
+      const best = findTrainAt(x, y);
+      setHoveredTrain(best ? trainMapId(best) : null);
+      if (!drag) canvas.style.cursor = best ? "pointer" : "";
       if (!best) {
         tooltip.style.display = "none";
-        return;
+        return null;
       }
       tooltip.innerHTML = tooltipHtml(best);
       tooltip.style.display = "block";
       tooltip.style.left = Math.min(x + 14, wrap.clientWidth - 230) + "px";
       tooltip.style.top = Math.max(8, y - 12) + "px";
+      return best;
     }
 
     canvas.addEventListener("wheel", ev => {
@@ -564,26 +1165,64 @@
     }, { passive: false });
     canvas.addEventListener("mousedown", ev => {
       if (ev.button !== 0) return;
-      drag = { x: ev.clientX, y: ev.clientY, lon: view.lon, lat: view.lat };
-      canvas.classList.add("dragging");
+      drag = { x: ev.clientX, y: ev.clientY, lon: view.lon, lat: view.lat, moved: false };
     });
     window.addEventListener("mousemove", ev => {
       if (drag) {
         const dx = ev.clientX - drag.x;
         const dy = ev.clientY - drag.y;
-        view.lon = drag.lon - (dx * 1000 / view.scale) / MX;
-        view.lat = drag.lat + (dy * 1000 / view.scale) / MY;
-        tooltip.style.display = "none";
-        requestDraw();
+        if (!drag.moved && Math.hypot(dx, dy) >= 4) {
+          drag.moved = true;
+          stopFollowingTrain();
+          hoveredTrainId = null;
+          mapPointer = null;
+          canvas.style.cursor = "";
+          canvas.classList.add("dragging");
+          tooltip.style.display = "none";
+          syncPeerSelection();
+        }
+        if (drag.moved) {
+          view.lon = drag.lon - (dx * 1000 / view.scale) / MX;
+          view.lat = drag.lat + (dy * 1000 / view.scale) / MY;
+          tooltip.style.display = "none";
+          requestDraw();
+        }
         return;
       }
-      if (ev.target === canvas) updateHover(ev);
+      if (ev.target === canvas) {
+        const rect = canvas.getBoundingClientRect();
+        updateHoverAt(ev.clientX - rect.left, ev.clientY - rect.top);
+      }
     });
-    window.addEventListener("mouseup", () => {
+    window.addEventListener("mouseup", ev => {
+      if (drag && drag.moved) {
+        suppressNextMapClick = true;
+        requestAnimationFrame(() => { suppressNextMapClick = false; });
+      }
       drag = null;
       canvas.classList.remove("dragging");
+      canvas.style.cursor = "";
+      if (ev.target === canvas) {
+        const rect = canvas.getBoundingClientRect();
+        updateHoverAt(ev.clientX - rect.left, ev.clientY - rect.top);
+      }
     });
-    canvas.addEventListener("mouseleave", () => { tooltip.style.display = "none"; });
+    canvas.addEventListener("click", ev => {
+      if (suppressNextMapClick) {
+        suppressNextMapClick = false;
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      const target = updateHoverAt(ev.clientX - rect.left, ev.clientY - rect.top);
+      if (!target || !selectMapTrain(target)) stopFollowingTrain();
+    });
+    canvas.addEventListener("mouseleave", () => {
+      tooltip.style.display = "none";
+      if (!drag) {
+        mapPointer = null;
+        setHoveredTrain(null);
+      }
+    });
     function playerTrain() {
       if (latest && latest.train && latest.train.map_lon != null && latest.train.map_lat != null) {
         return latest.train;
@@ -596,6 +1235,8 @@
     function focusPlayer() {
       const train = playerTrain();
       if (!train) return;
+      trackedTrainId = null;
+      syncPeerSelection();
       view.lon = train.map_lon;
       view.lat = train.map_lat;
       view.scale = clampScale(Math.max(fitScale * 14, view.scale));
@@ -670,14 +1311,129 @@
       resize();
     }
 
-    function currentOrder() {
-      return [...board.querySelectorAll(".panel")].map(panel => panel.dataset.panel);
+    function normalizeLayout(layout) {
+      const savedColumns = Array.isArray(layout)
+        ? [layout]
+        : (layout && Array.isArray(layout.columns) ? layout.columns : [defaultOrder]);
+      const columns = savedColumns.slice(0, MAX_LAYOUT_COLUMNS).map(() => []);
+      if (!columns.length) columns.push([]);
+      const known = new Set(defaultOrder);
+      const seen = new Set();
+      savedColumns.slice(0, MAX_LAYOUT_COLUMNS).forEach((items, index) => {
+        if (!Array.isArray(items)) return;
+        items.forEach(id => {
+          if (typeof id === "string" && known.has(id) && !seen.has(id)) {
+            columns[index].push(id);
+            seen.add(id);
+          }
+        });
+      });
+      defaultOrder.forEach(id => {
+        if (!seen.has(id)) columns[0].push(id);
+      });
+      return { columns };
     }
 
-    function applyOrder(order) {
-      const known = new Set(defaultOrder);
-      const next = [...order.filter(id => known.has(id)), ...defaultOrder.filter(id => !order.includes(id))];
-      next.forEach(id => board.appendChild(document.getElementById("panel-" + id)));
+    function addLayoutColumn(layout) {
+      const normalized = normalizeLayout(layout);
+      if (normalized.columns.length >= MAX_LAYOUT_COLUMNS) return null;
+      normalized.columns.push([]);
+      return normalized;
+    }
+
+    function removeLayoutColumn(layout, index) {
+      const normalized = normalizeLayout(layout);
+      if (!Number.isInteger(index) || index < 0 || index >= normalized.columns.length || normalized.columns.length <= 1) {
+        return normalized;
+      }
+      const [removed] = normalized.columns.splice(index, 1);
+      const targetIndex = index > 0 ? index - 1 : 0;
+      normalized.columns[targetIndex] = index > 0
+        ? [...normalized.columns[targetIndex], ...removed]
+        : [...removed, ...normalized.columns[targetIndex]];
+      return normalized;
+    }
+
+    function createColumn(index, count) {
+      const column = document.createElement("div");
+      column.className = "layout-column";
+      column.dataset.column = String(index);
+      const tools = document.createElement("div");
+      tools.className = "column-tools";
+      const label = document.createElement("span");
+      label.textContent = `Sloupec ${index + 1}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Odebrat";
+      remove.title = "Odebrat sloupec; panely se přesunou do sousedního";
+      remove.setAttribute("aria-label", `Odebrat sloupec ${index + 1}`);
+      remove.dataset.removeColumn = "true";
+      remove.disabled = count <= 1;
+      tools.append(label, remove);
+      column.append(tools);
+      return column;
+    }
+
+    function currentLayout() {
+      return {
+        columns: [...board.children]
+          .filter(column => column.classList.contains("layout-column"))
+          .map(column => [...column.children]
+            .filter(child => child.classList.contains("panel"))
+            .map(panel => panel.dataset.panel)),
+      };
+    }
+
+    function saveLayout() {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(currentLayout()));
+    }
+
+    function applyLayout(layout) {
+      const normalized = normalizeLayout(layout);
+      const panels = new Map(defaultOrder.map(id => [id, document.getElementById("panel-" + id)]));
+      board.replaceChildren();
+      normalized.columns.forEach((ids, index) => {
+        const column = createColumn(index, normalized.columns.length);
+        ids.forEach(id => {
+          const panel = panels.get(id);
+          if (panel) column.appendChild(panel);
+        });
+        board.appendChild(column);
+      });
+      board.style.setProperty("--layout-columns", String(normalized.columns.length));
+      updateLayoutControls();
+      resize();
+    }
+
+    function updateLayoutControls() {
+      const columns = [...board.children].filter(column => column.classList.contains("layout-column"));
+      columns.forEach((column, index) => {
+        const label = column.querySelector(".column-tools span");
+        const remove = column.querySelector("[data-remove-column]");
+        if (label) label.textContent = `Sloupec ${index + 1}`;
+        if (remove) {
+          remove.disabled = columns.length <= 1;
+          remove.setAttribute("aria-label", `Odebrat sloupec ${index + 1}`);
+        }
+      });
+      document.getElementById("addColumn").disabled = columns.length >= MAX_LAYOUT_COLUMNS;
+    }
+
+    function addColumn() {
+      if (!document.body.classList.contains("editing")) return;
+      const layout = addLayoutColumn(currentLayout());
+      if (!layout) return;
+      applyLayout(layout);
+      saveLayout();
+    }
+
+    function removeColumn(column) {
+      const index = [...board.children].indexOf(column);
+      if (index < 0) return;
+      const layout = removeLayoutColumn(currentLayout(), index);
+      if (layout.columns.length === [...board.children].length) return;
+      applyLayout(layout);
+      saveLayout();
     }
 
     function setEditing(on) {
@@ -685,9 +1441,9 @@
       document.getElementById("editLayout").classList.toggle("active", on);
       document.getElementById("editLayout").textContent = on ? "Hotovo" : "Upravit rozložení";
       document.querySelectorAll(".panel").forEach(panel => {
-        panel.draggable = on;
-        panel.querySelector(".panel-head").draggable = on;
+        panel.querySelector(".handle").draggable = on;
       });
+      updateLayoutControls();
     }
 
     document.querySelectorAll(".panel-head").forEach(head => {
@@ -703,29 +1459,62 @@
         applyCollapsed(next);
       });
     });
-    document.querySelectorAll(".panel").forEach(panel => {
-      const startDrag = ev => {
-        if (!document.body.classList.contains("editing")) { ev.preventDefault(); return; }
-        layoutDrag = panel;
-        panel.classList.add("dragging");
-        ev.dataTransfer.effectAllowed = "move";
-        ev.dataTransfer.setData("text/plain", panel.dataset.panel);
-      };
-      panel.addEventListener("dragstart", startDrag);
-      panel.querySelector(".panel-head").addEventListener("dragstart", startDrag);
-      panel.addEventListener("dragend", () => {
-        panel.classList.remove("dragging");
-        layoutDrag = null;
-        localStorage.setItem(LAYOUT_KEY, JSON.stringify(currentOrder()));
-      });
-      panel.addEventListener("dragover", ev => {
-        if (!layoutDrag || layoutDrag === panel) return;
+    board.addEventListener("dragstart", ev => {
+      const handle = ev.target.closest(".handle");
+      const panel = handle && handle.closest(".panel");
+      if (!document.body.classList.contains("editing") || !panel) {
         ev.preventDefault();
-        const rect = panel.getBoundingClientRect();
-        const before = ev.clientY < rect.top + rect.height / 2;
-        board.insertBefore(layoutDrag, before ? panel : panel.nextSibling);
-      });
+        return;
+      }
+      layoutDrag = panel;
+      panel.classList.add("dragging");
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", panel.dataset.panel);
     });
+    board.addEventListener("dragover", ev => {
+      if (!layoutDrag || !document.body.classList.contains("editing")) return;
+      const targetPanel = ev.target.closest(".panel");
+      const targetColumn = ev.target.closest(".layout-column");
+      if (targetPanel && targetPanel !== layoutDrag) {
+        ev.preventDefault();
+        const rect = targetPanel.getBoundingClientRect();
+        const before = ev.clientY < rect.top + rect.height / 2;
+        targetPanel.parentElement.insertBefore(layoutDrag, before ? targetPanel : targetPanel.nextSibling);
+      } else if (targetColumn && !targetPanel) {
+        ev.preventDefault();
+        targetColumn.appendChild(layoutDrag);
+      }
+    });
+    board.addEventListener("dragenter", ev => {
+      if (!layoutDrag) return;
+      const column = ev.target.closest(".layout-column");
+      if (column) column.classList.add("drop-target");
+    });
+    board.addEventListener("dragleave", ev => {
+      const column = ev.target.closest(".layout-column");
+      if (column && (!ev.relatedTarget || !column.contains(ev.relatedTarget))) {
+        column.classList.remove("drop-target");
+      }
+    });
+    board.addEventListener("drop", ev => {
+      if (!layoutDrag) return;
+      ev.preventDefault();
+      saveLayout();
+    });
+    board.addEventListener("dragend", () => {
+      if (!layoutDrag) return;
+      layoutDrag.classList.remove("dragging");
+      layoutDrag = null;
+      board.querySelectorAll(".drop-target").forEach(column => column.classList.remove("drop-target"));
+      saveLayout();
+    });
+    board.addEventListener("click", ev => {
+      const remove = ev.target.closest("[data-remove-column]");
+      if (!remove || !document.body.classList.contains("editing")) return;
+      const column = remove.closest(".layout-column");
+      if (column) removeColumn(column);
+    });
+    document.getElementById("addColumn").onclick = addColumn;
     document.getElementById("themeToggle").onclick = () => {
       applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
     };
@@ -733,20 +1522,68 @@
     document.getElementById("resetLayout").onclick = () => {
       localStorage.removeItem(LAYOUT_KEY);
       localStorage.removeItem(COLLAPSE_KEY);
-      applyOrder(defaultOrder);
+      applyLayout({ columns: [defaultOrder] });
       applyCollapsed([]);
     };
     applyTheme(localStorage.getItem(THEME_KEY) || "dark");
-    applyOrder(readJson(LAYOUT_KEY, defaultOrder));
+    applyLayout(readJson(LAYOUT_KEY, { columns: [defaultOrder] }));
     applyCollapsed(readJson(COLLAPSE_KEY, []));
 
+    const TELEMETRY_POLL_INTERVAL_MS = 50;
+    const MULTIPLAYER_POLL_INTERVAL_MS = 100;
+    const HEALTH_POLL_INTERVAL_MS = 5000;
+    const FETCH_TIMEOUT_MS = 1500;
+    let mapRetryTimer = null;
+
+    async function fetchJson(path, timeoutMs = FETCH_TIMEOUT_MS) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(path, { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error(`${path} returned HTTP ${response.status}`);
+        const payload = await response.json();
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error(`${path} returned a non-object payload`);
+        }
+        return payload;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    function startPolling(task, intervalMs) {
+      let stopped = false;
+      let timer = null;
+      const run = async () => {
+        try {
+          await task();
+        } catch (error) {
+          console.warn("Dashboard polling failed:", error);
+        }
+        if (!stopped) timer = setTimeout(run, intervalMs);
+      };
+      void run();
+      return () => {
+        stopped = true;
+        if (timer !== null) clearTimeout(timer);
+      };
+    }
+
     async function loadMap() {
-      const res = await fetch("/map");
-      mapData = await res.json();
-      document.getElementById("attr").textContent = mapData.attribution || "";
-      resize();
-      fitView();
-      requestDraw();
+      try {
+        mapData = await fetchJson("/map");
+        document.getElementById("attr").textContent = mapData.attribution || "";
+        resize();
+        fitView();
+        requestDraw();
+      } catch (_error) {
+        if (mapRetryTimer === null) {
+          mapRetryTimer = setTimeout(() => {
+            mapRetryTimer = null;
+            void loadMap();
+          }, 3000);
+        }
+      }
     }
 
     function playerAge(seenMs) {
@@ -757,66 +1594,229 @@
       return age.toFixed(0) + " s";
     }
 
+    function relayServerLabel(mp) {
+      const host = value => String(value || "").toLowerCase().replace(/\.$/, "");
+      const clientHost = mp && host(mp.relay_host);
+      const listenHost = mp && host(mp.relay_listen_host);
+      const samePort = mp && Number(mp.relay_port) === Number(mp.relay_listen_port);
+      const loopbackHosts = ["localhost", "127.0.0.1", "::1"];
+      const localClient = Boolean(mp && mp.relay_running && samePort && (
+        clientHost === listenHost ||
+        ((listenHost === "0.0.0.0" || listenHost === "::") && loopbackHosts.includes(clientHost)) ||
+        (listenHost === "localhost" && clientHost === "127.0.0.1") ||
+        (listenHost === "127.0.0.1" && clientHost === "localhost")
+      ));
+      if (mp && mp.relay_connected && !localClient) {
+        const endpoint = mp.relay_host && mp.relay_port
+          ? `${mp.relay_host}:${mp.relay_port}`
+          : "adresa neznámá";
+        return `vzdálený (${endpoint})`;
+      }
+      return mp && mp.relay_running ? "běží" : "vypnutý";
+    }
+
+    function syncPeerSelection() {
+      peers.querySelectorAll(".peer[data-player-id]").forEach(card => {
+        const id = playerMapKey(card.dataset.playerId);
+        const selected = id === selectedTrainId;
+        card.classList.toggle("map-highlighted", selected || id === hoveredTrainId);
+        card.classList.toggle("tracking", id === trackedTrainId);
+        card.setAttribute("aria-pressed", String(selected));
+      });
+    }
+
+    function createPeerCard() {
+      const card = document.createElement("div");
+      card.className = "peer";
+      const heading = document.createElement("div");
+      const name = document.createElement("strong");
+      name.className = "peer-name";
+      const role = document.createElement("span");
+      role.className = "label peer-role";
+      heading.append(name, document.createTextNode(" "), role);
+      const summary = document.createElement("div");
+      summary.className = "peer-summary";
+      const details = document.createElement("div");
+      details.className = "label peer-details";
+      const meta = document.createElement("div");
+      meta.className = "label peer-meta";
+      card.append(heading, summary, details, meta);
+      return card;
+    }
+
+    function renderPeerList(players) {
+      if (!players.length) {
+        const empty = peers.querySelector(".peer-empty");
+        if (!empty || peers.children.length !== 1) {
+          const message = document.createElement("p");
+          message.className = "peer-empty label";
+          message.textContent = "Na relay teď není žádný připojený hráč.";
+          peers.replaceChildren(message);
+        }
+        if (hoveredTrainId && hoveredTrainId.startsWith("player:")) setHoveredTrain(null);
+        return;
+      }
+
+      const existing = new Map([...peers.children]
+        .filter(card => card.classList.contains("peer"))
+        .map(card => [card.dataset.recordKey, card]));
+      players.forEach((player, index) => {
+        const playerId = player.player_id == null ? "" : String(player.player_id);
+        const recordKey = playerId ? `player:${playerId}` : `row:${index}`;
+        const card = existing.get(recordKey) || createPeerCard();
+        card.dataset.recordKey = recordKey;
+        if (playerId) {
+          card.dataset.playerId = playerId;
+          card.classList.add("selectable");
+          card.setAttribute("role", "button");
+          card.setAttribute("tabindex", "0");
+          card.title = "Kliknutím vybrat vlak na mapě a sledovat jeho polohu";
+        } else {
+          delete card.dataset.playerId;
+          card.classList.remove("selectable", "map-highlighted", "tracking");
+          card.removeAttribute("role");
+          card.removeAttribute("tabindex");
+          card.removeAttribute("aria-pressed");
+          card.removeAttribute("title");
+        }
+        card.classList.toggle("self", Boolean(player.self));
+        card.classList.toggle("demo", Boolean(player.demo));
+
+        const train = player.train || {};
+        const station = stationLabel(train.station_id) || train.station_id || "—";
+        const role = player.self ? "vy" : player.demo ? "ukázka" : "relay";
+        const consist = player.consist_count || train.wagon_count;
+        card.querySelector(".peer-name").textContent = player.name || playerId || "—";
+        card.querySelector(".peer-role").textContent = role;
+        card.querySelector(".peer-summary").textContent =
+          `EVČ ${train.evc || "—"} · ${formatValue(train.speed)} km/h · ${train.destination || "—"}`;
+        card.querySelector(".peer-details").textContent =
+          `stanice ${station} · souprava ${consist || "—"} · spline ${train.spline_name || "—"} · směr ${train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2"}`;
+        card.querySelector(".peer-meta").textContent =
+          `id ${playerId || "—"} · ${player.address || "bez adresy"} · stav ${player.has_state ? "ano" : "čeká"} · ${playerAge(player.seen_ms)}`;
+
+        const current = peers.children[index] || null;
+        if (current !== card) peers.insertBefore(card, current);
+      });
+      while (peers.children.length > players.length) peers.lastElementChild.remove();
+      if (hoveredTrainId && hoveredTrainId.startsWith("player:") &&
+          !players.some(player => playerMapKey(player.player_id) === hoveredTrainId)) {
+        setHoveredTrain(null);
+      }
+      syncPeerSelection();
+    }
+
     function renderMp(mp) {
       const cards = document.getElementById("mpCards");
-      const peers = document.getElementById("peers");
       const players = (mp && mp.players) || [];
       const relayPlayers = players.filter(player => !player.demo);
+      const sessionRunning = Boolean(mp && (
+        mp.session_running || mp.name || mp.player_id || mp.connected || mp.demo
+      ));
+      const localSession = !sessionRunning ? (mp && mp.relay_running ? "jen relay" : "vypnutá") :
+        (mp.demo ? "demo" : mp.connected ? "klient aktivní" : "klient čeká");
+      const relayServer = relayServerLabel(mp);
+      const relayClient = mp && mp.relay_connected ? "připojen" :
+        (sessionRunning && !mp.demo ? "čeká" : "—");
       const items = [
-        ["Relace", mp && mp.connected ? "aktivní" : "vypnutá"],
-        ["Relay", mp && (mp.relay_connected || mp.relay_running) ? "připojen" : "nepřipojen"],
+        ["Režim multiplayeru", localSession],
+        ["Relay server", relayServer],
+        ["Místní klient → relay", relayClient],
         ["Hráč", mp && mp.name],
         ["Hráči na relay", relayPlayers.length],
       ];
       cards.innerHTML = items.map(([label, value]) =>
         `<div class="card"><div class="label">${label}</div><div class="value">${formatValue(value)}</div></div>`
       ).join("");
-      if (!players.length) {
-        peers.innerHTML = `<p class="label">Na relay teď není žádný připojený hráč.</p>`;
-        return;
-      }
-      peers.innerHTML = players.map(player => {
-        const train = player.train || {};
-        const station = stationLabel(train.station_id) || train.station_id || "—";
-        const role = player.self ? "vy" : player.demo ? "ukázka" : "relay";
-        const consist = player.consist_count || train.wagon_count;
-        return `<div class="peer${player.self ? " self" : ""}${player.demo ? " demo" : ""}">` +
-          `<strong>${player.name || player.player_id}</strong> <span class="label">${role}</span>` +
-          `<div>EVČ ${train.evc || "—"} · ${formatValue(train.speed)} km/h · ${train.destination || "—"}</div>` +
-          `<div class="label">stanice ${station} · souprava ${consist || "—"} · spline ${train.spline_name || "—"} · směr ${train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2"}</div>` +
-          `<div class="label">id ${player.player_id || "—"} · ${player.address || "bez adresy"} · stav ${player.has_state ? "ano" : "čeká"} · ${playerAge(player.seen_ms)}</div></div>`;
-      }).join("");
+      renderPeerList(players);
     }
 
+    peers.addEventListener("click", ev => {
+      const card = ev.target.closest(".peer.selectable[data-player-id]");
+      if (!card || !peers.contains(card)) return;
+      selectMapTrainById(playerMapKey(card.dataset.playerId));
+    });
+    peers.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      const card = ev.target.closest(".peer.selectable[data-player-id]");
+      if (!card || !peers.contains(card)) return;
+      ev.preventDefault();
+      selectMapTrainById(playerMapKey(card.dataset.playerId));
+    });
+    peers.addEventListener("pointerover", ev => {
+      const card = ev.target.closest(".peer.selectable[data-player-id]");
+      if (!card || (ev.relatedTarget && card.contains(ev.relatedTarget))) return;
+      setHoveredTrain(playerMapKey(card.dataset.playerId));
+    });
+    peers.addEventListener("pointerout", ev => {
+      const card = ev.target.closest(".peer.selectable[data-player-id]");
+      if (!card || (ev.relatedTarget && card.contains(ev.relatedTarget))) return;
+      const id = playerMapKey(card.dataset.playerId);
+      if (hoveredTrainId === id) setHoveredTrain(null);
+    });
+
+    let telemetryPollFailures = 0;
+
     async function tick() {
-      const res = await fetch("/telemetry");
-      const data = await res.json();
-      latest = data;
-      latestMp = await fetch("/mp").then(r => r.json()).catch(() => null);
-      renderMp(latestMp);
-      const health = await fetch("/health").then(r => r.json()).catch(() => null);
-      if (health) {
+      try {
+        const data = await fetchJson("/telemetry");
+        telemetryPollFailures = 0;
+        latest = data;
+        followTrackedTrain();
+        document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
+        document.getElementById("playerName").textContent = data.player_name || (latestMp && latestMp.name) || "—";
+        fields.forEach(([, fn], index) => {
+          cardNodes[index].textContent = formatValue(fn(data));
+        });
+        renderConsist(data);
+        const now = performance.now();
+        if (now - jsonStamp > 800) {
+          document.getElementById("raw").textContent = JSON.stringify(data, null, 2);
+          jsonStamp = now;
+        }
+        requestDraw();
+      } catch (_error) {
+        telemetryPollFailures++;
+        if (telemetryPollFailures >= 3) {
+          document.getElementById("status").textContent = latest ? "Data se obnovují…" : "Čekám na data ze hry";
+        }
+      }
+    }
+
+    async function pollMultiplayer() {
+      try {
+        latestMp = await fetchJson("/mp");
+        followTrackedTrain();
+        renderMp(latestMp);
+        document.getElementById("playerName").textContent =
+          (latest && latest.player_name) || latestMp.name || "—";
+        requestDraw();
+      } catch (_error) {
+        // Keep the last roster and positions visible during a short relay hiccup.
+      }
+    }
+
+    async function pollHealth() {
+      try {
+        const health = await fetchJson("/health");
         document.getElementById("sdkVersion").textContent = health.sdk_version;
         document.getElementById("gameVersion").textContent = "build " + health.game_steam_build;
         document.title = "Back in Service telemetry · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
+      } catch (_error) {
+        // Version labels are static; a failed health request must not pause telemetry.
       }
-      document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
-      document.getElementById("playerName").textContent = data.player_name || (latestMp && latestMp.name) || "—";
-      fields.forEach(([, fn], index) => {
-        cardNodes[index].textContent = formatValue(fn(data));
-      });
-      renderConsist(data);
-      const now = performance.now();
-      if (now - jsonStamp > 800) {
-        document.getElementById("raw").textContent = JSON.stringify(data, null, 2);
-        jsonStamp = now;
-      }
-      requestDraw();
     }
 
     loadMap();
-    tick();
-    setInterval(tick, 250);
+    const stopDashboardPollers = [
+      startPolling(tick, TELEMETRY_POLL_INTERVAL_MS),
+      startPolling(pollMultiplayer, MULTIPLAYER_POLL_INTERVAL_MS),
+      startPolling(pollHealth, HEALTH_POLL_INTERVAL_MS),
+    ];
+    window.addEventListener("pagehide", () => {
+      stopDashboardPollers.forEach(stop => stop());
+      if (mapRetryTimer !== null) clearTimeout(mapRetryTimer);
+    }, { once: true });
   </script>
 </body>
 </html>

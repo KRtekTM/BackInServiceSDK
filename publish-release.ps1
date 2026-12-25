@@ -1,0 +1,242 @@
+﻿[CmdletBinding()]
+param(
+    [string]$OutputDirectory = "release",
+    [switch]$Force
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$repoRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
+$repoComparison = $repoRoot.TrimEnd([char[]]@("\", "/"))
+$separator = [System.IO.Path]::DirectorySeparatorChar
+$defaultOutput = [System.IO.Path]::GetFullPath((Join-Path $repoRoot "release"))
+$requestedOutput = if ([System.IO.Path]::IsPathRooted($OutputDirectory)) {
+    $OutputDirectory
+} else {
+    Join-Path $repoRoot $OutputDirectory
+}
+$releasePath = [System.IO.Path]::GetFullPath($requestedOutput)
+$releaseComparison = $releasePath.TrimEnd([char[]]@("\", "/"))
+
+if ($releaseComparison.Equals($repoComparison, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Výstup nesmí být kořen repozitáře. Použijte složku release."
+}
+
+$repoPrefix = $repoComparison + $separator
+$defaultComparison = $defaultOutput.TrimEnd([char[]]@("\", "/"))
+$isDefaultOutput = $releaseComparison.Equals($defaultComparison, [System.StringComparison]::OrdinalIgnoreCase)
+$outputInsideRepo = $releaseComparison.StartsWith($repoPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+if ($outputInsideRepo -and -not $releaseComparison.Equals($defaultComparison, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Výstup uvnitř repozitáře smí být pouze jeho složka release."
+}
+
+$releasePrefix = $releaseComparison + $separator
+if ($repoComparison.StartsWith($releasePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Výstup nesmí obsahovat ani nahradit kořen repozitáře."
+}
+
+$existingOutput = Test-Path -LiteralPath $releasePath
+if ($existingOutput) {
+    $existingItem = Get-Item -LiteralPath $releasePath -Force
+    if (-not $existingItem.PSIsContainer) {
+        throw "Cílová cesta už existuje a není složka: $releasePath"
+    }
+    if (($existingItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw "Cílová složka je odkaz (reparse point); odmítám ji nahradit: $releasePath"
+    }
+    if (-not $Force -and -not $isDefaultOutput) {
+        throw "Cílová složka už existuje: $releasePath. Výchozí složka release se aktualizuje automaticky; pro přepsání vlastní cesty použijte -Force."
+    }
+}
+
+$requiredFiles = @(
+    "launcher.bat",
+    "misc/bis-sdk.ico",
+    "data/prague_metro.json",
+    "src/bis_telemetry/__init__.py",
+    "src/bis_telemetry/__main__.py",
+    "src/bis_telemetry/dashboard.html",
+    "src/bis_telemetry/static/trains/81-71.svg",
+    "ue4ss/BisTelemetry/enabled.txt",
+    "ue4ss/BisTelemetry/Scripts/main.lua",
+    "ue4ss/BisGhost/enabled.txt",
+    "ue4ss/BisGhost/Scripts/main.lua"
+)
+foreach ($relativePath in $requiredFiles) {
+    $sourcePath = Join-Path $repoRoot $relativePath
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
+        throw "Chybí povinný runtime soubor: $sourcePath"
+    }
+}
+
+$outputParent = Split-Path -Parent $releasePath
+if (-not (Test-Path -LiteralPath $outputParent -PathType Container)) {
+    New-Item -ItemType Directory -Path $outputParent -Force | Out-Null
+}
+
+$runId = [guid]::NewGuid().ToString("N")
+$releaseName = Split-Path -Leaf $releasePath
+$stagePath = Join-Path $outputParent (".{0}.staging-{1}" -f $releaseName, $runId)
+$backupPath = Join-Path $outputParent (".{0}.previous-{1}" -f $releaseName, $runId)
+$previousMoved = $false
+
+try {
+    New-Item -ItemType Directory -Path $stagePath | Out-Null
+
+    Copy-Item -LiteralPath (Join-Path $repoRoot "launcher.bat") -Destination $stagePath
+    $iconDestination = Join-Path $stagePath "misc"
+    New-Item -ItemType Directory -Path $iconDestination | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot "misc/bis-sdk.ico") -Destination $iconDestination
+    $mapDestination = Join-Path $stagePath "data"
+    New-Item -ItemType Directory -Path $mapDestination | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot "data/prague_metro.json") -Destination $mapDestination
+
+    # Ship runtime Python modules and declared package assets, never __pycache__ or .pyc files.
+    $packageSource = Join-Path $repoRoot "src/bis_telemetry"
+    $packageFullPath = [System.IO.Path]::GetFullPath($packageSource)
+    $packagePrefix = $packageFullPath.TrimEnd([char[]]@("\", "/")) + $separator
+    $packageFiles = @(
+        Get-ChildItem -LiteralPath $packageSource -File -Recurse -Force |
+            Where-Object {
+                $relative = $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
+                if (($relative -split "/") -contains "__pycache__") {
+                    return $false
+                }
+                if ($_.Extension -ieq ".py") {
+                    return $true
+                }
+                return $relative -ieq "dashboard.html" -or
+                    $relative.StartsWith("static/trains/", [System.StringComparison]::OrdinalIgnoreCase)
+            }
+    )
+    $packageRelativePaths = @(
+        $packageFiles | ForEach-Object {
+            $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
+        }
+    )
+    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg")) {
+        if ($packageRelativePaths -notcontains $requiredPackagePath) {
+            throw "Chybí povinný runtime soubor balíčku: $requiredPackagePath"
+        }
+    }
+
+    foreach ($file in $packageFiles) {
+        $relative = $file.FullName.Substring($packagePrefix.Length)
+        $destination = Join-Path (Join-Path $stagePath "src/bis_telemetry") $relative
+        $destinationParent = Split-Path -Parent $destination
+        if (-not (Test-Path -LiteralPath $destinationParent -PathType Container)) {
+            New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
+        }
+        Copy-Item -LiteralPath $file.FullName -Destination $destination
+    }
+
+    # UE4SS itself is downloaded by the app; only our two installable mods belong here.
+    foreach ($modName in @("BisTelemetry", "BisGhost")) {
+        $modSource = Join-Path $repoRoot ("ue4ss\{0}" -f $modName)
+        $modFullPath = [System.IO.Path]::GetFullPath($modSource)
+        $modPrefix = $modFullPath.TrimEnd([char[]]@("\", "/")) + $separator
+        $modFiles = @(
+            Get-ChildItem -LiteralPath $modSource -File -Recurse -Force |
+                Where-Object {
+                    $relative = $_.FullName.Substring($modPrefix.Length).Replace("\", "/")
+                    return $_.Name -ieq "enabled.txt" -or $_.Extension -ieq ".lua"
+                }
+        )
+        $modRelativePaths = @(
+            $modFiles | ForEach-Object {
+                $_.FullName.Substring($modPrefix.Length).Replace("\", "/")
+            }
+        )
+        foreach ($requiredModPath in @("enabled.txt", "Scripts/main.lua")) {
+            if ($modRelativePaths -notcontains $requiredModPath) {
+                throw "Mod $modName nemá povinný soubor $requiredModPath."
+            }
+        }
+
+        foreach ($file in $modFiles) {
+            $relative = $file.FullName.Substring($modPrefix.Length)
+            $destination = Join-Path (Join-Path $stagePath ("ue4ss\{0}" -f $modName)) $relative
+            $destinationParent = Split-Path -Parent $destination
+            if (-not (Test-Path -LiteralPath $destinationParent -PathType Container)) {
+                New-Item -ItemType Directory -Path $destinationParent -Force | Out-Null
+            }
+            Copy-Item -LiteralPath $file.FullName -Destination $destination
+        }
+    }
+
+    $releaseReadme = @'
+# Back in Service SDK 25714832
+
+## Požadavky
+
+- Windows 10/11.
+- Python 3.11 nebo novější dostupný jako příkaz `python`; instalace Pythonu musí obsahovat Tkinter.
+- Internetové připojení při první instalaci UE4SS.
+
+SDK nepoužívá žádné externí Python balíčky. Python ani samotné binární soubory UE4SS nejsou součástí této složky.
+
+## Instalace a spuštění
+
+1. Rozbalte celou složku `release` na zvolené místo.
+2. Zavřete hru Back in Service a spusťte `launcher.bat`.
+3. Vyberte telemetrii a/nebo multiplayer ghost a stiskněte **Nainstalovat UE4SS**. Pokud jsou některé instalované skripty starší, launcher zobrazí které (telemetrie, multiplayer nebo oboje) a stejné tlačítko je aktualizuje.
+4. Při první instalaci aplikace stáhne oficiální UE4SS v4.0.0 a ověří jeho SHA-256. Potom spusťte hru přes launcher.
+
+Hru je nutné před instalací, aktualizací i odinstalací ukončit. Po instalaci můžete v launcheru spustit telemetrický webserver, dashboard a multiplayer relay/klienta.
+
+Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Nastavení je mimo release složku a její přepsání je nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
+
+## Obsah balíčku
+
+Balíček obsahuje launcher, ikonu aplikace, runtime Python aplikaci, dashboardové soubory, mapová data a módy `BisTelemetry` a `BisGhost`. Neobsahuje testy, vývojové analýzy, příklady, zdrojové mapování vlastností ani Python cache.
+
+Mapová data: stanice a linky © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje a ID stanic pocházejí z živého čtení Back in Service.
+'@
+    Set-Content -LiteralPath (Join-Path $stagePath "README.md") -Value $releaseReadme -Encoding UTF8
+
+    $fileCount = @(Get-ChildItem -LiteralPath $stagePath -File -Recurse -Force).Count
+    if ($fileCount -lt 10) {
+        throw "Vytvořený release obsahuje neočekávaně málo souborů ($fileCount)."
+    }
+
+    if ($existingOutput) {
+        Move-Item -LiteralPath $releasePath -Destination $backupPath
+        $previousMoved = $true
+    }
+
+    try {
+        Move-Item -LiteralPath $stagePath -Destination $releasePath
+    } catch {
+        if ($previousMoved -and (Test-Path -LiteralPath $backupPath) -and -not (Test-Path -LiteralPath $releasePath)) {
+            try {
+                Move-Item -LiteralPath $backupPath -Destination $releasePath
+                $previousMoved = $false
+            } catch {
+                Write-Warning "Nový release se nepodařilo publikovat. Předchozí release zůstal zachován v: $backupPath"
+            }
+        }
+        throw
+    }
+
+    if ($previousMoved) {
+        try {
+            Remove-Item -LiteralPath $backupPath -Recurse -Force
+            $previousMoved = $false
+        } catch {
+            Write-Warning "Nový release je hotový, ale starou zálohu se nepodařilo odstranit: $backupPath"
+            $previousMoved = $false
+        }
+    }
+
+    Write-Host "Release publikován do: $releasePath"
+    Write-Host "Souborů: $fileCount"
+} finally {
+    if (Test-Path -LiteralPath $stagePath) {
+        try {
+            Remove-Item -LiteralPath $stagePath -Recurse -Force
+        } catch {
+            Write-Warning "Nepodařilo se odstranit dočasnou složku: $stagePath"
+        }
+    }
+}

@@ -1,16 +1,51 @@
 from __future__ import annotations
 
+import os
+import sys
 import threading
 import time
 import tkinter as tk
 import webbrowser
+from pathlib import Path
 from tkinter import messagebox, ttk
 
-from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT
-from .install import inspect_install, install_ue4ss, launch_game, uninstall_ue4ss
+from . import (
+    DEFAULT_HTTP_HOST,
+    DEFAULT_HTTP_PORT,
+    DEFAULT_MP_HOST,
+    DEFAULT_MP_PORT,
+    GAME_STEAM_BUILD,
+    __version__,
+)
+from .install import (
+    inspect_install,
+    install_ue4ss,
+    launch_game,
+    uninstall_ue4ss,
+    update_installed_mods,
+)
 from .live import find_shipping_pid
 from .nickname import default_player_name, read_save_nickname
+from .preferences import load_launcher_settings, save_launcher_settings
 from .runtime import BridgeRuntime, fetch_json, port_open
+
+
+def _application_icon_path() -> Path | None:
+    roots: list[Path] = []
+    configured_root = os.environ.get("BIS_SDK_ROOT")
+    if configured_root:
+        roots.append(Path(configured_root).expanduser())
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    if bundled_root:
+        roots.append(Path(bundled_root))
+    if getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).resolve().parent)
+    roots.append(Path(__file__).resolve().parents[2])
+    for root in roots:
+        candidate = root / "misc" / "bis-sdk.ico"
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def parse_http_port(value: str) -> int:
@@ -35,28 +70,42 @@ class LauncherApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Back in Service SDK")
+        self._icon_path = _application_icon_path()
+        if self._icon_path is not None:
+            try:
+                self.iconbitmap(str(self._icon_path))
+                self.iconbitmap(default=str(self._icon_path))
+            except tk.TclError:
+                pass
         self.resizable(True, False)
         self.runtime = BridgeRuntime()
         self.busy = False
-        self.telemetry_var = tk.BooleanVar(value=True)
-        self.ghost_var = tk.BooleanVar(value=True)
+        self._multiplayer_widget_states: dict[ttk.Widget, bool] = {}
+        preferences = load_launcher_settings()
+        self._preferences_save_after_id: str | None = None
+        self.telemetry_var = tk.BooleanVar(value=preferences.get("telemetry_enabled", True))
+        self.ghost_var = tk.BooleanVar(value=preferences.get("ghost_enabled", True))
         self.mp_var = tk.BooleanVar(value=False)
-        self.demo_var = tk.BooleanVar(value=False)
-        self.source_var = tk.StringVar(value="auto")
-        self.name_var = tk.StringVar(value=default_player_name())
-        self.port_var = tk.StringVar(value=str(DEFAULT_HTTP_PORT))
-        self.relay_bind_var = tk.StringVar(value="0.0.0.0")
-        self.relay_port_var = tk.StringVar(value=str(DEFAULT_MP_PORT))
-        self.client_host_var = tk.StringVar(value=DEFAULT_MP_HOST)
-        self.client_port_var = tk.StringVar(value=str(DEFAULT_MP_PORT))
+        self.demo_var = tk.BooleanVar(value=preferences.get("demo_enabled", False))
+        self.source_var = tk.StringVar(value=preferences.get("source", "auto"))
+        self.name_var = tk.StringVar(value=preferences.get("player_name", default_player_name()))
+        self.port_var = tk.StringVar(value=preferences.get("http_port", str(DEFAULT_HTTP_PORT)))
+        self.relay_bind_var = tk.StringVar(value=preferences.get("relay_bind_host", "0.0.0.0"))
+        self.relay_port_var = tk.StringVar(value=preferences.get("relay_port", str(DEFAULT_MP_PORT)))
+        self.client_host_var = tk.StringVar(value=preferences.get("client_host", DEFAULT_MP_HOST))
+        self.client_port_var = tk.StringVar(value=preferences.get("client_port", str(DEFAULT_MP_PORT)))
         self.status_var = tk.StringVar(value="Načítám stav…")
         self.game_var = tk.StringVar(value="Hra: …")
         self.ue4ss_var = tk.StringVar(value="UE4SS: …")
+        self.version_var = tk.StringVar(value=f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}")
+        self.mod_scripts_var = tk.StringVar(value="Kontroluji instalované skripty…")
         self.nick_var = tk.StringVar(value="Přezdívka: …")
         self.server_var = tk.StringVar(value="Telemetrický webserver: vypnutý")
         self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
         self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
         self._build()
+        for variable in self._preference_variables():
+            variable.trace_add("write", self._schedule_preferences_save)
         self._sync_controls()
         self.update_idletasks()
         width = max(980, self.winfo_reqwidth())
@@ -80,6 +129,7 @@ class LauncherApp(tk.Tk):
         titles.pack(side="left", fill="x", expand=True)
         ttk.Label(titles, text="Back in Service SDK", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(titles, text="Telemetrický webserver, multiplayer relay a instalace UE4SS.").pack(anchor="w")
+        ttk.Label(titles, textvariable=self.version_var).pack(anchor="w")
         self.launch_btn = ttk.Button(header, text="Spustit hru", command=self._launch_game)
         self.launch_btn.pack(side="right", padx=(12, 0))
 
@@ -98,7 +148,10 @@ class LauncherApp(tk.Tk):
         install.grid(row=2, column=0, sticky="nsew", padx=(14, 7), pady=6)
         install.columnconfigure(0, weight=1)
         install.rowconfigure(3, weight=1)
-        ttk.Label(install, text="Instalace i odinstalace vyžadují zavřenou hru.").grid(
+        ttk.Label(
+            install,
+            text="Instalace, aktualizace i odinstalace vyžadují zavřenou hru.",
+        ).grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         ttk.Checkbutton(install, text="Telemetrie (čtení ze hry, stream v paměti)", variable=self.telemetry_var).grid(
@@ -106,6 +159,9 @@ class LauncherApp(tk.Tk):
         )
         ttk.Checkbutton(install, text="Multiplayer ghost ve hře", variable=self.ghost_var).grid(
             row=2, column=0, sticky="w", padx=10, pady=2
+        )
+        ttk.Label(install, textvariable=self.mod_scripts_var, wraplength=440).grid(
+            row=3, column=0, sticky="ew", padx=10, pady=(4, 2)
         )
         buttons = ttk.Frame(install)
         buttons.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
@@ -144,49 +200,52 @@ class LauncherApp(tk.Tk):
         self.open_btn = ttk.Button(server_btns, text="Otevřít dashboard", command=self._open_browser)
         self.open_btn.pack(side="left")
 
-        relay = ttk.LabelFrame(root, text="Multiplayer relay")
-        relay.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
-        relay.columnconfigure(0, weight=1)
-        relay.rowconfigure(3, weight=1)
-        ttk.Label(relay, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
+        self.relay_group = ttk.LabelFrame(root, text="Multiplayer relay")
+        self.relay_group.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
+        self.relay_group.columnconfigure(0, weight=1)
+        self.relay_group.rowconfigure(4, weight=1)
+        ttk.Label(self.relay_group, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
-        relay_row = ttk.Frame(relay)
+        relay_row = ttk.Frame(self.relay_group)
         relay_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         ttk.Label(relay_row, text="Poslouchá na").pack(side="left")
         ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14).pack(side="left", padx=8)
         ttk.Label(relay_row, text="Port").pack(side="left")
         ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8).pack(side="left", padx=8)
-        ttk.Label(relay, text="0.0.0.0 = i z jiného počítače").grid(
+        ttk.Label(self.relay_group, text="0.0.0.0 = i z jiného počítače").grid(
             row=2, column=0, sticky="w", padx=10, pady=(0, 2)
         )
-        relay_btns = ttk.Frame(relay)
-        relay_btns.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
+        self.demo_check = ttk.Checkbutton(
+            self.relay_group,
+            text="Zobrazit demo připojeného vzdáleného vlaku",
+            variable=self.demo_var,
+        )
+        self.demo_check.grid(row=3, column=0, sticky="w", padx=10, pady=2)
+        relay_btns = ttk.Frame(self.relay_group)
+        relay_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
         self.relay_btn = ttk.Button(relay_btns, text="Spustit multiplayer relay", command=self._toggle_relay)
         self.relay_btn.pack(side="left")
 
-        client = ttk.LabelFrame(root, text="Multiplayer klient")
-        client.grid(row=3, column=1, sticky="nsew", padx=(7, 14), pady=6)
-        client.columnconfigure(0, weight=1)
-        client.rowconfigure(4, weight=1)
-        ttk.Label(client, text="Připojí tohoto hráče k relay tady, nebo na jiném počítači.").grid(
+        self.client_group = ttk.LabelFrame(root, text="Multiplayer klient")
+        self.client_group.grid(row=3, column=1, sticky="nsew", padx=(7, 14), pady=6)
+        self.client_group.columnconfigure(0, weight=1)
+        self.client_group.rowconfigure(4, weight=1)
+        ttk.Label(self.client_group, text="Připojí tohoto hráče k relay tady, nebo na jiném počítači.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
-        client_row = ttk.Frame(client)
+        client_row = ttk.Frame(self.client_group)
         client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         ttk.Label(client_row, text="Adresa relay").pack(side="left")
         ttk.Entry(client_row, textvariable=self.client_host_var, width=14).pack(side="left", padx=8)
         ttk.Label(client_row, text="Port").pack(side="left")
         ttk.Entry(client_row, textvariable=self.client_port_var, width=8).pack(side="left", padx=8)
-        name_row = ttk.Frame(client)
+        name_row = ttk.Frame(self.client_group)
         name_row.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
         ttk.Label(name_row, text="Přezdívka").pack(side="left")
         ttk.Entry(name_row, textvariable=self.name_var, width=18).pack(side="left", padx=8)
         ttk.Button(name_row, text="Načíst ze hry", command=self._reload_name).pack(side="left")
-        ttk.Checkbutton(client, text="Ukázat ukázkový vzdálený vlak", variable=self.demo_var).grid(
-            row=3, column=0, sticky="w", padx=10, pady=2
-        )
-        client_btns = ttk.Frame(client)
+        client_btns = ttk.Frame(self.client_group)
         client_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
         self.client_btn = ttk.Button(client_btns, text="Připojit klienta", command=self._toggle_client)
         self.client_btn.pack(side="left")
@@ -201,6 +260,54 @@ class LauncherApp(tk.Tk):
         if message:
             self.status_var.set(message)
 
+    def _preference_variables(self) -> tuple[tk.Variable, ...]:
+        return (
+            self.telemetry_var,
+            self.ghost_var,
+            self.demo_var,
+            self.source_var,
+            self.name_var,
+            self.port_var,
+            self.relay_bind_var,
+            self.relay_port_var,
+            self.client_host_var,
+            self.client_port_var,
+        )
+
+    def _schedule_preferences_save(self, *_args) -> None:
+        if self._preferences_save_after_id is not None:
+            try:
+                self.after_cancel(self._preferences_save_after_id)
+            except tk.TclError:
+                pass
+        self._preferences_save_after_id = self.after(400, self._save_preferences)
+
+    def _save_preferences(self) -> None:
+        pending = self._preferences_save_after_id
+        self._preferences_save_after_id = None
+        if pending is not None:
+            try:
+                self.after_cancel(pending)
+            except tk.TclError:
+                pass
+        try:
+            save_launcher_settings(
+                {
+                    "telemetry_enabled": self.telemetry_var.get(),
+                    "ghost_enabled": self.ghost_var.get(),
+                    "demo_enabled": self.demo_var.get(),
+                    "source": self.source_var.get(),
+                    "player_name": self.name_var.get(),
+                    "http_port": self.port_var.get(),
+                    "relay_bind_host": self.relay_bind_var.get(),
+                    "relay_port": self.relay_port_var.get(),
+                    "client_host": self.client_host_var.get(),
+                    "client_port": self.client_port_var.get(),
+                }
+            )
+        except OSError as exc:
+            self.status_var.set(f"Nastavení launcheru se nepodařilo uložit: {exc}")
+
     def _sync_controls(self, status=None) -> None:
         if status is None:
             try:
@@ -210,6 +317,64 @@ class LauncherApp(tk.Tk):
         game_running = bool(status and status.game_running) or find_shipping_pid() is not None
         game_ready = bool(status and status.game_found and not game_running)
         installed = bool(status and status.ue4ss_installed)
+        telemetry_installed = bool(status and getattr(status, "telemetry_mod", False))
+        ghost_installed = bool(status and getattr(status, "ghost_mod", False))
+        stale_telemetry = telemetry_installed and getattr(status, "telemetry_mod_outdated", None) is True
+        stale_ghost = ghost_installed and getattr(status, "ghost_mod_outdated", None) is True
+        self._sync_mod_script_status(
+            status,
+            telemetry_installed=telemetry_installed,
+            ghost_installed=ghost_installed,
+            stale_telemetry=stale_telemetry,
+            stale_ghost=stale_ghost,
+        )
+
+        telemetry_selected = self.telemetry_var.get()
+        ghost_selected = self.ghost_var.get()
+        missing_selected = (
+            telemetry_selected and not telemetry_installed
+        ) or (
+            ghost_selected and not ghost_installed
+        )
+        removal_selected = (not telemetry_selected and telemetry_installed) or (not ghost_selected and ghost_installed)
+        unknown_selected = (
+            telemetry_selected
+            and telemetry_installed
+            and getattr(status, "telemetry_mod_outdated", None) is None
+        ) or (
+            ghost_selected
+            and ghost_installed
+            and getattr(status, "ghost_mod_outdated", None) is None
+        )
+        if not installed:
+            install_button_text = "Nainstalovat UE4SS"
+            install_action_available = telemetry_selected or ghost_selected
+        elif stale_telemetry or stale_ghost:
+            install_button_text = "Aktualizovat skripty: " + self._mod_names(stale_telemetry, stale_ghost)
+            install_action_available = True
+        elif not telemetry_selected and not ghost_selected:
+            install_button_text = "Vyberte skript k instalaci"
+            install_action_available = False
+        elif missing_selected and removal_selected:
+            install_button_text = "Upravit výběr skriptů"
+            install_action_available = True
+        elif missing_selected:
+            install_button_text = "Doinstalovat: " + self._mod_names(
+                telemetry_selected and not telemetry_installed,
+                ghost_selected and not ghost_installed,
+            )
+            install_action_available = True
+        elif removal_selected:
+            install_button_text = "Upravit výběr skriptů"
+            install_action_available = True
+        elif unknown_selected:
+            install_button_text = "Přeinstalovat vybrané skripty"
+            install_action_available = True
+        else:
+            install_button_text = "Vybrané skripty jsou aktuální"
+            install_action_available = False
+        self.install_btn.configure(text=install_button_text)
+        self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
         if self.busy:
             for button in (
                 self.install_btn,
@@ -218,17 +383,13 @@ class LauncherApp(tk.Tk):
                 self.reload_btn,
                 self.open_btn,
                 self.launch_btn,
-                self.relay_btn,
-                self.client_btn,
             ):
                 button.configure(state="disabled")
             return
         self.launch_btn.configure(state="disabled" if game_running else "normal")
         self.open_btn.configure(state="normal")
         self.server_btn.configure(state="normal")
-        self.relay_btn.configure(state="normal")
-        self.client_btn.configure(state="normal")
-        self.install_btn.configure(state="normal" if game_ready and not installed else "disabled")
+        self.install_btn.configure(state="normal" if game_ready and install_action_available else "disabled")
         self.uninstall_btn.configure(state="normal" if game_ready and installed else "disabled")
         self.reload_btn.configure(state="normal" if self.runtime.running else "disabled")
         self.server_btn.configure(
@@ -238,6 +399,75 @@ class LauncherApp(tk.Tk):
             text="Vypnout multiplayer relay" if self.runtime.relay_running else "Spustit multiplayer relay"
         )
         self.client_btn.configure(text="Odpojit klienta" if self.mp_var.get() else "Připojit klienta")
+
+    @staticmethod
+    def _mod_names(telemetry: bool, ghost: bool) -> str:
+        names = []
+        if telemetry:
+            names.append("telemetrie")
+        if ghost:
+            names.append("multiplayer")
+        return " + ".join(names)
+
+    def _sync_mod_script_status(
+        self,
+        status,
+        *,
+        telemetry_installed: bool,
+        ghost_installed: bool,
+        stale_telemetry: bool,
+        stale_ghost: bool,
+    ) -> None:
+        if not status or not getattr(status, "game_found", False):
+            self.mod_scripts_var.set("Stav instalovaných skriptů nelze zjistit bez nalezené hry.")
+            return
+        if not getattr(status, "ue4ss_installed", False):
+            self.mod_scripts_var.set("UE4SS není nainstalované; výběr určí, které skripty se přidají.")
+            return
+
+        stale = self._mod_names(stale_telemetry, stale_ghost)
+        missing = self._mod_names(not telemetry_installed, not ghost_installed)
+        unknown = self._mod_names(
+            telemetry_installed and getattr(status, "telemetry_mod_outdated", None) is None,
+            ghost_installed and getattr(status, "ghost_mod_outdated", None) is None,
+        )
+        messages = []
+        if stale:
+            messages.append(f"Zastaralé skripty: {stale}.")
+            messages.append("Tlačítko aktualizuje pouze uvedené části.")
+        if missing:
+            messages.append(f"Chybí: {missing}.")
+        if unknown:
+            messages.append(f"Aktuálnost nelze ověřit: {unknown}.")
+        if not messages:
+            messages.append("Skripty telemetrie i multiplayeru jsou aktuální.")
+        self.mod_scripts_var.set(" ".join(messages))
+
+    def _set_multiplayer_groups_enabled(self, enabled: bool) -> None:
+        def update_tree(widget: ttk.Widget) -> None:
+            try:
+                state = widget.state()
+            except tk.TclError:
+                state = None
+            if state is not None:
+                if not enabled:
+                    self._multiplayer_widget_states.setdefault(widget, "disabled" in state)
+                    try:
+                        widget.state(["disabled"])
+                    except tk.TclError:
+                        pass
+                elif widget in self._multiplayer_widget_states:
+                    was_disabled = self._multiplayer_widget_states.pop(widget)
+                    try:
+                        widget.state(["disabled"] if was_disabled else ["!disabled"])
+                    except tk.TclError:
+                        pass
+            for child in widget.winfo_children():
+                if isinstance(child, ttk.Widget):
+                    update_tree(child)
+
+        update_tree(self.relay_group)
+        update_tree(self.client_group)
 
     def _selected_port(self) -> int:
         return parse_http_port(self.port_var.get())
@@ -253,14 +483,14 @@ class LauncherApp(tk.Tk):
 
     def refresh_status(self) -> None:
         try:
-            status = inspect_install()
+            install_status = inspect_install()
             running = find_shipping_pid() is not None
-            if status.game_found:
+            if install_status.game_found:
                 game = "běží" if running else "nalezena, teď neběží"
                 self.game_var.set(f"Hra: {game}")
             else:
                 self.game_var.set("Hra: složka Back in Service se nenašla")
-            self.ue4ss_var.set(status.summary())
+            self.ue4ss_var.set(install_status.summary())
             try:
                 watch_port = self.runtime.port if self.runtime.running else self._selected_port()
             except RuntimeError:
@@ -302,14 +532,26 @@ class LauncherApp(tk.Tk):
                         f"Multiplayer klient: připojen k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}"
                     )
                 elif self.mp_var.get():
-                    self.client_var.set("Multiplayer klient: čeká na relay")
+                    relay_error = next(
+                        (
+                            str(note)[len("Relay: ") :]
+                            for note in payload.get("notes") or []
+                            if str(note).startswith("Relay: ")
+                        ),
+                        None,
+                    )
+                    client_status = "Multiplayer klient: čeká na relay"
+                    if relay_error:
+                        relay_error = relay_error.replace("\r", " ").replace("\n", " ")[:160]
+                        client_status = f"{client_status} — {relay_error}"
+                    self.client_var.set(client_status)
                 elif self.demo_var.get():
-                    self.client_var.set("Multiplayer klient: jen ukázkový vlak")
+                    self.client_var.set("Multiplayer klient: jen demo připojený vzdálený vlak")
                 else:
                     self.client_var.set("Multiplayer klient: nepřipojen")
             else:
                 self.client_var.set("Multiplayer klient: nepřipojen")
-            self._sync_controls(status)
+            self._sync_controls(install_status)
             if not self.busy:
                 self.status_var.set("Připraveno.")
         except Exception as exc:  # noqa: BLE001
@@ -352,15 +594,29 @@ class LauncherApp(tk.Tk):
     def _bg_fail(self, exc: Exception) -> None:
         self.set_busy(False)
         self.status_var.set(str(exc))
-        messagebox.showerror("Back in Service SDK", str(exc))
+        messagebox.showerror("Back in Service SDK", str(exc), parent=self)
 
     def _install(self) -> None:
+        status = inspect_install()
+        stale_telemetry = bool(
+            status.telemetry_mod and status.telemetry_mod_outdated is True
+        )
+        stale_ghost = bool(status.ghost_mod and status.ghost_mod_outdated is True)
+        if status.ue4ss_installed and (stale_telemetry or stale_ghost):
+            self._run_bg(
+                lambda: update_installed_mods(telemetry=stale_telemetry, ghost=stale_ghost),
+                "Aktualizace skriptů hotová.",
+            )
+            return
         telemetry = self.telemetry_var.get()
         ghost = self.ghost_var.get()
-        self._run_bg(lambda: install_ue4ss(telemetry=telemetry, ghost=ghost), "Instalace hotová.")
+        self._run_bg(
+            lambda: install_ue4ss(telemetry=telemetry, ghost=ghost),
+            "Instalace nebo změna výběru skriptů hotová.",
+        )
 
     def _uninstall(self) -> None:
-        if not messagebox.askyesno("Odinstalovat", "Odebrat UE4SS a naše módy ze složky hry?"):
+        if not messagebox.askyesno("Odinstalovat", "Odebrat UE4SS a naše módy ze složky hry?", parent=self):
             return
         self._run_bg(lambda: uninstall_ue4ss(), "Odinstalace hotová.")
 
@@ -372,7 +628,7 @@ class LauncherApp(tk.Tk):
         try:
             target = launch_game()
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Hra", str(exc))
+            messagebox.showerror("Hra", str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         self.status_var.set(f"Spouštím hru: {target}")
@@ -402,7 +658,7 @@ class LauncherApp(tk.Tk):
             port = parse_http_port(self.relay_port_var.get())
             self.runtime.start_relay(host, port)
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Multiplayer relay", str(exc))
+            messagebox.showerror("Multiplayer relay", str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         self.status_var.set(f"Multiplayer relay běží na {host}:{port}.")
@@ -459,7 +715,7 @@ class LauncherApp(tk.Tk):
         try:
             kind = self.runtime.start(**self._server_kwargs())
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Telemetrický webserver", str(exc))
+            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         self.status_var.set(f"Telemetrický webserver běží na {self.runtime.dashboard_url}, zdroj {kind}.")
@@ -468,7 +724,7 @@ class LauncherApp(tk.Tk):
         try:
             kwargs = self._server_kwargs()
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Telemetrický webserver", str(exc))
+            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         if self.runtime.running:
@@ -485,7 +741,7 @@ class LauncherApp(tk.Tk):
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 time.sleep(0.1)
-        messagebox.showerror("Telemetrický webserver", str(last_error))
+        messagebox.showerror("Telemetrický webserver", str(last_error), parent=self)
         self.status_var.set(str(last_error))
 
     def _stop_server(self) -> None:
@@ -501,7 +757,7 @@ class LauncherApp(tk.Tk):
         try:
             port = self.runtime.port if self.runtime.running else self._selected_port()
         except RuntimeError as exc:
-            messagebox.showerror("Telemetrický webserver", str(exc))
+            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         if not self.runtime.running and not port_open(DEFAULT_HTTP_HOST, port):
@@ -513,6 +769,7 @@ class LauncherApp(tk.Tk):
         self.status_var.set(f"Otevírám {url}")
 
     def _on_close(self) -> None:
+        self._save_preferences()
         if self.runtime.running:
             self.runtime.stop()
         if self.runtime.relay_running:

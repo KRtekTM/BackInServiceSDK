@@ -74,6 +74,8 @@ def sanitize_ue4ss_snapshot(snapshot: TelemetrySnapshot) -> TelemetrySnapshot:
         for field in ("station_id", "last_station", "route_code", "evc", "destination", "consist_id"):
             setattr(train, field, usable_ue_text(getattr(train, field)))
         apply_map_coords(train)
+    for vehicle in snapshot.consist:
+        apply_map_coords(vehicle)
     return snapshot
 
 
@@ -107,7 +109,7 @@ def fallback_consist(snapshot: TelemetrySnapshot) -> None:
 def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) -> TelemetrySnapshot:
     if not live.connected or live.train.class_name is None:
         fallback_consist(snapshot)
-        return snapshot
+        return sanitize_ue4ss_snapshot(snapshot)
     if live.consist:
         snapshot.consist = live.consist
     if live.trains:
@@ -126,7 +128,7 @@ def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) ->
         snapshot.connected = True
     snapshot.notes.append("Souprava a poloha na mapě jsou doplněné z paměti hry.")
     fallback_consist(snapshot)
-    return snapshot
+    return sanitize_ue4ss_snapshot(snapshot)
 
 
 class FileSource:

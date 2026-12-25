@@ -111,7 +111,13 @@ def test_merge_live_fills_consist_and_map() -> None:
             map_lat=50.073245,
         ),
         consist=[
-            ConsistVehicle(name="cab-1", role="cab", train_type="Ečs", possessed=True),
+            ConsistVehicle(
+                name="cab-1",
+                role="cab",
+                train_type="Ečs",
+                possessed=True,
+                world_position=Vec3(x=-305423.79, y=874101.37, z=9653.53),
+            ),
             ConsistVehicle(name="wagon-2", role="wagon", train_type="Ečs"),
             ConsistVehicle(name="wagon-3", role="wagon", train_type="Ečs"),
             ConsistVehicle(name="cab-4", role="cab", train_type="Ečs"),
@@ -124,6 +130,8 @@ def test_merge_live_fills_consist_and_map() -> None:
     assert merged.train.map_lon == 14.515196
     assert merged.train.map_lat == 50.073245
     assert merged.trains[0].possessed is True
+    assert merged.consist[0].map_lon is not None
+    assert merged.consist[0].map_lat is not None
 
 
 def test_fallback_consist_from_wagon_count() -> None:

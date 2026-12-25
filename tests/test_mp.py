@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -9,10 +10,12 @@ from bis_telemetry.mp import (
     MpClient,
     MpRelay,
     MpSession,
+    PEER_STALE_S,
     demo_peer_state,
     extract_local_state,
     write_remote_file,
 )
+from bis_telemetry.runtime import BridgeRuntime
 from bis_telemetry.server import TelemetryStore, serve
 
 
@@ -27,12 +30,20 @@ def test_lonlat_roundtrip() -> None:
 
 def test_extract_local_state_has_consist_and_spline() -> None:
     snapshot = mock_snapshot(now=1_700_000_000.0)
+    snapshot.consist[0].world_position = Vec3(x=-300000.0, y=870000.0, z=9500.0)
+    snapshot.consist[0].rotation = Vec3(x=0.0, y=90.0, z=0.0)
     state = extract_local_state(snapshot, "player-a", "A")
     assert state["schema"] == "bis.mp.v1"
     assert state["train"]["consist_id"] == "0000"
     assert state["train"]["spline_name"] == "MOCK_SPLINE"
     assert state["train"]["map_lon"] is not None
     assert state["train"]["world_position"]["x"] is not None
+    assert state["consist"][0]["world_position"] == {"x": -300000.0, "y": 870000.0, "z": 9500.0}
+    assert state["consist"][0]["possessed"] is True
+    assert state["consist"][0]["map_lon"] is not None
+    assert state["consist"][0]["map_lat"] is not None
+    assert state["consist"][1]["possessed"] is False
+    assert state["consist"][0]["rotation"]["y"] == 90.0
 
 
 def test_extract_local_state_ignores_origin_world_position() -> None:
@@ -63,6 +74,14 @@ def test_demo_peer_stays_on_track() -> None:
     demo_lon = demo["train"]["map_lon"]
     demo_lat = demo["train"]["map_lat"]
     assert demo_lon is not None and demo_lat is not None
+    assert demo["train"]["class_name"] == "BP_Train_Master_TM_NewOVRDRW_V2_C"
+    assert demo["train"]["wagon_count"] == 3
+    assert [item["role"] for item in demo["consist"]] == ["cab", "wagon", "cab"]
+    assert len(demo["consist"]) == 3
+    assert all(item["class_name"] == demo["train"]["class_name"] for item in demo["consist"])
+    assert all(item["world_position"]["x"] is not None for item in demo["consist"])
+    assert [item["possessed"] for item in demo["consist"]] == [True, False, False]
+    assert all(item["map_lon"] is not None and item["map_lat"] is not None for item in demo["consist"])
     assert abs(demo_lon - local_lon) < 0.0025
     assert abs(demo_lat - local_lat) < 0.0025
     placed = world_on_game_track("RouteSpline_7", local_lon, local_lat, 4500.0)
@@ -84,13 +103,15 @@ def test_demo_peer_uses_live_spline_sampler() -> None:
 
     def track_world(name: str | None, distance: float | None):
         assert name == "RouteSpline_3"
-        assert distance == 16500.0
-        return {"x": -305000.0, "y": 874000.0, "z": 9650.0}
+        assert distance is not None
+        return {"x": -305000.0 + (distance - 16500.0), "y": 874000.0, "z": 9650.0}
 
     demo = demo_peer_state(state, now=1.0, track_world=track_world)
     assert demo["train"]["world_position"]["x"] == -305000.0
     assert demo["train"]["world_position"]["y"] == 874000.0
     assert demo["train"]["wheel_distance_front"] == 16500.0
+    assert [item["world_position"]["x"] for item in demo["consist"]] == [-305000.0, -306950.0, -308900.0]
+    assert [item["world_position"]["y"] for item in demo["consist"]] == [874000.0, 874000.0, 874000.0]
     mapped = world_to_lonlat(-305000.0, 874000.0)
     assert mapped is not None
     assert abs(demo["train"]["map_lon"] - mapped[0]) < 1e-9
@@ -129,6 +150,174 @@ def test_relay_broadcasts_between_two_clients() -> None:
     finally:
         first.stop()
         second.stop()
+        relay.stop()
+
+
+def test_mp_client_coalesces_concurrent_state_publications() -> None:
+    class UnexpectedWriterSocket:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def sendall(self, _data: bytes) -> None:
+            self.calls += 1
+            raise AssertionError("publish must not perform network writes")
+
+    client = MpClient("127.0.0.1", 1, "sender", "Sender")
+    sock = UnexpectedWriterSocket()
+    client._sock = sock  # type: ignore[assignment]
+    client.connected = True
+
+    def publish_states(offset: int) -> None:
+        for _ in range(20):
+            client.publish({"type": "state", "name": "Sender", "value": offset})
+
+    threads = [threading.Thread(target=publish_states, args=(index,)) for index in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    pending = client._take_pending_state()
+    assert pending is not None
+    assert pending["type"] == "state"
+    assert pending["value"] in range(4)
+    assert client._take_pending_state() is None
+    assert sock.calls == 0
+
+
+def test_relay_only_dashboard_keeps_remote_player_visible() -> None:
+    runtime = BridgeRuntime()
+    runtime.start_relay("127.0.0.1", 0)
+    assert runtime.relay is not None
+    client = MpClient("127.0.0.1", runtime.relay.port, "remote-only", "Vzdálený hráč")
+    state = extract_local_state(mock_snapshot(now=1_700_000_000.0), "remote-only", "Vzdálený hráč")
+    client.start()
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            client.publish(state)
+            payload = runtime.mp_payload()
+            players = [
+                item
+                for item in payload["players"]
+                if item.get("player_id") == "remote-only"
+            ]
+            if client.connected and len(players) == 1 and players[0]["has_state"]:
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("remote-only client did not publish its initial state")
+        assert any(
+            peer.get("player_id") == "remote-only" and peer.get("consist")
+            for peer in payload["peers"]
+        )
+
+        deadline = time.monotonic() + PEER_STALE_S * 4 + 1.5
+        while time.monotonic() < deadline:
+            client.publish(state)
+            assert client.connected
+            payload = runtime.mp_payload()
+            players = [item for item in payload["players"] if item.get("player_id") == "remote-only"]
+            assert len(players) == 1
+            assert players[0]["has_state"] is True
+            assert players[0]["train"]["class_name"] == state["train"]["class_name"]
+            assert players[0]["train"]["world_position"] == state["train"]["world_position"]
+            assert payload["relay_running"] is True
+            assert payload["relay_connected"] is False
+            assert payload["session_running"] is False
+            time.sleep(0.05)
+    finally:
+        client.stop()
+        runtime.stop_relay()
+
+
+def test_relay_only_runtime_publishes_peer_states_to_ghost_pipe(monkeypatch) -> None:
+    class MemoryRemotePipe:
+        instances = []
+
+        def __init__(self) -> None:
+            self.payload = None
+            self.started = False
+            self.instances.append(self)
+
+        def start(self) -> None:
+            self.started = True
+
+        def stop(self) -> None:
+            self.started = False
+
+        def publish(self, payload) -> None:
+            self.payload = payload
+
+    monkeypatch.setattr("bis_telemetry.runtime.RemotePipeServer", MemoryRemotePipe)
+    runtime = BridgeRuntime()
+    runtime.start_relay("127.0.0.1", 0)
+    runtime.start(source="mock", port=0)
+    assert runtime.relay is not None
+    client = MpClient("127.0.0.1", runtime.relay.port, "ghost-peer", "Ghost peer")
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    snapshot.consist[0].world_position = Vec3(x=-300000.0, y=870000.0, z=9500.0)
+    state = extract_local_state(snapshot, "ghost-peer", "Ghost peer")
+    client.start()
+    remote_pipe = MemoryRemotePipe.instances[0]
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            client.publish(state)
+            peers = (remote_pipe.payload or {}).get("peers") or []
+            if client.connected and any(peer.get("player_id") == "ghost-peer" for peer in peers):
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("relay-only runtime did not publish peers to the ghost pipe")
+
+        peer = next(peer for peer in peers if peer.get("player_id") == "ghost-peer")
+        assert peer["consist"]
+        assert [item["possessed"] for item in peer["consist"]] == [True, False, False, False]
+        assert peer["consist"][0]["class_name"] == "BP_Train_8171_C"
+        assert peer["consist"][0]["world_position"]["x"] is not None
+    finally:
+        client.stop()
+        runtime.stop()
+        runtime.stop_relay()
+    assert remote_pipe.started is False
+
+
+def test_mp_client_reconnects_after_relay_closes_connection() -> None:
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    client = MpClient("127.0.0.1", relay.port, "reconnect", "Reconnect")
+    client.start()
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            roster = relay.roster()
+            if client.connected and any(row.get("player_id") == "reconnect" for row in roster):
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("client did not establish the initial relay connection")
+
+        old_address = next(row["address"] for row in relay.roster() if row.get("player_id") == "reconnect")
+        with relay._lock:
+            old_socket = next(
+                sock for sock, info in relay._clients.items() if info.get("player_id") == "reconnect"
+            )
+        relay._drop_client(old_socket)
+
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            roster = [row for row in relay.roster() if row.get("player_id") == "reconnect"]
+            if client.connected and roster and roster[0].get("address") != old_address:
+                break
+            time.sleep(0.02)
+        else:
+            raise AssertionError("client did not reconnect after the relay closed its socket")
+
+        assert client.connected
+        assert len(roster) == 1
+    finally:
+        client.stop()
         relay.stop()
 
 

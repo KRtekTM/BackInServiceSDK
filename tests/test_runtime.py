@@ -73,6 +73,11 @@ def test_bridge_runtime_serves_dashboard() -> None:
             if payload.get("relay_connected") and payload.get("players"):
                 break
         assert payload.get("relay_connected") is True
+        assert payload.get("relay_host") == "127.0.0.1"
+        assert payload.get("relay_port") == 27133
+        assert payload.get("relay_listen_host") == "127.0.0.1"
+        assert payload.get("relay_listen_port") == 27133
+        assert payload.get("session_running") is True
         assert payload.get("players")
         assert any(item.get("self") for item in payload["players"])
         runtime.stop()
@@ -89,6 +94,7 @@ def test_bridge_runtime_serves_dashboard() -> None:
         with urllib.request.urlopen(f"http://{host}:{port}/mp", timeout=2) as response:
             payload = json.loads(response.read().decode("utf-8"))
         assert payload["peers"]
+        assert payload["session_running"] is True
     finally:
         runtime.stop()
     assert runtime.running is False

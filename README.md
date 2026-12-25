@@ -39,11 +39,23 @@ V okně jde:
 - připojit multiplayer klienta k relay, včetně adresy, portu a přezdívky
 - načíst hráčskou přezdívku ze hry nebo z uložené pozice
 
-Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče přes HTTP. Stejné tlačítko webserver, relay i klienta podle stavu spustí nebo vypne. **Nainstalovat UE4SS** jde jen když UE4SS ještě není ve hře, **Odinstalovat** jen když nainstalované je. Multiplayer relay poslouchá na zadané adrese a portu. Klient se připojuje k zadané adrese relay, portu a přezdívce. Hostitel spustí relay i klienta. Druhý počítač relay nespouští a do adresy klienta dá IP hostitele. Po změně zdroje, portu nebo klienta použijte **Znovu načíst**.
+Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče přes HTTP. Stejné tlačítko webserver, relay i klienta podle stavu spustí nebo vypne. Tlačítko instalace UE4SS také doinstaluje chybějící vybrané skripty; pokud se instalovaná Lua telemetrie nebo multiplayer ghost liší od aktuální verze SDK, zobrazí přesně zastaralou část a přepne se na cílenou aktualizaci. **Odinstalovat** jde jen když je UE4SS nainstalované. Multiplayer relay poslouchá na zadané adrese a portu. Klient se připojuje k zadané adrese relay, portu a přezdívce. Hostitel spustí relay i klienta. Druhý počítač relay nespouští a do adresy klienta dá IP hostitele. Po změně zdroje, portu nebo klienta použijte **Znovu načíst**.
 
 Telemetrie se na disk neukládá. Live zdroj čte paměť hry, UE4SS posílá snímky named pipe a webserver drží poslední stav v RAM.
 
-Instalace i odinstalace vyžadují zavřenou hru. UE4SS v4.0.0 se stáhne z oficiálního GitHub release a rozbalí do `BackInService\Binaries\Win64\`: v Win64 zůstane jen `dwmapi.dll`, ostatní soubory jsou ve složce `ue4ss\`. Odinstalace smaže jen UE4SS a naše módy, herní soubory nechá.
+Instalace, aktualizace i odinstalace vyžadují zavřenou hru. Aktualizace mění jen zastaralé Lua skripty a zachovává nastavení povolení modů. UE4SS v4.0.0 se při první instalaci stáhne z oficiálního GitHub release a rozbalí do `BackInService\Binaries\Win64\`: v Win64 zůstane jen `dwmapi.dll`, ostatní soubory jsou ve složce `ue4ss\`. Odinstalace smaže jen UE4SS a naše módy, herní soubory nechá.
+
+Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Soubor je mimo distribuční složku `release`, takže jeho přepsání nastavení nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
+
+### Distribuční složka
+
+Čistý balíček pro uživatele vytvoříte v kořeni repozitáře:
+
+```powershell
+.\publish-release.ps1
+```
+
+Výsledkem je složka `release` s launcherem, runtime soubory SDK, mapou a módy UE4SS; neobsahuje testy, analýzy, příklady ani vývojové soubory. Existující výchozí složku `release` skript po sestavení stagingu automaticky nahradí novými soubory. U jiné existující cílové cesty je nutné výslovné `-Force`. Uživatel potřebuje Windows a Python 3.11+ s Tkinterem; binární UE4SS se stáhne při instalaci a ověří kontrolním součtem.
 
 Přezdívka se bere z `playerController_C.player_name`. Když hra neběží, použije se `playerNameS` z uložené pozice `SaveGames\first.sav`. Multiplayer ji ukáže jako jméno hráče.
 
@@ -91,7 +103,7 @@ python -m bis_telemetry --source live watch
 
 ### Volitelně přes UE4SS
 
-1. V ovládacím okně zvolte telemetrii a stiskněte **Nainstalovat UE4SS**
+1. V ovládacím okně zvolte telemetrii a stiskněte **Nainstalovat UE4SS**; pokud launcher označí zastaralé skripty, stejným tlačítkem aktualizujte uvedenou část.
 2. Spusťte hru a nastupte do kabiny
 3. Spusťte telemetrický webserver, zdroj `ue4ss` nebo `auto`
 
@@ -111,13 +123,13 @@ Lua mod posílá snímky do `\\.\pipe\BackInServiceSDK.telemetry`. Cestu pipe lz
 | `python -m bis_telemetry uninstall` | odebrat UE4SS a naše módy |
 | `python -m bis_telemetry status` | stav hry a instalace |
 | `python -m bis_telemetry mp-relay` | relay pro ghost multiplayer |
-| `python -m bis_telemetry --source mock serve --mp-demo` | dashboard s ukázkovým vzdáleným vlakem |
+| `python -m bis_telemetry --source mock serve --mp-demo` | dashboard s demo vzdáleným vlakem |
 
 Přepínač `--source mock|ue4ss|udp|live` volí zdroj. Výchozí je `live`. V okně `auto` nejdřív použije UE4SS, když telemetrický mod není nainstalovaný a hra běží použije `live`, jinak `mock`.
 
 ## Prototyp multiplayeru
 
-Hra zůstává single-player. Prototyp posílá stav vaší soupravy přes vlastní relay a u ostatních klientů ukáže cizí vlak na dashboardu. Do světa hry umí UE4SS mod `BisGhost` vytvořit 3D značku, pokud je UE4SS nainstalované.
+Hra zůstává single-player. Prototyp posílá stav vaší soupravy přes vlastní relay a u ostatních klientů ukáže cizí vlak na dashboardu. UE4SS mod `BisGhost` navíc vykreslí statickou vizuální kopii každého vozu a jmenovku hráče, pokud je UE4SS nainstalované.
 
 Bez druhého počítače:
 
@@ -154,7 +166,7 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Značka ve světě je skutečný nekolizní `StaticMeshActor` nad přijatým `world_position` (použije engine Sphere/Cube, případně načtený mesh místního vlaku). Nepoužívá `DrawDebug*`, protože ty jsou v Shipping buildu Unreal vypnuté. Mod odstraní značky po odpojení peerů; v `UE4SS.log` se při úspěchu objeví `visible marker spawned`. Cizí souprava se zatím nespawnuje jako plný vlak a nezasahuje do návěstidel ani jízdního řádu.
+`BisGhost` skládá soupravu z nekolizních `StaticMeshActor` kopií všech nalezených statických mesh komponentů vozu i jejich `ChildActorComponent` potomků; aktivní vlakový Blueprint se nespawnuje, takže ghost nemá AI, tick ani kolize. U vícevozových souprav se při dostupných polohách jednotlivých vozů natočení odvozuje od směru koleje, ne pouze z transformu jediného vozu. Krátký výpadek síťového snímku nebo polohy nezničí vykreslené aktéry; odpojený peer se odstraní až po ochranné prodlevě. Jmenovka používá viditelný `TextRenderActor` nad ovládanou kabinou podle příznaku `possessed`; u starších payloadů bez tohoto příznaku použije polohu řídicího vlaku, pak deklarovanou kabinu a nakonec první nalezený vůz, nikdy střed soupravy. Skeletální mesh komponenty se z bezpečnostních důvodů nekopírují a mod na ně vypíše upozornění. Pokud statický model zatím nejde načíst, malá kostka je pouze diagnostický ukazatel polohy — nenahrazuje vykreslení vlaku. Unreal `DrawDebug*` se nepoužívá, protože v Shipping buildu není vykreslování debug tvarů dostupné. Demo vždy posílá tři vozy Ečs.
 
 ## Ověření
 

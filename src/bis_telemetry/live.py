@@ -368,7 +368,7 @@ class LiveReader:
             train = self._read_train_actor(train_actor) if train_actor else TrainTelemetry()
             possessed_train = pawn if self._is_train_actor(pawn) else 0
             trains = self._read_all_trains(possessed_train)
-            consist = self._read_consist(train_actor) if train_actor else []
+            consist = self._read_consist(train_actor, possessed_actor=possessed_train) if train_actor else []
             hud = self._read_hud(train_actor) if train_actor else HudTelemetry()
             clock = self._read_clock()
             timetable = self._read_timetable(train)
@@ -928,7 +928,7 @@ class LiveReader:
         trains.sort(key=lambda item: (not bool(item.possessed), item.name or ""))
         return trains
 
-    def _read_consist(self, pawn: int) -> list[ConsistVehicle]:
+    def _read_consist(self, pawn: int, possessed_actor: int = 0) -> list[ConsistVehicle]:
         parsed = self._uobj(pawn) if pawn else None
         if not parsed:
             return []
@@ -943,6 +943,7 @@ class LiveReader:
         if not ptr or num <= 0 or num > 16:
             return []
         vehicles: list[ConsistVehicle] = []
+        possessed_index: int | None = None
         for index in range(num):
             addr = self.u64(ptr + index * 8)
             item = self._uobj(addr) if addr else None
@@ -952,6 +953,11 @@ class LiveReader:
             props = self._class_props(item["class_ptr"])
             if "train_location" in props:
                 vehicle.position = self._aligned_location(addr, props)
+            vehicle.world_position = self._train_world_position(addr, props)
+            for rotation_name in ("Move_Train_rotator", "edited_Train_rotator", "New Rotation"):
+                if rotation_name in props and props[rotation_name][1] >= 24:
+                    vehicle.rotation = self._vec3(addr + props[rotation_name][0])
+                    break
             vehicle.left_door_open = self._door_side_open(addr, props, "doors_leve")
             vehicle.right_door_open = self._door_side_open(addr, props, "doors_prave")
             if vehicle.left_door_open is None and "IsLeftDoorOpen?" in props:
@@ -960,8 +966,15 @@ class LiveReader:
             if vehicle.right_door_open is None and "IsRightDoorOpen?" in props:
                 raw_right = self.u8(addr + props["IsRightDoorOpen?"][0])
                 vehicle.right_door_open = None if raw_right is None else bool(raw_right)
-            vehicle.possessed = bool(parsed and item["name"] == parsed["name"])
+            raw_possessed = self.u8(addr + props["isPossess?"][0]) if "isPossess?" in props else None
+            if raw_possessed is not None:
+                vehicle.possessed = bool(raw_possessed)
+            if possessed_actor and addr == possessed_actor:
+                possessed_index = len(vehicles)
             vehicles.append(vehicle)
+        if possessed_index is not None:
+            for index, vehicle in enumerate(vehicles):
+                vehicle.possessed = index == possessed_index
         return annotate_consist(vehicles)
 
     def _hud_widget_text(self, hud: int, key: str) -> str | None:

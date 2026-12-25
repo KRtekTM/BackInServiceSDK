@@ -219,6 +219,10 @@ class ConsistVehicle:
     left_door_open: bool | None = None
     right_door_open: bool | None = None
     position: Vec3 = field(default_factory=Vec3)
+    world_position: Vec3 = field(default_factory=Vec3)
+    map_lon: float | None = None
+    map_lat: float | None = None
+    rotation: Vec3 = field(default_factory=Vec3)
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "ConsistVehicle":
@@ -232,6 +236,10 @@ class ConsistVehicle:
             left_door_open=_as_bool(raw.get("left_door_open")),
             right_door_open=_as_bool(raw.get("right_door_open")),
             position=Vec3.from_dict(raw.get("position")),
+            world_position=Vec3.from_dict(raw.get("world_position")),
+            map_lon=_as_float(raw.get("map_lon")),
+            map_lat=_as_float(raw.get("map_lat")),
+            rotation=Vec3.from_dict(raw.get("rotation")),
         )
 
 

@@ -37,6 +37,8 @@ class InstallStatus:
     telemetry_mod: bool
     ghost_mod: bool
     installed_by_sdk: bool
+    telemetry_mod_outdated: bool | None = None
+    ghost_mod_outdated: bool | None = None
 
     def summary(self) -> str:
         if not self.game_found:
@@ -51,6 +53,13 @@ class InstallStatus:
             parts.append("mody: " + " + ".join(mods))
         elif self.ue4ss_installed:
             parts.append("bez našich modů")
+        outdated = []
+        if self.telemetry_mod and self.telemetry_mod_outdated is True:
+            outdated.append("telemetrie")
+        if self.ghost_mod and self.ghost_mod_outdated is True:
+            outdated.append("multiplayer")
+        if outdated:
+            parts.append("zastaralé skripty: " + " + ".join(outdated))
         if self.game_running:
             parts.append("hra běží")
         return ", ".join(parts) + "."
@@ -176,6 +185,29 @@ def _mods_dir(win64: Path) -> Path:
     return _ue4ss_dir(win64) / "Mods"
 
 
+def _lua_script_manifest(mod_root: Path) -> dict[str, str]:
+    manifest: dict[str, str] = {}
+    if not mod_root.is_dir():
+        return manifest
+    for path in mod_root.rglob("*"):
+        if not path.is_file() or path.suffix.casefold() != ".lua":
+            continue
+        relative = path.relative_to(mod_root).as_posix().casefold()
+        manifest[relative] = _sha256(path)
+    return manifest
+
+
+def _mod_scripts_outdated(installed_mod: Path | None, bundled_mod: Path | None) -> bool | None:
+    if installed_mod is None or not (installed_mod / "Scripts" / "main.lua").is_file():
+        return False
+    if bundled_mod is None or not (bundled_mod / "Scripts" / "main.lua").is_file():
+        return None
+    try:
+        return _lua_script_manifest(installed_mod) != _lua_script_manifest(bundled_mod)
+    except OSError:
+        return None
+
+
 def inspect_install(game_win64: Path | None = None) -> InstallStatus:
     win64 = game_win64 or game_win64_dir()
     root = None
@@ -185,14 +217,28 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
     mods = _mods_dir(win64) if win64 else None
     proxy = bool(win64 and ((win64 / "dwmapi.dll").is_file() or (win64 / "UE4SS.dll").is_file()))
     ue4ss_installed = bool(ue4ss and (ue4ss / "UE4SS.dll").is_file() and proxy)
+    telemetry_mod = bool(mods and (mods / TELEMETRY_MOD / "Scripts" / "main.lua").is_file())
+    ghost_mod = bool(mods and (mods / GHOST_MOD / "Scripts" / "main.lua").is_file())
+    try:
+        source_mods = bundled_mods_dir() if win64 else None
+    except (FileNotFoundError, OSError):
+        source_mods = None
     return InstallStatus(
         game_found=win64 is not None,
         game_root=None if root is None else str(root),
         game_win64=None if win64 is None else str(win64),
         game_running=find_shipping_pid() is not None,
         ue4ss_installed=ue4ss_installed,
-        telemetry_mod=bool(mods and (mods / TELEMETRY_MOD / "Scripts" / "main.lua").is_file()),
-        ghost_mod=bool(mods and (mods / GHOST_MOD / "Scripts" / "main.lua").is_file()),
+        telemetry_mod=telemetry_mod,
+        ghost_mod=ghost_mod,
+        telemetry_mod_outdated=_mod_scripts_outdated(
+            mods / TELEMETRY_MOD if telemetry_mod and mods else None,
+            source_mods / TELEMETRY_MOD if source_mods else None,
+        ),
+        ghost_mod_outdated=_mod_scripts_outdated(
+            mods / GHOST_MOD if ghost_mod and mods else None,
+            source_mods / GHOST_MOD if source_mods else None,
+        ),
         installed_by_sdk=bool(ue4ss and (ue4ss / MARKER_NAME).is_file()),
     )
 
@@ -239,6 +285,31 @@ def _copy_mod(mods_root: Path, name: str, source_root: Path) -> None:
     if destination.exists():
         shutil.rmtree(destination)
     shutil.copytree(source, destination)
+
+
+def _copy_mod_scripts(mods_root: Path, name: str, source_root: Path) -> None:
+    source = source_root / name
+    if not (source / "Scripts" / "main.lua").is_file():
+        raise FileNotFoundError(f"Mod {name} v SDK chybí.")
+    destination = mods_root / name
+    destination.mkdir(parents=True, exist_ok=True)
+    source_scripts = [
+        path for path in source.rglob("*")
+        if path.is_file() and path.suffix.casefold() == ".lua"
+    ]
+    source_paths = {
+        path.relative_to(source).as_posix().casefold()
+        for path in source_scripts
+    }
+    for path in source_scripts:
+        target = destination / path.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target)
+    for path in destination.rglob("*"):
+        if path.is_file() and path.suffix.casefold() == ".lua":
+            relative = path.relative_to(destination).as_posix().casefold()
+            if relative not in source_paths:
+                path.unlink()
 
 
 def _set_mod_enabled(mods_txt: Path, name: str, enabled: bool) -> None:
@@ -329,6 +400,49 @@ def install_ue4ss(
         marker.write_text(UE4SS_VERSION + "\n", encoding="utf-8")
     if not status.ue4ss_installed:
         (_ue4ss_dir(win64) / MARKER_NAME).write_text(UE4SS_VERSION + "\n", encoding="utf-8")
+    return inspect_install(win64)
+
+
+def update_installed_mods(
+    *,
+    telemetry: bool = False,
+    ghost: bool = False,
+    game_win64: Path | None = None,
+    mods_dir: Path | None = None,
+    require_closed: bool = True,
+) -> InstallStatus:
+    if not telemetry and not ghost:
+        raise RuntimeError("Není vybraný žádný zastaralý skript k aktualizaci.")
+    if require_closed:
+        _require_game_closed()
+    win64 = game_win64 or game_win64_dir()
+    if win64 is None:
+        raise RuntimeError("Složka hry Back in Service se nenašla.")
+    status = inspect_install(win64)
+    if not status.ue4ss_installed:
+        raise RuntimeError("UE4SS není nainstalované; použijte běžnou instalaci.")
+    source_mods = mods_dir or bundled_mods_dir()
+    mods_root = _mods_dir(win64)
+    requested = (
+        (telemetry, TELEMETRY_MOD, status.telemetry_mod),
+        (ghost, GHOST_MOD, status.ghost_mod),
+    )
+    selected: list[str] = []
+    for enabled, name, installed in requested:
+        if not enabled:
+            continue
+        if not installed:
+            raise RuntimeError(f"Mod {name} není nainstalovaný; použijte běžnou instalaci.")
+        outdated = _mod_scripts_outdated(mods_root / name, source_mods / name)
+        if outdated is None:
+            raise RuntimeError(f"Aktuálnost skriptů {name} nelze ověřit; aktualizace byla zrušena.")
+        if not outdated:
+            raise RuntimeError(f"Skripty {name} už odpovídají verzi tohoto SDK.")
+        selected.append(name)
+    for name in selected:
+        _copy_mod_scripts(mods_root, name, source_mods)
+    # Deliberately leave Mods/mods.txt untouched: updating script bytes must not
+    # silently enable or disable a mod the player had configured.
     return inspect_install(win64)
 
 
