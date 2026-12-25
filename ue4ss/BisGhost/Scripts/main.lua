@@ -673,24 +673,12 @@ local function get_skeletal_mesh_component_class()
 end
 
 local function object_name(obj)
-    if obj == nil then return nil end
-    for _, method_name in ipairs({ "GetFullName", "GetName", "GetFName" }) do
-        local method = obj[method_name]
-        if type(method) == "function" then
-            local ok, result = pcall(function() return method(obj) end)
-            if ok and result ~= nil then
-                if type(result) == "string" and result ~= "" and result ~= tostring(obj) then
-                    return result
-                end
-                if type(result) == "table" or type(result) == "userdata" then
-                    local text_ok, text = pcall(function() return result:ToString() end)
-                    if text_ok and type(text) == "string" and text ~= ""
-                        and text ~= tostring(obj) then
-                        return text
-                    end
-                end
-            end
-        end
+    if obj == nil or not valid(obj) then return nil end
+    local method = obj.GetName
+    if type(method) ~= "function" then return nil end
+    local ok, result = pcall(function() return method(obj) end)
+    if ok and type(result) == "string" and result ~= "" and result ~= tostring(obj) then
+        return result
     end
     return nil
 end
