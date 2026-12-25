@@ -44,7 +44,7 @@ def test_http_telemetry_and_dashboard() -> None:
 
         with urllib.request.urlopen(f"http://{host}:{port}/mp", timeout=2) as response:
             mp_payload = json.loads(response.read().decode("utf-8"))
-        assert mp_payload["schema"] == "bis.mp.v1"
+        assert mp_payload["schema"] == "bis.mp.v2"
         assert mp_payload["peers"] == []
         assert "Upravit rozložení" in html
         assert "SDK 25714832" in html

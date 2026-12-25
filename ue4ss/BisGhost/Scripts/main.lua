@@ -3,8 +3,12 @@
 -- This does not spawn a second drivable consist and does not replicate the original game.
 
 local INTERVAL_MS = 33
+-- Render delay for network samples. Receivers stay within the agreed
+-- 200 ms budget; the exact delay adapts to the observed sample interval.
 local PEER_INTERPOLATION_DELAY_MS = 120
-local PEER_MAX_EXTRAPOLATION_MS = 500
+local PEER_INTERPOLATION_DELAY_MIN_MS = 80
+local PEER_INTERPOLATION_DELAY_MAX_MS = 200
+local PEER_MAX_EXTRAPOLATION_MS = 300
 local MAX_PEER_SAMPLES = 8
 local MAX_GHOST_SPEED_CM_S = 6000.0
 local REMOTE_READ_INTERVAL_MS = 50
@@ -20,8 +24,12 @@ local MAX_STATIC_MESH_PARTS = 64
 local MAX_TEMPLATE_ACTORS = 24
 local MAX_CHILD_ACTOR_DEPTH = 3
 local MAX_CONSIST_TEMPLATE_DEPTH = 4
-local LOCATION_EPSILON_CM = 1.0
-local ROTATION_EPSILON_DEG = 0.1
+local LOCATION_EPSILON_CM = 2.0
+local ROTATION_EPSILON_DEG = 0.2
+-- A car slot is rebuilt only after its class stays different this long, so
+-- a single flickering payload cannot destroy/respawn the whole car.
+local SLOT_CLASS_CHANGE_GRACE_MS = 400
+local MARKER_SUPPRESS_AFTER_CARS_MS = 1500
 local TEMPLATE_SOURCE_CLASSES = {
     -- Prefer individual cars before train-level Blueprint actors. This avoids
     -- accidentally using a whole multi-car actor as the fallback for each car.
@@ -64,6 +72,10 @@ local last_payload_ms = 0
 local last_monotonic_ms = 0
 local next_remote_read_ms = 0
 local last_remote_payload = nil
+local last_remote_text = nil
+local cached_world_context = nil
+local cached_world = nil
+local next_world_lookup_ms = 0
 
 local function now_ms()
     local ok, value = pcall(function()
@@ -255,6 +267,12 @@ local function read_remote()
     if text == nil or text == "" then
         return nil
     end
+    -- The Python bridge republishes the same payload most loops; parsing it
+    -- again on the game thread is the expensive part, not reading it.
+    if text == last_remote_text and type(last_remote_payload) == "table" then
+        return last_remote_payload
+    end
+    last_remote_text = text
     local ok, payload = pcall(function()
         return parse_value(text, 1)
     end)
@@ -1441,7 +1459,13 @@ local function same_sample_cars(left, right)
 end
 
 local function remember_peer_sample(ghost, peer, cars, now)
-    local token = tonumber(peer.received_ms) or tonumber(peer.timestamp_ms)
+    -- Prefer the sender's sequence/timestamp: reconstructing the sample
+    -- timeline from send times (anchored by the smallest observed
+    -- arrival-minus-send offset) removes network jitter from the spacing
+    -- between samples instead of baking it into the rendered motion.
+    local seq = tonumber(peer.seq)
+    local sender_ts = tonumber(peer.timestamp_ms)
+    local token = seq or sender_ts or tonumber(peer.received_ms)
     local samples = ghost.samples
     if type(samples) ~= "table" then
         samples = {}
@@ -1452,10 +1476,35 @@ local function remember_peer_sample(ghost, peer, cars, now)
     if token == nil and latest and same_sample_cars(cars, latest.cars) then return end
 
     local sample_time = now
+    if sender_ts ~= nil then
+        local offset = now - sender_ts
+        if ghost.min_sender_offset_ms == nil or offset < ghost.min_sender_offset_ms then
+            ghost.min_sender_offset_ms = offset
+        end
+        sample_time = sender_ts + ghost.min_sender_offset_ms
+    end
     if latest and sample_time <= latest.at_ms then sample_time = latest.at_ms + 1 end
     samples[#samples + 1] = { at_ms = sample_time, cars = copy_sample_cars(cars) }
     if token ~= nil then ghost.last_sample_token = token end
     while #samples > MAX_PEER_SAMPLES do table.remove(samples, 1) end
+end
+
+local function peer_interpolation_delay_ms(samples)
+    if type(samples) ~= "table" or #samples < 3 then
+        return PEER_INTERPOLATION_DELAY_MS
+    end
+    local intervals = {}
+    for index = 1, #samples - 1 do
+        local delta = samples[index + 1].at_ms - samples[index].at_ms
+        if delta > 0 and delta <= 1000 then intervals[#intervals + 1] = delta end
+    end
+    if #intervals == 0 then return PEER_INTERPOLATION_DELAY_MS end
+    table.sort(intervals)
+    local median = intervals[math.floor(#intervals / 2) + 1]
+    local delay = 2.0 * median
+    if delay < PEER_INTERPOLATION_DELAY_MIN_MS then delay = PEER_INTERPOLATION_DELAY_MIN_MS end
+    if delay > PEER_INTERPOLATION_DELAY_MAX_MS then delay = PEER_INTERPOLATION_DELAY_MAX_MS end
+    return delay
 end
 
 local function interpolate_number(left, right, amount)
@@ -1507,7 +1556,7 @@ local function interpolated_peer_cars(ghost, peer, cars, now)
     local samples = ghost.samples or {}
     if #samples < 2 then return cars end
 
-    local render_at = now - PEER_INTERPOLATION_DELAY_MS
+    local render_at = now - peer_interpolation_delay_ms(samples)
     if render_at <= samples[1].at_ms then
         return interpolate_sample_cars(cars, samples[1].cars, samples[1].cars, 0.0)
     end
@@ -1538,6 +1587,24 @@ local function limit_peer_motion(ghost, cars, now)
         local old = previous and previous[index] or nil
         if old and old.class_name == current.class_name then
             local from, to = old.world_position, current.world_position
+            if from and to and delta_ms > 0 then
+                -- Frame-rate independent exponential smoothing (tau ~60 ms)
+                -- on top of sample interpolation: removes one-tick steps
+                -- without adding a large fixed delay.
+                local frac = 1.0 - math.exp(-delta_ms / 60.0)
+                current.world_position = {
+                    x = from.x + (to.x - from.x) * frac,
+                    y = from.y + (to.y - from.y) * frac,
+                    z = from.z + (to.z - from.z) * frac,
+                }
+                from, to = old.world_position, current.world_position
+                if old.rotation and current.rotation then
+                    for _, axis in ipairs({ "pitch", "yaw", "roll" }) do
+                        current.rotation[axis] = old.rotation[axis]
+                            + angle_delta(current.rotation[axis], old.rotation[axis]) * frac
+                    end
+                end
+            end
             if from and to then
                 local dx, dy, dz = to.x - from.x, to.y - from.y, to.z - from.z
                 local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -1605,10 +1672,29 @@ local function update_car(world, fallback_actor, ghost, index, car, now)
         return slot_has_actors(slot)
     end
 
-    if type(slot) ~= "table" or slot.class_name ~= car.class_name or type(slot.parts) ~= "table" then
+    if type(slot) ~= "table" or type(slot.parts) ~= "table" then
         destroy_car_slot(ghost, index)
         slot = { parts = {}, class_name = car.class_name }
         ghost.cars[index] = slot
+    elseif slot.class_name ~= car.class_name then
+        -- Rebuilding a slot destroys and respawns every mesh actor, which
+        -- reads as flicker. Only rebuild after the new class persists.
+        if slot.pending_class ~= car.class_name then
+            slot.pending_class = car.class_name
+            slot.pending_class_since_ms = now
+        elseif now - (slot.pending_class_since_ms or now) >= SLOT_CLASS_CHANGE_GRACE_MS then
+            destroy_car_slot(ghost, index)
+            slot = { parts = {}, class_name = car.class_name }
+            ghost.cars[index] = slot
+        end
+        -- Until the grace expires we keep rendering the existing slot; the
+        -- template returned for the new class is not applied yet.
+        if slot.class_name ~= car.class_name and slot_has_actors(slot) then
+            return true
+        end
+    else
+        slot.pending_class = nil
+        slot.pending_class_since_ms = nil
     end
 
     local any_visible = false
@@ -1914,10 +2000,14 @@ local function update_peer(world, context, key, peer, ghost, now)
     local base = vector_from(train.world_position)
     if (not base or not plausible_world(base.x, base.y)) and cars[1] then base = cars[1].world_position end
     if displayed > 0 then
+        ghost.cars_visible_until_ms = now + MARKER_SUPPRESS_AFTER_CARS_MS
         destroy_actor(ghost.marker)
         ghost.marker = nil
         ghost.marker_location, ghost.marker_rotation = nil, nil
-    elseif base and plausible_world(base.x, base.y) then
+    elseif base and plausible_world(base.x, base.y)
+        and now >= (ghost.cars_visible_until_ms or 0) then
+        -- Brief template dropouts must not flash the diagnostic cube over
+        -- a consist that was visible moments ago.
         local rotation = rotator_from(train.rotation) or { pitch = 0, yaw = 0, roll = 0 }
         update_marker(world, ghost,
             { X = base.x, Y = base.y, Z = base.z + MARKER_Z_OFFSET },
@@ -1980,17 +2070,28 @@ local function tick()
         clear_ghosts({}, now, PEER_LOSS_GRACE_MS)
         return
     end
-    local context = world_ready()
-    if not valid(context) then
+    local context = cached_world_context
+    local world = cached_world
+    if (not valid(context) or not valid(world)) and now >= next_world_lookup_ms then
+        next_world_lookup_ms = now + 1000
+        context = world_ready()
+        world = nil
+        if valid(context) then
+            local world_ok, world_error = pcall(function() world = context:GetWorld() end)
+            if not world_ok or not valid(world) then
+                warn_once("world-missing", "the local train has no valid UWorld: " .. tostring(world_error))
+                world = nil
+            end
+        end
+        if valid(context) and valid(world) then
+            cached_world_context, cached_world = context, world
+        else
+            cached_world_context, cached_world = nil, nil
+        end
+    end
+    if not valid(context) or not valid(world) then
         clear_ghosts({}, now, WORLD_LOSS_GRACE_MS)
         warn_once("waiting-world", "waiting for the loaded train world before spawning peer ghosts.")
-        return
-    end
-    local world = nil
-    local world_ok, world_error = pcall(function() world = context:GetWorld() end)
-    if not world_ok or not valid(world) then
-        clear_ghosts({}, now, WORLD_LOSS_GRACE_MS)
-        warn_once("world-missing", "the local train has no valid UWorld: " .. tostring(world_error))
         return
     end
     local seen = {}

@@ -215,6 +215,8 @@ class RemotePipeServer:
     def publish(self, payload: dict[str, Any]) -> None:
         encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
         with self._lock:
+            if encoded == self._payload:
+                return
             self._payload = encoded
 
     def _loop(self) -> None:

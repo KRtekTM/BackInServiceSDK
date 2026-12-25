@@ -398,3 +398,47 @@ vm.runInContext(script.slice(start, end) + `globalThis.startPollingProbe = start
 });
 '''
     )
+
+
+def test_dashboard_predictor_interpolates_between_polls() -> None:
+    _run_dashboard_probe(
+        r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const start = script.indexOf("    function remoteList(mp) {");
+const end = script.indexOf("    function mapCoordinates(value) {", start);
+assert(start >= 0 && end > start, "dashboard predictor helpers were not found");
+const context = {
+  nowMs: 10000,
+  Date: { now: function() { return context.nowMs; } },
+};
+vm.createContext(context);
+vm.runInContext(script.slice(start, end) + `
+function mapCoordinates(value) {
+  return value && value.map_lon != null ? { lon: Number(value.map_lon), lat: Number(value.map_lat) } : null;
+}
+function worldToLonLat() { return null; }
+function trainScreenPoint() { return { x: 0, y: 0 }; }
+function fallbackConsist() { return []; }
+const trainA = { map_lon: 14.0, map_lat: 50.0, rotation: { y: 0 }, consist: [] };
+const trainB = { map_lon: 14.01, map_lat: 50.0, rotation: { y: 90 }, consist: [] };
+predictorRecord("player:x", trainA);
+nowMs = 10100;
+predictorRecord("player:x", trainB);
+nowMs = 10220;
+const atSecond = smoothedTrain(trainB, "player:x");
+const delay = predictorDelayMs(trainHistory.get("player:x"));
+nowMs = 10300;
+const extrapolated = smoothedTrain(trainB, "player:x");
+globalThis.result = { delay, atSecond: atSecond.map_lon, extrapolated: extrapolated.map_lon };
+`, context);
+const result = JSON.parse(JSON.stringify(context.result));
+assert(result.delay <= 200);
+assert(result.atSecond > 14.0 && result.atSecond <= 14.01);
+assert(result.extrapolated > result.atSecond);
+'''
+    )
+

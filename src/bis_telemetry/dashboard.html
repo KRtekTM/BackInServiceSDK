@@ -418,13 +418,28 @@
       requestDraw();
     }
 
+    let renderLoopStarted = false;
+
     function requestDraw() {
+      // The continuous render loop below redraws every frame; explicit
+      // draw requests (zoom, drag, resize) are already covered by it.
+      if (renderLoopStarted) return;
       if (drawQueued) return;
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
         draw();
       });
+    }
+
+    function startRenderLoop() {
+      if (renderLoopStarted) return;
+      renderLoopStarted = true;
+      const frame = () => {
+        draw();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
     }
 
     function clampPoint(point) {
@@ -499,6 +514,175 @@
         train.possessed = false;
         return train;
       }).filter(t => trainScreenPoint(t, t.consist) !== null);
+    }
+
+    // --- Train movement predictor -------------------------------------
+    // Polls deliver positions in steps (50-100 ms). The map renders on a
+    // continuous rAF loop and asks this predictor where each train was
+    // `delay` ms ago, interpolating between samples and extrapolating
+    // briefly past the newest one. Delay stays within 200 ms.
+    const PREDICTOR_DELAY_MIN_MS = 80;
+    const PREDICTOR_DELAY_MAX_MS = 200;
+    const PREDICTOR_DEFAULT_DELAY_MS = 120;
+    const PREDICTOR_MAX_EXTRAPOLATION_MS = 300;
+    const PREDICTOR_HISTORY = 12;
+    const trainHistory = new Map();
+    const trainRendered = new Map();
+
+    function predictorSampleOf(train, cars) {
+      const trainCoords = mapCoordinates(train) || worldToLonLat(train && train.world_position);
+      const carCoords = (cars || []).map(car =>
+        mapCoordinates(car) || worldToLonLat(car && car.world_position));
+      if (!trainCoords && !carCoords.some(Boolean)) return null;
+      const yawValue = train && train.rotation ? Number(train.rotation.y) : NaN;
+      const carSamples = carCoords.map((coords, index) => {
+        if (!coords) return null;
+        const car = cars[index];
+        const carYaw = car && car.rotation ? Number(car.rotation.y) : NaN;
+        return { lon: coords.lon, lat: coords.lat, yaw: carYaw };
+      });
+      return {
+        train: trainCoords ? { lon: trainCoords.lon, lat: trainCoords.lat, yaw: yawValue } : null,
+        cars: carSamples,
+        sig: JSON.stringify([trainCoords, carCoords, yawValue, (cars || []).length]),
+      };
+    }
+
+    function predictorRecord(key, train) {
+      if (!key) return;
+      const sample = predictorSampleOf(train, train && train.consist || []);
+      if (!sample) return;
+      let history = trainHistory.get(key);
+      if (!history) { history = []; trainHistory.set(key, history); }
+      const now = Date.now();
+      const last = history[history.length - 1];
+      if (last && now - last.t > 2000) { history.length = 0; trainRendered.delete(key); }
+      if (last && last.sig === sample.sig) return;
+      history.push({ t: now, sig: sample.sig, train: sample.train, cars: sample.cars });
+      while (history.length > PREDICTOR_HISTORY) history.shift();
+    }
+
+    function predictorDelayMs(history) {
+      if (!history || history.length < 3) return PREDICTOR_DEFAULT_DELAY_MS;
+      const intervals = [];
+      for (let i = 1; i < history.length; i++) {
+        const delta = history[i].t - history[i - 1].t;
+        if (delta > 0 && delta <= 1000) intervals.push(delta);
+      }
+      if (!intervals.length) return PREDICTOR_DEFAULT_DELAY_MS;
+      intervals.sort((a, b) => a - b);
+      const median = intervals[Math.floor(intervals.length / 2)];
+      return Math.max(PREDICTOR_DELAY_MIN_MS, Math.min(PREDICTOR_DELAY_MAX_MS, 2 * median));
+    }
+
+    function predictorLerp(a, b, amount) {
+      if (a == null) return b;
+      if (b == null) return a;
+      return a + (b - a) * amount;
+    }
+
+    function predictorLerpAngle(a, b, amount) {
+      if (!Number.isFinite(a)) return b;
+      if (!Number.isFinite(b)) return a;
+      const delta = ((b - a + 180) % 360 + 360) % 360 - 180;
+      return a + delta * amount;
+    }
+
+    function predictorPointAt(history, renderAt) {
+      const first = history[0], last = history[history.length - 1];
+      if (renderAt <= first.t) return first;
+      if (renderAt >= last.t) {
+        const prev = history[history.length - 2];
+        const duration = Math.max(1, last.t - prev.t);
+        const ahead = Math.min(renderAt - last.t, PREDICTOR_MAX_EXTRAPOLATION_MS);
+        const amount = ahead / duration;
+        const extrapolate = (a, b) => (a == null || b == null ? b : b + (b - a) * amount);
+        const extrapolateAngle = (a, b) => {
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return b;
+          return b + ((((a - b + 180) % 360 + 360) % 360) - 180) * amount;
+        };
+        return {
+          train: last.train ? {
+            lon: extrapolate(prev.train && prev.train.lon, last.train.lon),
+            lat: extrapolate(prev.train && prev.train.lat, last.train.lat),
+            yaw: extrapolateAngle(prev.train && prev.train.yaw, last.train.yaw),
+          } : null,
+          cars: last.cars.map((car, index) => {
+            const before = prev.cars[index];
+            if (!car) return null;
+            return {
+              lon: extrapolate(before && before.lon, car.lon),
+              lat: extrapolate(before && before.lat, car.lat),
+              yaw: extrapolateAngle(before && before.yaw, car.yaw),
+            };
+          }),
+        };
+      }
+      for (let i = 1; i < history.length; i++) {
+        if (renderAt <= history[i].t) {
+          const left = history[i - 1], right = history[i];
+          const duration = Math.max(1, right.t - left.t);
+          const amount = (renderAt - left.t) / duration;
+          const mixPoint = (a, b) => a && b ? {
+            lon: predictorLerp(a.lon, b.lon, amount),
+            lat: predictorLerp(a.lat, b.lat, amount),
+            yaw: predictorLerpAngle(a.yaw, b.yaw, amount),
+          } : (b || a);
+          return {
+            train: mixPoint(left.train, right.train),
+            cars: right.cars.map((car, index) => mixPoint(left.cars[index], car)),
+          };
+        }
+      }
+      return last;
+    }
+
+    function smoothedTrain(train, key) {
+      predictorRecord(key, train);
+      const history = trainHistory.get(key);
+      if (!history || history.length < 2) return train;
+      const now = Date.now();
+      const target = predictorPointAt(history, now - predictorDelayMs(history));
+      if (!target || (!target.train && !target.cars.some(Boolean))) return train;
+      let rendered = trainRendered.get(key);
+      const teleport = rendered && target.train && rendered.train &&
+        Math.hypot(target.train.lon - rendered.train.lon, target.train.lat - rendered.train.lat) > 0.05;
+      if (!rendered || teleport) {
+        rendered = { t: now, train: target.train, cars: target.cars };
+      } else {
+        const frac = 1 - Math.exp(-Math.max(0, now - rendered.t) / 60);
+        const mix = (a, b) => a && b ? {
+          lon: predictorLerp(a.lon, b.lon, frac),
+          lat: predictorLerp(a.lat, b.lat, frac),
+          yaw: predictorLerpAngle(a.yaw, b.yaw, frac),
+        } : (b || a);
+        rendered = {
+          t: now,
+          train: mix(rendered.train, target.train),
+          cars: target.cars.map((car, index) => mix(rendered.cars[index], car)),
+        };
+      }
+      trainRendered.set(key, rendered);
+      const out = Object.assign({}, train);
+      if (rendered.train) {
+        out.map_lon = rendered.train.lon;
+        out.map_lat = rendered.train.lat;
+        if (Number.isFinite(rendered.train.yaw)) {
+          out.rotation = Object.assign({}, train.rotation || {}, { y: rendered.train.yaw });
+        }
+      }
+      if (Array.isArray(train.consist) && rendered.cars.length === train.consist.length) {
+        out.consist = train.consist.map((car, index) => {
+          const point = rendered.cars[index];
+          if (!point) return car;
+          const copy = Object.assign({}, car, { map_lon: point.lon, map_lat: point.lat });
+          if (Number.isFinite(point.yaw)) {
+            copy.rotation = Object.assign({}, car.rotation || {}, { y: point.yaw });
+          }
+          return copy;
+        });
+      }
+      return out;
     }
 
     function mapCoordinates(value) {
@@ -597,6 +781,25 @@
 
     function nearestTrackSample(point, preferredDirection) {
       if (!point) return null;
+      // The whole-track scan is the expensive part of every draw; a train
+      // moves far less than 5 m between frames, so the result is stable
+      // under this rounding and can be reused across render frames.
+      // Cache lives on the function so sliced test harnesses stay working.
+      if (!nearestTrackSample._cache) nearestTrackSample._cache = new Map();
+      const cache = nearestTrackSample._cache;
+      const cacheKey = [
+        Math.round(point.x / 5), Math.round(point.y / 5),
+        preferredDirection ? Math.round(preferredDirection.x * 4) : 0,
+        preferredDirection ? Math.round(preferredDirection.y * 4) : 0,
+      ].join(":");
+      if (cache.has(cacheKey)) return cache.get(cacheKey);
+      const result = nearestTrackSampleUncached(point, preferredDirection);
+      if (cache.size > 4096) cache.clear();
+      cache.set(cacheKey, result);
+      return result;
+    }
+
+    function nearestTrackSampleUncached(point, preferredDirection) {
       let best = null;
       let bestScore = Infinity;
       for (const track of gameTrackGeometry()) {
@@ -913,7 +1116,10 @@
         groups.push(...groupTrainRecords(candidates, mainTrain, localPlayerId));
       }
       groups.push(...remoteList(latestMp));
-      return groups;
+      return groups.map(train => {
+        const key = trainMapId(train);
+        return key ? smoothedTrain(train, key) : train;
+      });
     }
 
     function playerMapKey(playerId) {
@@ -1533,7 +1739,7 @@
     applyCollapsed(readJson(COLLAPSE_KEY, []));
 
     const TELEMETRY_POLL_INTERVAL_MS = 50;
-    const MULTIPLAYER_POLL_INTERVAL_MS = 100;
+    const MULTIPLAYER_POLL_INTERVAL_MS = 50;
     const HEALTH_POLL_INTERVAL_MS = 5000;
     const FETCH_TIMEOUT_MS = 1500;
     let mapRetryTimer = null;
@@ -1728,9 +1934,13 @@
         ["Hráč", mp && mp.name],
         ["Hráči na relay", relayPlayers.length],
       ];
-      cards.innerHTML = items.map(([label, value]) =>
-        `<div class="card"><div class="label">${label}</div><div class="value">${formatValue(value)}</div></div>`
-      ).join("");
+      const stamp = JSON.stringify(items);
+      if (stamp !== renderMp._stamp) {
+        renderMp._stamp = stamp;
+        cards.innerHTML = items.map(([label, value]) =>
+          `<div class="card"><div class="label">${label}</div><div class="value">${formatValue(value)}</div></div>`
+        ).join("");
+      }
       renderPeerList(players);
     }
 
@@ -1811,6 +2021,7 @@
     }
 
     loadMap();
+    startRenderLoop();
     const stopDashboardPollers = [
       startPolling(tick, TELEMETRY_POLL_INTERVAL_MS),
       startPolling(pollMultiplayer, MULTIPLAYER_POLL_INTERVAL_MS),

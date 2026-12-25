@@ -118,7 +118,7 @@ def make_handler(store: TelemetryStore, mp_reader: Callable[[], dict[str, Any]] 
                 return
             if path == "/mp":
                 payload = mp_reader() if mp_reader else {
-                    "schema": "bis.mp.v1",
+                    "schema": "bis.mp.v2",
                     "connected": False,
                     "peers": [],
                     "notes": ["Multiplayer session is not running."],

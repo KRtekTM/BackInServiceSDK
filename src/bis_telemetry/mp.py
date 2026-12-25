@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
 import select
@@ -18,8 +19,13 @@ from .paths import mp_player_id_file, mp_remote_file, sdk_home
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
-MP_STATE_INTERVAL_S = 0.05
-MP_CLIENT_IO_POLL_S = 0.02
+# 30 Hz dynamic updates while moving; stationary peers only need a heartbeat.
+# Receivers interpolate/extrapolate between these samples, so the rate does
+# not have to match the display refresh rate.
+MP_STATE_INTERVAL_S = 0.033
+MP_KEYFRAME_INTERVAL_S = 0.5
+MP_STATIONARY_HEARTBEAT_S = 0.25
+MP_CLIENT_IO_POLL_S = 0.01
 MAX_RELAY_OUTBOUND_BYTES = 4_000_000
 DEMO_OFFSET_CM = 4500.0
 DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
@@ -112,6 +118,7 @@ def extract_local_state(
             "evc": train.evc,
             "destination": train.destination,
             "speed": train.speed,
+            "speed_cm_s": train.speed_cm_s,
             "speed_limit": train.speed_limit,
             "door_open": train.door_open,
             "left_door_open": train.left_door_open,
@@ -131,6 +138,97 @@ def extract_local_state(
         },
         "consist": [consist_vehicle_state(item) for item in snapshot.consist],
     }
+
+
+# --- bis.mp.v2 wire split -------------------------------------------------
+# Full ("static") state carries consist identity (names/classes/roles).
+# Dynamic state carries only what moves, so relay traffic stays small even
+# with many peers in the room. Receivers (relay + MpClient) keep the latest
+# full state per peer and merge dynamics into it before exposing peers.
+
+_TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "wagon_count")
+_TRAIN_DYNAMIC_KEYS = (
+    "speed", "speed_cm_s", "speed_limit", "door_open", "left_door_open", "right_door_open",
+    "headlights_on", "direction_smer1", "station_id", "spline_name", "spline_length_front",
+    "wheel_distance_front", "position", "world_position", "rotation", "map_lon", "map_lat",
+)
+_CAR_STATIC_KEYS = ("name", "class_name", "role", "train_type", "possessed")
+_CAR_DYNAMIC_KEYS = (
+    "position", "world_position", "map_lon", "map_lat", "rotation",
+    "left_door_open", "right_door_open",
+)
+
+
+def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
+    if not isinstance(source, dict):
+        return {}
+    return {key: source.get(key) for key in keys if key in source}
+
+
+def state_static_signature(state: dict[str, Any]) -> str:
+    static = {
+        "train": _pick(state.get("train"), _TRAIN_STATIC_KEYS),
+        "consist": [_pick(car, _CAR_STATIC_KEYS) for car in (state.get("consist") or [])],
+    }
+    return json.dumps(static, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def state_dynamic_signature(state: dict[str, Any]) -> str:
+    dynamic = {
+        "train": _pick(state.get("train"), _TRAIN_DYNAMIC_KEYS),
+        "consist": [_pick(car, _CAR_DYNAMIC_KEYS) for car in (state.get("consist") or [])],
+    }
+    return json.dumps(dynamic, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def is_dynamic_state(state: dict[str, Any]) -> bool:
+    return bool(state.get("dynamic"))
+
+
+def make_dynamic_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Strip a full state down to the fields that actually move."""
+    extra = {k: v for k, v in state.items() if k not in {"train", "consist"}}
+    extra.pop("dynamic", None)
+    return {
+        **extra,
+        "dynamic": True,
+        "train": _pick(state.get("train"), _TRAIN_DYNAMIC_KEYS),
+        "consist": [_pick(car, _CAR_DYNAMIC_KEYS) for car in (state.get("consist") or [])],
+    }
+
+
+def merge_peer_state(base: dict[str, Any] | None, incoming: dict[str, Any]) -> dict[str, Any] | None:
+    """Merge one wire state into a full peer state.
+
+    Full states replace the base; dynamic states update only moving fields.
+    Returns ``None`` when a dynamic state arrives before any full state.
+    """
+    if not is_dynamic_state(incoming):
+        return copy.deepcopy(incoming)
+    if not base or is_dynamic_state(base):
+        return None
+    merged = copy.deepcopy(base)
+    merged_train = dict(merged.get("train") or {})
+    merged_train.update(copy.deepcopy(incoming.get("train") or {}))
+    merged["train"] = merged_train
+    base_cars = merged.get("consist") or []
+    incoming_cars = incoming.get("consist") or []
+    if incoming_cars:
+        cars: list[dict[str, Any]] = []
+        for index, base_car in enumerate(base_cars):
+            car = dict(base_car)
+            if index < len(incoming_cars):
+                car.update(copy.deepcopy(incoming_cars[index]))
+            cars.append(car)
+        # Dynamic state may list cars the base does not know yet.
+        for index in range(len(base_cars), len(incoming_cars)):
+            cars.append(copy.deepcopy(incoming_cars[index]))
+        merged["consist"] = cars
+    for key, value in incoming.items():
+        if key not in {"train", "consist", "dynamic"}:
+            merged[key] = copy.deepcopy(value)
+    merged.pop("dynamic", None)
+    return merged
 
 
 def demo_track_distance(train: dict[str, Any]) -> float | None:
@@ -428,6 +526,8 @@ class MpRelay:
             except OSError:
                 break
             client.setblocking(False)
+            # Small newline-delimited JSON frames must not wait for Nagle.
+            client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             with self._lock:
                 self._clients[client] = {
                     "player_id": None,
@@ -542,7 +642,16 @@ class MpRelay:
                 state["name"] = info["name"]
                 state["schema"] = MP_SCHEMA
                 state["type"] = "state"
-                info["state"] = state
+                merged = merge_peer_state(info.get("merged_state"), state)
+                if merged is not None:
+                    info["merged_state"] = merged
+                    # Roster/dashboard/pipe consumers always see the merged
+                    # full shape; only the wire broadcast stays dynamic.
+                    info["state"] = merged
+                elif is_dynamic_state(state):
+                    return
+                else:
+                    info["state"] = state
                 info["state_seen"] = time.monotonic()
                 self._broadcast_locked(state, exclude=client)
                 return
@@ -597,19 +706,26 @@ class MpRelay:
         return peers
 
     def _broadcast_locked(self, payload: dict[str, Any], exclude: socket.socket | None = None) -> None:
+        # Encode once per broadcast: with N peers this avoids N JSON dumps of
+        # the same state on every 33 ms update.
+        data = encode_message(payload)
         for client in self._clients:
             if client is exclude:
                 continue
-            if not self._send_locked(client, payload):
+            if not self._send_encoded_locked(client, payload, data):
                 info = self._clients.get(client)
                 if info is not None:
                     info["closing"] = True
 
     def _send_locked(self, client: socket.socket, payload: dict[str, Any]) -> bool:
+        return self._send_encoded_locked(client, payload, encode_message(payload))
+
+    def _send_encoded_locked(
+        self, client: socket.socket, payload: dict[str, Any], data: bytes
+    ) -> bool:
         info = self._clients.get(client)
         if info is None or info.get("closing"):
             return False
-        data = encode_message(payload)
         outbound = info["outbound"]
         kind = payload.get("type")
         player_id = _as_str(payload.get("player_id"))
@@ -675,7 +791,13 @@ class MpClient:
         self._sock: socket.socket | None = None
         self._pending_state: dict[str, Any] | None = None
         self._peers: dict[str, dict[str, Any]] = {}
+        self._peer_bases: dict[str, dict[str, Any]] = {}
         self._players: dict[str, dict[str, Any]] = {}
+        self._seq = 0
+        self._last_static_sig: str | None = None
+        self._last_dynamic_sig: str | None = None
+        self._last_full_ms = 0.0
+        self._last_queued_ms = 0.0
         self.connected = False
         self.last_error: str | None = None
 
@@ -710,6 +832,9 @@ class MpClient:
                 if int(value.get("received_ms") or 0) >= cutoff or value.get("demo")
             }
             self._peers = live
+            self._peer_bases = {
+                key: value for key, value in self._peer_bases.items() if key in live
+            }
             return dict(live)
 
     def players(self) -> list[dict[str, Any]]:
@@ -720,7 +845,36 @@ class MpClient:
         # Never let slow network writes block the telemetry reader. Keep only
         # the newest state; the socket-owning thread sends it when writable.
         with self._state_lock:
-            self._pending_state = dict(state)
+            self._seq += 1
+            wire = dict(state)
+            wire["seq"] = self._seq
+            if not wire.get("timestamp_ms"):
+                wire["timestamp_ms"] = now_ms()
+            static_sig = state_static_signature(wire)
+            dynamic_sig = state_dynamic_signature(wire)
+            now = time.monotonic() * 1000.0
+            moved = dynamic_sig != self._last_dynamic_sig
+            # Stationary trains only heartbeat; moving trains send dynamic
+            # updates every MP_STATE_INTERVAL_S from the socket thread.
+            if (
+                not moved
+                and self._pending_state is None
+                and now - self._last_queued_ms < MP_STATIONARY_HEARTBEAT_S * 1000.0
+                and now - self._last_full_ms < MP_KEYFRAME_INTERVAL_S * 1000.0
+            ):
+                return
+            if (
+                static_sig != self._last_static_sig
+                or now - self._last_full_ms >= MP_KEYFRAME_INTERVAL_S * 1000.0
+                or self._last_queued_ms == 0.0
+            ):
+                self._last_static_sig = static_sig
+                self._last_full_ms = now
+            else:
+                wire = make_dynamic_state(wire)
+            self._last_dynamic_sig = dynamic_sig
+            self._last_queued_ms = now
+            self._pending_state = wire
 
     def _take_pending_state(self) -> dict[str, Any] | None:
         with self._state_lock:
@@ -755,6 +909,7 @@ class MpClient:
         tx_kind: str | None = None
         try:
             sock.settimeout(2.0)
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.connect((self.host, self.port))
             sock.setblocking(False)
             with self._send_lock:
@@ -864,21 +1019,39 @@ class MpClient:
                     sock.close()
                 except OSError:
                     pass
+            with self._state_lock:
+                self._pending_state = None
+                # Force a full keyframe after reconnect so receivers can
+                # rebuild the consist shape for this peer.
+                self._last_static_sig = None
+                self._last_dynamic_sig = None
+                self._last_full_ms = 0.0
+                self._last_queued_ms = 0.0
             with self._lock:
                 self._players.clear()
                 self._peers.clear()
+                self._peer_bases.clear()
 
     def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
         changed = False
         with self._lock:
             if kind == "welcome":
+                # This connection is new (or re-established): the relay has
+                # no base state for us yet, so force a full keyframe next.
+                with self._state_lock:
+                    self._last_static_sig = None
+                    self._last_dynamic_sig = None
+                    self._last_full_ms = 0.0
+                    self._last_queued_ms = 0.0
                 for peer in message.get("peers") or []:
                     player_id = _as_str(peer.get("player_id"))
                     if player_id and player_id != self.player_id:
                         stored = dict(peer)
                         stored["received_ms"] = now_ms()
                         self._peers[player_id] = stored
+                        if not is_dynamic_state(stored):
+                            self._peer_bases[player_id] = stored
                         changed = True
                 self._store_players_locked(message.get("players") or [])
             elif kind == "roster":
@@ -902,14 +1075,21 @@ class MpClient:
             elif kind == "state":
                 player_id = _as_str(message.get("player_id"))
                 if player_id and player_id != self.player_id:
-                    stored = dict(message)
-                    stored["received_ms"] = now_ms()
-                    self._peers[player_id] = stored
+                    merged = merge_peer_state(self._peer_bases.get(player_id), message)
+                    if merged is None:
+                        # Dynamic update before any full state arrived; the
+                        # next keyframe will establish the consist shape.
+                        return
+                    merged["received_ms"] = now_ms()
+                    merged["seq"] = message.get("seq", merged.get("seq"))
+                    self._peers[player_id] = merged
+                    if not is_dynamic_state(message):
+                        self._peer_bases[player_id] = merged
                     self._players[player_id] = player_record(
                         player_id=player_id,
                         name=_as_str(message.get("name")),
-                        state=stored,
-                        seen_ms=stored["received_ms"],
+                        state=merged,
+                        seen_ms=merged["received_ms"],
                         address=(self._players.get(player_id) or {}).get("address"),
                     )
                     changed = True
@@ -918,6 +1098,8 @@ class MpClient:
                 if player_id and player_id in self._peers:
                     self._peers.pop(player_id, None)
                     changed = True
+                if player_id:
+                    self._peer_bases.pop(player_id, None)
                 if player_id and player_id in self._players:
                     self._players.pop(player_id, None)
                     changed = True
@@ -962,6 +1144,7 @@ class MpSession:
         self._client: MpClient | None = None
         if relay_host and relay_port:
             self._client = MpClient(relay_host, relay_port, self.player_id, self.name)
+        self._last_remote_sig: str | None = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
@@ -1079,10 +1262,21 @@ class MpSession:
                 self._client.publish(local)
             try:
                 payload = self.mp_payload()
-                if self.remote_pipe:
-                    self.remote_pipe.publish(payload)
-                elif self.remote_path is not None:
-                    write_remote_file(payload, self.remote_path)
+                # Republishing the identical payload every loop only makes
+                # the game-thread Lua re-read and re-parse unchanged JSON.
+                remote_sig = json.dumps(
+                    [
+                        (peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"))
+                        for peer in (payload.get("peers") or [])
+                    ],
+                    separators=(",", ":"),
+                ) + str(payload.get("connected")) + str(payload.get("demo"))
+                if remote_sig != self._last_remote_sig:
+                    self._last_remote_sig = remote_sig
+                    if self.remote_pipe:
+                        self.remote_pipe.publish(payload)
+                    elif self.remote_path is not None:
+                        write_remote_file(payload, self.remote_path)
             except OSError:
                 pass
-            self._stop.wait(0.05)
+            self._stop.wait(MP_STATE_INTERVAL_S)

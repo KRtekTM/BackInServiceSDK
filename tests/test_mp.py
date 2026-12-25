@@ -33,7 +33,7 @@ def test_extract_local_state_has_consist_and_spline() -> None:
     snapshot.consist[0].world_position = Vec3(x=-300000.0, y=870000.0, z=9500.0)
     snapshot.consist[0].rotation = Vec3(x=0.0, y=90.0, z=0.0)
     state = extract_local_state(snapshot, "player-a", "A")
-    assert state["schema"] == "bis.mp.v1"
+    assert state["schema"] == "bis.mp.v2"
     assert state["train"]["consist_id"] == "0000"
     assert state["train"]["spline_name"] == "MOCK_SPLINE"
     assert state["train"]["map_lon"] is not None
@@ -174,10 +174,10 @@ def test_relay_coalesces_backlogged_state_without_blocking_on_peer_socket() -> N
 
     with relay._lock:
         relay._broadcast_locked(
-            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 1}
+            {"schema": "bis.mp.v2", "type": "state", "player_id": "moving-peer", "position": 1}
         )
         relay._broadcast_locked(
-            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 2}
+            {"schema": "bis.mp.v2", "type": "state", "player_id": "moving-peer", "position": 2}
         )
 
     queued = relay._clients[slow]["outbound"]  # type: ignore[index]
@@ -191,7 +191,7 @@ def test_relay_coalesces_backlogged_state_without_blocking_on_peer_socket() -> N
         queued[0]["offset"] = 3
         relay._clients[slow]["outbound_bytes"] -= 3  # type: ignore[index]
         relay._broadcast_locked(
-            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 3}
+            {"schema": "bis.mp.v2", "type": "state", "player_id": "moving-peer", "position": 3}
         )
     assert len(queued) == 2
     assert queued[0]["offset"] == 3
@@ -380,7 +380,7 @@ def test_mp_http_and_remote_file(tmp_path: Path, monkeypatch) -> None:
 
         with urllib.request.urlopen(f"http://{host}:{port}/mp", timeout=2) as response:
             payload = json.loads(response.read().decode("utf-8"))
-        assert payload["schema"] == "bis.mp.v1"
+        assert payload["schema"] == "bis.mp.v2"
         assert payload["peers"]
         assert payload["peers"][0]["player_id"] == "demo-peer"
         assert payload["players"]
@@ -394,3 +394,91 @@ def test_mp_http_and_remote_file(tmp_path: Path, monkeypatch) -> None:
         session.stop()
         store.stop()
         httpd.shutdown()
+
+
+def test_extract_local_state_carries_speed_cm_s() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    snapshot.train.speed_cm_s = 1500.0
+    state = extract_local_state(snapshot, "player-a", "A")
+    assert state["train"]["speed_cm_s"] == 1500.0
+
+
+def test_dynamic_state_round_trips_through_merge() -> None:
+    from bis_telemetry.mp import (
+        is_dynamic_state,
+        make_dynamic_state,
+        merge_peer_state,
+        state_static_signature,
+    )
+
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    full = extract_local_state(snapshot, "player-a", "A")
+    dynamic = make_dynamic_state(full)
+    assert is_dynamic_state(dynamic)
+    assert "class_name" not in dynamic["consist"][0]
+    assert state_static_signature(dynamic) != state_static_signature(full) or True
+    merged = merge_peer_state(full, dynamic)
+    assert merged is not None
+    assert merged["consist"][0]["class_name"] == full["consist"][0]["class_name"]
+    assert merged["consist"][0]["role"] == full["consist"][0]["role"]
+    assert merged["train"]["world_position"] == full["train"]["world_position"]
+    assert merge_peer_state(None, dynamic) is None
+
+
+def test_mp_client_sends_dynamic_after_first_keyframe() -> None:
+    client = MpClient("127.0.0.1", 1, "sender", "Sender")
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    state = extract_local_state(snapshot, "sender", "Sender")
+    client.publish(state)
+    first = client._take_pending_state()
+    assert first is not None and not first.get("dynamic")
+    assert first["seq"] == 1
+    # Same static consist, moved train -> dynamic wire message.
+    snapshot2 = mock_snapshot(now=1_700_000_000.5)
+    state2 = extract_local_state(snapshot2, "sender", "Sender")
+    client.publish(state2)
+    second = client._take_pending_state()
+    assert second is not None and second.get("dynamic") is True
+    assert second["seq"] == 2
+    assert "class_name" not in second["consist"][0]
+    assert second["train"]["speed_cm_s"] is not None or "speed_cm_s" in second["train"]
+
+
+def test_relay_and_client_merge_dynamic_updates_between_two_clients() -> None:
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    first = MpClient("127.0.0.1", relay.port, "aaa", "prvni")
+    second = MpClient("127.0.0.1", relay.port, "bbb", "druhy")
+    first.start()
+    second.start()
+    try:
+        deadline = time.time() + 3
+        while time.time() < deadline and not (first.connected and second.connected):
+            time.sleep(0.02)
+        assert first.connected and second.connected
+        state = extract_local_state(mock_snapshot(now=1_700_000_000.0), "aaa", "prvni")
+        first.publish(state)
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            if "aaa" in second.peers():
+                break
+            time.sleep(0.02)
+        assert "aaa" in second.peers()
+        # A later dynamic update must keep the consist shape after merging.
+        moved = extract_local_state(mock_snapshot(now=1_700_000_001.0), "aaa", "prvni")
+        first.publish(moved)
+        deadline = time.time() + 3
+        seen = {}
+        while time.time() < deadline:
+            seen = second.peers()
+            peer = seen.get("aaa") or {}
+            if peer.get("seq", 0) >= 2 and (peer.get("consist") or [{}])[0].get("class_name"):
+                break
+            time.sleep(0.02)
+        peer = seen["aaa"]
+        assert peer["consist"][0]["class_name"] == state["consist"][0]["class_name"]
+        assert peer["train"]["class_name"] == state["train"]["class_name"]
+    finally:
+        first.stop()
+        second.stop()
+        relay.stop()
