@@ -20,7 +20,7 @@ local DATA_LOSS_TIMEOUT_MS = 5000
 local TRANSFORM_LOSS_GRACE_MS = 2500
 local LABEL_Z_OFFSET = 300.0
 local LABEL_WORLD_SIZE = 130.0
-local MAX_STATIC_MESH_PARTS = 128
+local MAX_STATIC_MESH_PARTS = 512
 local MAX_TEMPLATE_ACTORS = 24
 local MAX_CHILD_ACTOR_DEPTH = 3
 local MAX_CONSIST_TEMPLATE_DEPTH = 4
@@ -1302,6 +1302,7 @@ local function get_car_template(class_name, fallback_actor, role)
                 if part_count > best_count then
                     best_template = template
                     best_count = part_count
+                    break
                 end
             end
         end
