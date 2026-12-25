@@ -73,6 +73,7 @@ class Vec3:
 class TrainTelemetry:
     name: str | None = None
     class_name: str | None = None
+    consist_id: str | None = None
     evc: str | None = None
     destination: str | None = None
     speed: float | None = None
@@ -178,6 +179,7 @@ class TrainTelemetry:
         str_fields = {
             "name",
             "class_name",
+            "consist_id",
             "evc",
             "destination",
             "station_id",
@@ -202,6 +204,8 @@ class TrainTelemetry:
                 setattr(train, item.name, _as_str(raw.get(item.name)))
             else:
                 setattr(train, item.name, _as_float(raw.get(item.name)))
+        if not train.consist_id:
+            train.consist_id = train.evc or train.name
         return train
 
 
@@ -307,6 +311,7 @@ class TelemetrySnapshot:
     hud: HudTelemetry = field(default_factory=HudTelemetry)
     timetable: TimetableTelemetry = field(default_factory=TimetableTelemetry)
     clock: ClockTelemetry = field(default_factory=ClockTelemetry)
+    player_name: str | None = None
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -325,5 +330,6 @@ class TelemetrySnapshot:
             hud=HudTelemetry.from_dict(payload.get("hud") or {}),
             timetable=TimetableTelemetry.from_dict(payload.get("timetable") or {}),
             clock=ClockTelemetry.from_dict(payload.get("clock") or {}),
+            player_name=_as_str(payload.get("player_name")),
             notes=[str(n) for n in (payload.get("notes") or [])],
         )

@@ -8,9 +8,10 @@ def test_dump_mock(capsys) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["source"] == "mock"
     assert payload["connected"] is True
+    assert payload["player_name"] == "Mock"
 
 
 def test_paths(capsys) -> None:
     assert main(["paths"]) == 0
     out = capsys.readouterr().out
-    assert "file:" in out
+    assert "telemetry pipe:" in out

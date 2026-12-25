@@ -86,5 +86,11 @@
   "clock_properties": {
     "Current Time": "current_time",
     "isMetroOpen?": "metro_open"
+  },
+  "player_properties": {
+    "player_name": "player_name"
+  },
+  "save_properties": {
+    "playerNameS": "player_name"
   }
 }

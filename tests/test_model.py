@@ -15,10 +15,13 @@ def test_roundtrip_from_mock() -> None:
     assert restored.timetable.station_name == original.timetable.station_name
     assert restored.clock.metro_open is True
     assert restored.train.sequence_number == "42"
+    assert restored.train.consist_id == "0000"
+    assert restored.train.spline_name == "MOCK_SPLINE"
     assert restored.train.passengers == 12
     assert restored.train.position.x == 1000.0
     assert restored.train.map_lon == original.train.map_lon
     assert restored.train.map_lat == original.train.map_lat
+    assert restored.player_name == "Mock"
 
 
 def test_from_dict_coerces_strings() -> None:

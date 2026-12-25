@@ -77,7 +77,6 @@
       border-radius: 4px; min-width: 0;
     }
     .car-slice.possessed { outline: 2px solid var(--accent); }
-    .train-photo { display: block; width: min(100%, 920px); height: auto; border-radius: 6px; }
     .cars { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .car-chip { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 120px; background: var(--panel); }
     .car-chip.possessed { border-color: var(--accent); }
@@ -87,6 +86,12 @@
     .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
     .map-tools button { width: 32px; height: 32px; padding: 0; }
     .map-hint { position: absolute; left: 10px; bottom: 10px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; }
+    .peer-list { display: flex; flex-direction: column; gap: 8px; }
+    .peer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); }
+    .peer strong { color: #e0a100; }
+    .peer.self { border-color: var(--accent); }
+    .peer.self strong { color: var(--accent); }
+    .peer.demo strong { color: #e0a100; }
     .tooltip { position: absolute; display: none; pointer-events: none; background: var(--panel); border: 1px solid var(--accent); color: var(--text); padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 180px; z-index: 3; }
     .tooltip strong { color: var(--accent); }
     pre { background: var(--panel-2); padding: 12px; overflow: auto; max-height: 280px; margin: 0; border-radius: 8px; }
@@ -104,6 +109,7 @@
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
         <span class="badge">SDK <strong id="sdkVersion">25714832</strong></span>
         <span class="badge" id="status">Načítám…</span>
+        <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
     </div>
     <div class="toolbar">
@@ -122,14 +128,22 @@
       <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Souprava</h2></div>
       <div class="panel-body" id="consist"></div>
     </section>
+    <section class="panel" id="panel-mp" data-panel="mp">
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Multiplayer</h2></div>
+      <div class="panel-body">
+        <div class="grid" id="mpCards"></div>
+        <div class="peer-list" id="peers"></div>
+      </div>
+    </section>
     <section class="panel" id="panel-map" data-panel="map">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Mapa pražského metra</h2></div>
+      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Živá herní mapa</h2></div>
       <div class="panel-body">
         <div class="map-wrap" id="mapWrap">
           <canvas id="map"></canvas>
           <div class="map-tools">
             <button type="button" id="zoomIn" title="Přiblížit">+</button>
             <button type="button" id="zoomOut" title="Oddálit">−</button>
+            <button type="button" id="zoomPlayer" title="Vycentrovat na soupravu">◎</button>
             <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
           </div>
           <div class="map-hint">Kolečko myši přibližuje k kurzoru, tažení posouvá. Najetí na vlak ukáže údaje.</div>
@@ -146,6 +160,7 @@
   <script>
     const groups = [
       ["Jízda", [
+        ["player_name", d => d.player_name],
         ["speed_kmh", d => d.train.speed],
         ["hud_speed", d => d.hud && d.hud.speed_text],
         ["speed_limit", d => d.train.speed_limit],
@@ -201,6 +216,7 @@
     const ctx = canvas.getContext("2d");
     let mapData = null;
     let latest = null;
+    let latestMp = null;
     let view = { lon: 14.45, lat: 50.08, scale: 80 };
     let fitScale = 80;
     let drag = null;
@@ -214,7 +230,7 @@
     const LAYOUT_KEY = "bis-dashboard-layout";
     const THEME_KEY = "bis-dashboard-theme";
     const COLLAPSE_KEY = "bis-dashboard-collapsed";
-    const defaultOrder = ["values", "consist", "map", "json"];
+    const defaultOrder = ["values", "consist", "mp", "map", "json"];
     const cardNodes = [];
     groups.forEach(([title, items]) => {
       const group = document.createElement("div");
@@ -413,6 +429,18 @@
       return trains.filter(t => t && t.map_lon != null && t.map_lat != null);
     }
 
+    function remoteList(mp) {
+      if (!mp) return [];
+      return (mp.peers || []).map(peer => {
+        const train = Object.assign({}, peer.train || {});
+        train.remote = true;
+        train.player_name = peer.name;
+        train.player_id = peer.player_id;
+        train.possessed = false;
+        return train;
+      }).filter(t => t.map_lon != null && t.map_lat != null);
+    }
+
     function draw() {
       const colors = themeColors();
       const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -474,12 +502,28 @@
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+      for (const train of remoteList(latestMp)) {
+        const p = project(train.map_lon, train.map_lat);
+        train._sx = p.x;
+        train._sy = p.y;
+        if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+        ctx.beginPath();
+        ctx.fillStyle = "#e0a100";
+        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#111";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = colors.label;
+        ctx.fillText(train.player_name || "hráč", p.x + 10, p.y + 4);
+      }
       ctx.restore();
     }
 
     function tooltipHtml(train) {
       const station = stationLabel(train.station_id) || train.station_id || "—";
-      return `<strong>${train.possessed ? "Hráčův vlak" : "Vlak"}</strong><br>` +
+      const title = train.remote ? (train.player_name || "Vzdálený hráč") : (train.possessed ? "Hráčův vlak" : "Vlak");
+      return `<strong>${title}</strong><br>` +
         `${train.name || "—"}<br>` +
         `EVČ: ${train.evc || "—"} · pořadí ${train.sequence_number || "—"}<br>` +
         `Cíl: ${train.destination || "—"}<br>` +
@@ -494,7 +538,7 @@
       const x = ev.clientX - rect.left;
       const y = ev.clientY - rect.top;
       let best = null, bestDist = 14;
-      for (const train of trainList(latest)) {
+      for (const train of trainList(latest).concat(remoteList(latestMp))) {
         if (train._sx == null) continue;
         const dist = Math.hypot(train._sx - x, train._sy - y);
         if (dist < bestDist) {
@@ -540,8 +584,27 @@
       canvas.classList.remove("dragging");
     });
     canvas.addEventListener("mouseleave", () => { tooltip.style.display = "none"; });
+    function playerTrain() {
+      if (latest && latest.train && latest.train.map_lon != null && latest.train.map_lat != null) {
+        return latest.train;
+      }
+      const selfTrain = latestMp && latestMp.self && latestMp.self.train;
+      if (selfTrain && selfTrain.map_lon != null && selfTrain.map_lat != null) return selfTrain;
+      return null;
+    }
+
+    function focusPlayer() {
+      const train = playerTrain();
+      if (!train) return;
+      view.lon = train.map_lon;
+      view.lat = train.map_lat;
+      view.scale = clampScale(Math.max(fitScale * 14, view.scale));
+      requestDraw();
+    }
+
     document.getElementById("zoomIn").onclick = () => zoomAt(1.2, canvas.clientWidth / 2, canvas.clientHeight / 2);
     document.getElementById("zoomOut").onclick = () => zoomAt(1 / 1.2, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    document.getElementById("zoomPlayer").onclick = () => focusPlayer();
     document.getElementById("zoomReset").onclick = () => { fitView(); requestDraw(); };
     new ResizeObserver(resize).observe(wrap);
 
@@ -560,24 +623,19 @@
 
     let consistStamp = "";
     function renderConsist(data) {
-      const cars = data.consist && data.consist.length ? data.consist : [{
-        role: "cab",
-        train_type: consistType(data) || "81-71",
-        possessed: true,
-        left_door_open: data.train.left_door_open,
-        right_door_open: data.train.right_door_open,
-      }];
+      const cars = data.consist && data.consist.length ? data.consist : [];
+      if (!cars.length) {
+        if (consistStamp === "empty") return;
+        consistStamp = "empty";
+        document.getElementById("consist").innerHTML = `<p class="label">Žádná souprava.</p>`;
+        return;
+      }
       const type = cars.find(car => car.train_type)?.train_type || "souprava";
-      const stamp = JSON.stringify([type, data.train.left_door_open, data.train.right_door_open, cars.map(car => [car.role, car.train_type, car.possessed, car.left_door_open, car.right_door_open])]);
+      const stamp = JSON.stringify([type, cars.length, data.train.left_door_open, data.train.right_door_open, cars.map(car => [car.role, car.train_type, car.possessed, car.left_door_open, car.right_door_open])]);
       if (stamp === consistStamp) return;
       consistStamp = stamp;
-      const ecs = type === "Ečs";
-      const image = ecs
-        ? `<img class="train-photo" src="/static/trains/ecs.jpg" alt="Souprava Ečs v depu Kačerov">`
-        : `<div class="train-row">${cars.map((car, index) => carSlice(car, index, cars.length)).join("")}</div>`;
-      const credit = ecs
-        ? `Foto: Che, <a href="https://commons.wikimedia.org/wiki/File:Praha_metro_stary_vlak.jpg">Wikimedia Commons</a>, CC BY-SA 2.5.`
-        : `Bokorys: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.`;
+      const image = `<div class="train-row">${cars.map((car, index) => carSlice(car, index, cars.length)).join("")}</div>`;
+      const credit = `Bokorys: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.`;
       const chips = cars.map((car, index) => {
         const role = car.role === "wagon" ? "vůz" : "kabina";
         const doors = (car.left_door_open || car.right_door_open) ? "dveře otevřené" : "dveře zavřené";
@@ -691,10 +749,51 @@
       requestDraw();
     }
 
+    function playerAge(seenMs) {
+      if (!seenMs) return "—";
+      const age = Math.max(0, (Date.now() - Number(seenMs)) / 1000);
+      if (!Number.isFinite(age)) return "—";
+      if (age < 1) return "právě teď";
+      return age.toFixed(0) + " s";
+    }
+
+    function renderMp(mp) {
+      const cards = document.getElementById("mpCards");
+      const peers = document.getElementById("peers");
+      const players = (mp && mp.players) || [];
+      const relayPlayers = players.filter(player => !player.demo);
+      const items = [
+        ["Relace", mp && mp.connected ? "aktivní" : "vypnutá"],
+        ["Relay", mp && (mp.relay_connected || mp.relay_running) ? "připojen" : "nepřipojen"],
+        ["Hráč", mp && mp.name],
+        ["Hráči na relay", relayPlayers.length],
+      ];
+      cards.innerHTML = items.map(([label, value]) =>
+        `<div class="card"><div class="label">${label}</div><div class="value">${formatValue(value)}</div></div>`
+      ).join("");
+      if (!players.length) {
+        peers.innerHTML = `<p class="label">Na relay teď není žádný připojený hráč.</p>`;
+        return;
+      }
+      peers.innerHTML = players.map(player => {
+        const train = player.train || {};
+        const station = stationLabel(train.station_id) || train.station_id || "—";
+        const role = player.self ? "vy" : player.demo ? "ukázka" : "relay";
+        const consist = player.consist_count || train.wagon_count;
+        return `<div class="peer${player.self ? " self" : ""}${player.demo ? " demo" : ""}">` +
+          `<strong>${player.name || player.player_id}</strong> <span class="label">${role}</span>` +
+          `<div>EVČ ${train.evc || "—"} · ${formatValue(train.speed)} km/h · ${train.destination || "—"}</div>` +
+          `<div class="label">stanice ${station} · souprava ${consist || "—"} · spline ${train.spline_name || "—"} · směr ${train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2"}</div>` +
+          `<div class="label">id ${player.player_id || "—"} · ${player.address || "bez adresy"} · stav ${player.has_state ? "ano" : "čeká"} · ${playerAge(player.seen_ms)}</div></div>`;
+      }).join("");
+    }
+
     async function tick() {
       const res = await fetch("/telemetry");
       const data = await res.json();
       latest = data;
+      latestMp = await fetch("/mp").then(r => r.json()).catch(() => null);
+      renderMp(latestMp);
       const health = await fetch("/health").then(r => r.json()).catch(() => null);
       if (health) {
         document.getElementById("sdkVersion").textContent = health.sdk_version;
@@ -702,6 +801,7 @@
         document.title = "Back in Service telemetry · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
       }
       document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
+      document.getElementById("playerName").textContent = data.player_name || (latestMp && latestMp.name) || "—";
       fields.forEach(([, fn], index) => {
         cardNodes[index].textContent = formatValue(fn(data));
       });

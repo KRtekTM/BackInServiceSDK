@@ -2,7 +2,14 @@ import json
 import time
 from pathlib import Path
 
-from bis_telemetry.sources import FileSource, MockSource
+from bis_telemetry.model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3
+from bis_telemetry.sources import (
+    FileSource,
+    MockSource,
+    fallback_consist,
+    merge_live_snapshot,
+    sanitize_ue4ss_snapshot,
+)
 
 
 def test_mock_source_connected() -> None:
@@ -55,3 +62,83 @@ def test_file_source_marks_stale(tmp_path: Path) -> None:
     snapshot = FileSource(path, stale_after_s=0.1).read()
     assert snapshot.connected is False
     assert any("stale" in note for note in snapshot.notes)
+
+
+def test_sanitize_ue4ss_drops_userdata_and_origin_map() -> None:
+    snapshot = TelemetrySnapshot(
+        schema="bis.telemetry.v1",
+        source="ue4ss",
+        timestamp_ms=1,
+        connected=True,
+        train=TrainTelemetry(
+            class_name="BP_Train_Master_TM_NewOVRDRW_V2_C",
+            station_id="FNameUserdata: 00000126237C2028",
+            route_code="FString: 00000126237C0328",
+            world_position=Vec3(x=0.00066, y=7.61, z=-22.0),
+        ),
+    )
+    cleaned = sanitize_ue4ss_snapshot(snapshot)
+    assert cleaned.train.station_id is None
+    assert cleaned.train.route_code is None
+    assert cleaned.train.map_lon is None
+    assert cleaned.train.map_lat is None
+
+
+def test_merge_live_fills_consist_and_map() -> None:
+    ue4ss = TelemetrySnapshot(
+        schema="bis.telemetry.v1",
+        source="ue4ss",
+        timestamp_ms=1,
+        connected=True,
+        train=TrainTelemetry(
+            class_name="BP_Train_Master_TM_NewOVRDRW_V2_C",
+            possessed=True,
+            wagon_count=4,
+            world_position=Vec3(x=0.0, y=7.6, z=-22.0),
+        ),
+    )
+    live = TelemetrySnapshot(
+        schema="bis.telemetry.v1",
+        source="live",
+        timestamp_ms=2,
+        connected=True,
+        train=TrainTelemetry(
+            class_name="BP_Train_Master_TM_NewOVRDRW_V2_C",
+            possessed=True,
+            wagon_count=4,
+            world_position=Vec3(x=-305423.79, y=874101.37, z=9653.53),
+            map_lon=14.515196,
+            map_lat=50.073245,
+        ),
+        consist=[
+            ConsistVehicle(name="cab-1", role="cab", train_type="Ečs", possessed=True),
+            ConsistVehicle(name="wagon-2", role="wagon", train_type="Ečs"),
+            ConsistVehicle(name="wagon-3", role="wagon", train_type="Ečs"),
+            ConsistVehicle(name="cab-4", role="cab", train_type="Ečs"),
+        ],
+        trains=[TrainTelemetry(name="cab-1", possessed=True, map_lon=14.515196, map_lat=50.073245)],
+    )
+    merged = merge_live_snapshot(ue4ss, live)
+    assert len(merged.consist) == 4
+    assert merged.consist[0].train_type == "Ečs"
+    assert merged.train.map_lon == 14.515196
+    assert merged.train.map_lat == 50.073245
+    assert merged.trains[0].possessed is True
+
+
+def test_fallback_consist_from_wagon_count() -> None:
+    snapshot = TelemetrySnapshot(
+        schema="bis.telemetry.v1",
+        source="ue4ss",
+        timestamp_ms=1,
+        connected=True,
+        train=TrainTelemetry(
+            class_name="BP_Train_Master_TM_NewOVRDRW_V2_C",
+            name="TM",
+            wagon_count=4,
+            possessed=True,
+        ),
+    )
+    fallback_consist(snapshot)
+    assert [car.role for car in snapshot.consist] == ["cab", "wagon", "wagon", "cab"]
+    assert snapshot.consist[0].train_type == "Ečs"

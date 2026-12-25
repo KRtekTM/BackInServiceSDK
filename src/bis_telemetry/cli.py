@@ -6,31 +6,58 @@ import socket
 import sys
 import time
 
-from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_UDP_PORT
-from .paths import sdk_home, telemetry_file
+from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, DEFAULT_UDP_PORT
+from .install import inspect_install, install_ue4ss, uninstall_ue4ss
+from .mp import MpRelay, MpSession
+from .nickname import default_player_name
+from .ipc import remote_pipe_name, telemetry_pipe_name
+from .paths import sdk_home
 from .server import TelemetryStore, serve
-from .sources import FileSource, LiveSource, MockSource, UdpSource
+from .sources import LiveSource, MockSource, UdpSource, Ue4ssSource
 
 
 def _make_source(args: argparse.Namespace):
     if args.source == "mock":
-        return MockSource()
+        name = getattr(args, "name", "") or ""
+        shift = float(sum(ord(ch) for ch in name) % 17)
+        return MockSource(shift=shift)
     if args.source == "live":
         return LiveSource()
     if args.source == "udp":
         return UdpSource(args.udp_host, args.udp_port)
-    return FileSource()
+    return Ue4ssSource()
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
     source = _make_source(args)
-    store = TelemetryStore(source.read)
+    session = None
+    reader = source.read
+    mp_reader = None
+    if args.mp or args.mp_demo:
+        session = MpSession(
+            source.read,
+            name=default_player_name(args.name),
+            relay_host=args.mp_host if args.mp else None,
+            relay_port=args.mp_port if args.mp else None,
+            demo=args.mp_demo,
+        )
+        session.start()
+        reader = session.latest
+        mp_reader = session.mp_payload
+    store = TelemetryStore(reader)
     store.start()
-    httpd = serve(store, args.host, args.port)
+    httpd = serve(store, args.host, args.port, mp_reader=mp_reader)
     print(f"HTTP telemetry: http://{args.host}:{args.port}/telemetry", flush=True)
     print(f"Dashboard:      http://{args.host}:{args.port}/", flush=True)
-    if args.source == "file":
-        print(f"Watching file:  {telemetry_file()}", flush=True)
+    if session:
+        print(f"Multiplayer:    http://{args.host}:{args.port}/mp", flush=True)
+        print(f"Remote pipe:    {remote_pipe_name()}", flush=True)
+        if args.mp:
+            print(f"Relay:          {args.mp_host}:{args.mp_port}", flush=True)
+        if args.mp_demo:
+            print("Demo peer:      enabled", flush=True)
+    if args.source == "ue4ss":
+        print(f"UE4SS pipe:     {telemetry_pipe_name()}", flush=True)
     if args.source == "live":
         print("Live source:    reading BackInService-Win64-Shipping.exe", flush=True)
         print("First snapshot can take several seconds while objects are located.", flush=True)
@@ -41,8 +68,31 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print("\nStopping.")
     finally:
         store.stop()
+        if session:
+            session.stop()
+        if hasattr(source, "close"):
+            source.close()
         httpd.shutdown()
     return 0
+
+
+def cmd_mp_relay(args: argparse.Namespace) -> int:
+    relay = MpRelay(args.host, args.port)
+    relay.start()
+    print(f"MP relay: tcp://{args.host}:{relay.port}", flush=True)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print("\nStopping.")
+    finally:
+        relay.stop()
+    return 0
+
+
+def _close_source(source) -> None:
+    if hasattr(source, "close"):
+        source.close()
 
 
 def cmd_watch(args: argparse.Namespace) -> int:
@@ -63,12 +113,17 @@ def cmd_watch(args: argparse.Namespace) -> int:
             time.sleep(args.interval)
     except KeyboardInterrupt:
         return 0
+    finally:
+        _close_source(source)
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
     source = _make_source(args)
-    print(json.dumps(source.read().to_dict(), ensure_ascii=False, indent=2))
-    return 0
+    try:
+        print(json.dumps(source.read().to_dict(), ensure_ascii=False, indent=2))
+        return 0
+    finally:
+        _close_source(source)
 
 
 def cmd_udp_broadcast(args: argparse.Namespace) -> int:
@@ -83,11 +138,44 @@ def cmd_udp_broadcast(args: argparse.Namespace) -> int:
             time.sleep(args.interval)
     except KeyboardInterrupt:
         return 0
+    finally:
+        _close_source(source)
 
 
 def cmd_paths(_args: argparse.Namespace) -> int:
+    status = inspect_install()
     print(f"home: {sdk_home()}")
-    print(f"file: {telemetry_file()}")
+    print(f"telemetry pipe: {telemetry_pipe_name()}")
+    print(f"mp remote pipe: {remote_pipe_name()}")
+    print(f"game: {status.game_win64 or 'nenalezena'}")
+    return 0
+
+
+def cmd_launcher(_args: argparse.Namespace) -> int:
+    from .launcher import run_launcher
+
+    return run_launcher()
+
+
+def cmd_install(args: argparse.Namespace) -> int:
+    status = install_ue4ss(telemetry=args.telemetry, ghost=args.ghost)
+    print(status.summary())
+    return 0
+
+
+def cmd_uninstall(_args: argparse.Namespace) -> int:
+    status = uninstall_ue4ss()
+    print(status.summary())
+    return 0
+
+
+def cmd_status(_args: argparse.Namespace) -> int:
+    status = inspect_install()
+    print(status.summary())
+    print(f"game: {status.game_win64 or 'nenalezena'}")
+    print(f"ue4ss: {status.ue4ss_installed}")
+    print(f"telemetry: {status.telemetry_mod}")
+    print(f"ghost: {status.ghost_mod}")
     return 0
 
 
@@ -96,7 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="bis-telemetry",
         description="Read Back in Service telemetry for custom hardware.",
     )
-    parser.add_argument("--source", choices=("file", "mock", "udp", "live"), default="file")
+    parser.add_argument("--source", choices=("ue4ss", "mock", "udp", "live"), default="live")
     parser.add_argument("--udp-host", default="127.0.0.1")
     parser.add_argument("--udp-port", type=int, default=DEFAULT_UDP_PORT)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,7 +192,17 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p = sub.add_parser("serve", help="Serve HTTP JSON and a local dashboard")
     serve_p.add_argument("--host", default=DEFAULT_HTTP_HOST)
     serve_p.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT)
+    serve_p.add_argument("--mp", action="store_true", help="Join a multiplayer relay and publish local train state")
+    serve_p.add_argument("--mp-demo", action="store_true", help="Show a synthetic remote train on the dashboard")
+    serve_p.add_argument("--mp-host", default=DEFAULT_MP_HOST)
+    serve_p.add_argument("--mp-port", type=int, default=DEFAULT_MP_PORT)
+    serve_p.add_argument("--name", default="")
     serve_p.set_defaults(func=cmd_serve)
+
+    relay_p = sub.add_parser("mp-relay", help="Run the ghost-multiplayer relay")
+    relay_p.add_argument("--host", default=DEFAULT_MP_HOST)
+    relay_p.add_argument("--port", type=int, default=DEFAULT_MP_PORT)
+    relay_p.set_defaults(func=cmd_mp_relay)
 
     watch_p = sub.add_parser("watch", help="Print a compact telemetry line")
     watch_p.add_argument("--interval", type=float, default=0.25)
@@ -120,12 +218,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     paths_p = sub.add_parser("paths", help="Show telemetry file locations")
     paths_p.set_defaults(func=cmd_paths)
+
+    launcher_p = sub.add_parser("launcher", help="Open the simple control window")
+    launcher_p.set_defaults(func=cmd_launcher)
+
+    install_p = sub.add_parser("install", help="Install UE4SS and selected mods into the game")
+    install_p.add_argument("--telemetry", action="store_true", default=False)
+    install_p.add_argument("--ghost", action="store_true", default=False)
+    install_p.add_argument("--both", action="store_true", default=False)
+    install_p.set_defaults(func=cmd_install)
+
+    uninstall_p = sub.add_parser("uninstall", help="Remove SDK mods and UE4SS installed by this SDK")
+    uninstall_p.set_defaults(func=cmd_uninstall)
+
+    status_p = sub.add_parser("status", help="Show game and UE4SS install status")
+    status_p.set_defaults(func=cmd_status)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "install":
+        if args.both or (not args.telemetry and not args.ghost):
+            args.telemetry = True
+            args.ghost = True
     return args.func(args)
 
 

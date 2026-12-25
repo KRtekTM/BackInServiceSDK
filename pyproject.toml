@@ -7,6 +7,7 @@ readme = "README.md"
 
 [project.scripts]
 bis-telemetry = "bis_telemetry.cli:main"
+bis-launcher = "bis_telemetry.launcher:run_launcher"
 
 [build-system]
 requires = ["setuptools>=68"]

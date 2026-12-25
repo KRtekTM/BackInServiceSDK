@@ -5,7 +5,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 from . import (
@@ -73,7 +73,7 @@ class TelemetryStore:
             time.sleep(0.05)
 
 
-def make_handler(store: TelemetryStore):
+def make_handler(store: TelemetryStore, mp_reader: Callable[[], dict[str, Any]] | None = None):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args) -> None:  # noqa: A003
             return
@@ -116,6 +116,15 @@ def make_handler(store: TelemetryStore):
                 payload = store.latest().to_dict()
                 self._send(200, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json")
                 return
+            if path == "/mp":
+                payload = mp_reader() if mp_reader else {
+                    "schema": "bis.mp.v1",
+                    "connected": False,
+                    "peers": [],
+                    "notes": ["Multiplayer session is not running."],
+                }
+                self._send(200, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json")
+                return
             if path == "/map":
                 payload = load_map()
                 self._send(200, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json")
@@ -125,8 +134,13 @@ def make_handler(store: TelemetryStore):
     return Handler
 
 
-def serve(store: TelemetryStore, host: str, port: int) -> ThreadingHTTPServer:
-    server = ThreadingHTTPServer((host, port), make_handler(store))
+def serve(
+    store: TelemetryStore,
+    host: str,
+    port: int,
+    mp_reader: Callable[[], dict] | None = None,
+) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((host, port), make_handler(store, mp_reader))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server

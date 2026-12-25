@@ -1,5 +1,5 @@
 -- Back in Service telemetry exporter for UE4SS.
--- Reads Blueprint properties by name and writes JSON for the Python bridge.
+-- Reads Blueprint properties by name and streams JSON to the Python bridge over a named pipe.
 -- Dump offsets from June 2025 must not be used here.
 
 local SCHEMA = "bis.telemetry.v1"
@@ -73,28 +73,12 @@ local function env(name)
     return value
 end
 
-local function sdk_home()
-    local override = env("BIS_TELEMETRY_HOME")
+local function telemetry_pipe()
+    local override = env("BIS_TELEMETRY_PIPE")
     if override then
         return override
     end
-    local local_app = env("LOCALAPPDATA")
-    if local_app then
-        return local_app .. "\\BackInServiceSDK"
-    end
-    return ".\\BackInServiceSDK"
-end
-
-local function telemetry_path()
-    local override = env("BIS_TELEMETRY_FILE")
-    if override then
-        return override
-    end
-    return sdk_home() .. "\\telemetry.json"
-end
-
-local function ensure_dir(path)
-    os.execute('mkdir "' .. path .. '" >nul 2>nul')
+    return "\\\\.\\pipe\\BackInServiceSDK.telemetry"
 end
 
 local function json_escape(text)
@@ -191,18 +175,27 @@ local function as_text(value)
         return tostring(value)
     end
     local converted = try_call(function()
+        if value.GetPlainNameString then
+            return value:GetPlainNameString()
+        end
+        return nil
+    end)
+    if converted and converted ~= "" and converted ~= "None" and not tostring(converted):find("Userdata:") then
+        return converted
+    end
+    converted = try_call(function()
         if value.ToString then
             return value:ToString()
         end
         return nil
     end)
-    if converted and converted ~= "" and converted ~= "None" then
+    if converted and converted ~= "" and converted ~= "None" and not tostring(converted):find("Userdata:") then
         return converted
     end
     converted = try_call(function()
         return tostring(value)
     end)
-    if converted and converted ~= "" and converted ~= "userdata" then
+    if converted and converted ~= "" and converted ~= "userdata" and not converted:find("Userdata:") then
         return converted
     end
     return nil
@@ -369,8 +362,61 @@ local function map_to_dict(map, value_as_time)
     return out
 end
 
+local function actor_name(obj)
+    return try_call(function()
+        if obj.GetFName then
+            return obj:GetFName():ToString()
+        end
+        if obj.GetFullName then
+            return obj:GetFullName()
+        end
+        return nil
+    end)
+end
+
+local function vec3_from(value)
+    if value == nil then
+        return nil
+    end
+    local x = as_number(try_call(function() return value.X or value.x end))
+    local y = as_number(try_call(function() return value.Y or value.y end))
+    local z = as_number(try_call(function() return value.Z or value.z end))
+    if x == nil or y == nil then
+        return nil
+    end
+    return { x = x, y = y, z = z }
+end
+
+local function plausible_world(point)
+    return point ~= nil and (math.abs(point.x) > 1000 or math.abs(point.y) > 1000)
+end
+
+local function actor_world(actor)
+    local loc = try_call(function()
+        if actor.K2_GetActorLocation then
+            return actor:K2_GetActorLocation()
+        end
+        return nil
+    end)
+    local point = vec3_from(loc)
+    if plausible_world(point) then
+        return point
+    end
+    loc = try_call(function()
+        if actor.GetActorLocation then
+            return actor:GetActorLocation()
+        end
+        return nil
+    end)
+    point = vec3_from(loc)
+    if plausible_world(point) then
+        return point
+    end
+    return nil
+end
+
 local function read_train(train)
-    local data = { class_name = class_name(train) }
+    local data = { class_name = class_name(train), name = actor_name(train) }
     for _, pair in ipairs(TRAIN_PROPS) do
         local raw = read_prop(train, pair[1])
         local field = pair[2]
@@ -408,13 +454,16 @@ local function read_train(train)
     if data.left_door_open ~= nil or data.right_door_open ~= nil then
         data.door_open = data.left_door_open or data.right_door_open
     end
-    local location = read_prop(train, "train_location")
+    local location = vec3_from(read_prop(train, "train_location"))
     if location ~= nil then
-        data.position = {
-            x = as_number(try_call(function() return location.X or location.x end)),
-            y = as_number(try_call(function() return location.Y or location.y end)),
-            z = as_number(try_call(function() return location.Z or location.z end)),
-        }
+        data.position = location
+    end
+    data.world_position = actor_world(train) or location
+    data.consist_id = data.evc or data.name
+    local spline = read_prop(train, "current_splineBP_actor_front")
+    if valid(spline) then
+        data.spline_name = actor_name(spline)
+        data.spline_class = class_name(spline)
     end
     local rotation = read_prop(train, "Move_Train_rotator")
     if rotation ~= nil then
@@ -425,6 +474,32 @@ local function read_train(train)
         }
     end
     return data
+end
+
+local function read_all_trains(possessed)
+    local trains = {}
+    local possessed_name = valid(possessed) and actor_name(possessed) or nil
+    local seen = {}
+    for _, class in ipairs(TRAIN_CLASSES) do
+        for _, actor in ipairs(find_all(class)) do
+            if valid(actor) then
+                local name = actor_name(actor) or class
+                if not seen[name] then
+                    seen[name] = true
+                    local speed = as_number(read_prop(actor, "Speed"))
+                    trains[#trains + 1] = {
+                        class_name = class_name(actor),
+                        name = actor_name(actor),
+                        possessed = possessed_name ~= nil and actor_name(actor) == possessed_name,
+                        destination = as_text(read_prop(actor, "Destinace")),
+                        speed = speed ~= nil and (speed * 0.036) or nil,
+                        world_position = actor_world(actor),
+                    }
+                end
+            end
+        end
+    end
+    return trains
 end
 
 local function read_timetable(actor)
@@ -456,19 +531,21 @@ local function read_clock(actor)
 end
 
 local function write_snapshot(payload)
-    local home = sdk_home()
-    ensure_dir(home)
-    local path = telemetry_path()
-    local tmp = path .. ".tmp"
-    local file = io.open(tmp, "w")
+    local file = io.open(telemetry_pipe(), "wb")
     if file == nil then
         return false
     end
     file:write(encode(payload))
     file:close()
-    os.remove(path)
-    os.rename(tmp, path)
     return true
+end
+
+local function read_player_name()
+    local controller = find_first("playerController_C")
+    if not valid(controller) then
+        return nil
+    end
+    return as_text(read_prop(controller, "player_name"))
 end
 
 local function snapshot()
@@ -476,6 +553,7 @@ local function snapshot()
     local train = pick_train()
     local timetable = find_first("timetable_C")
     local clock = find_first("GLOBAL_TIME_C")
+    local player_name = read_player_name()
     local connected = valid(train) or valid(timetable) or valid(clock)
     if not valid(train) then
         notes[#notes + 1] = "No possessed or matching train actor found."
@@ -493,33 +571,33 @@ local function snapshot()
         timestamp_ms = math.floor(os.time() * 1000),
         connected = connected,
         train = valid(train) and read_train(train) or {},
+        -- Reading the Vagons TArray from Lua crashes UE4SS; Python fills consist from live memory.
+        consist = {},
+        trains = read_all_trains(train),
         timetable = read_timetable(timetable),
         clock = read_clock(clock),
+        player_name = player_name,
         notes = notes,
     }
 end
 
 local function tick()
-    ExecuteInGameThread(function()
-        local ok, payload = pcall(snapshot)
-        if not ok then
-            payload = {
-                schema = SCHEMA,
-                source = "ue4ss",
-                timestamp_ms = math.floor(os.time() * 1000),
-                connected = false,
-                train = {},
-                timetable = {},
-                clock = {},
-                notes = { "Exporter error: " .. tostring(payload) },
-            }
-        end
-        write_snapshot(payload)
-    end)
+    local ok, payload = pcall(snapshot)
+    if not ok then
+        payload = {
+            schema = SCHEMA,
+            source = "ue4ss",
+            timestamp_ms = math.floor(os.time() * 1000),
+            connected = false,
+            train = {},
+            timetable = {},
+            clock = {},
+            notes = { "Exporter error: " .. tostring(payload) },
+        }
+    end
+    write_snapshot(payload)
 end
 
-print("[BisTelemetry] writing " .. telemetry_path())
-LoopAsync(INTERVAL_MS, function()
-    tick()
-    return false
-end)
+print("[BisTelemetry] streaming " .. telemetry_pipe())
+-- LoopAsync + ExecuteInGameThread is unsafe around focus changes and GC.
+LoopInGameThreadWithDelay(INTERVAL_MS, tick)

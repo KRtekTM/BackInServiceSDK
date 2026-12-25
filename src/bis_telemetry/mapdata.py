@@ -47,6 +47,39 @@ def world_to_lonlat(x: float | None, y: float | None) -> tuple[float, float] | N
     return (lon0 + east / mx, lat0 + north / my)
 
 
+def lonlat_to_world(lon: float | None, lat: float | None) -> tuple[float, float] | None:
+    if lon is None or lat is None:
+        return None
+    payload = load_map()
+    transform = payload.get("transform") or {}
+    try:
+        lat0 = float(transform["lat0"])
+        lon0 = float(transform["lon0"])
+        mx = float(transform["mx"])
+        my = float(transform["my"])
+        a = float(transform["a"])
+        b = float(transform["b"])
+        tx = float(transform["tx"])
+        ty = float(transform["ty"])
+        flip_y = bool(transform.get("flip_y"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    east = (float(lon) - lon0) * mx - tx
+    north = (float(lat) - lat0) * my - ty
+    det = a * a + b * b
+    if det == 0:
+        return None
+    if flip_y:
+        # east = a*x + b*y, north = b*x - a*y
+        x = (a * east + b * north) / det
+        y = (b * east - a * north) / det
+    else:
+        # east = a*x - b*y, north = b*x + a*y
+        x = (a * east + b * north) / det
+        y = (-b * east + a * north) / det
+    return (x, y)
+
+
 def station_name(station_id: str | None) -> str | None:
     if not station_id:
         return None

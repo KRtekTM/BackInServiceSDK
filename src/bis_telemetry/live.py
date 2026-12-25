@@ -358,6 +358,7 @@ class LiveReader:
             hud = self._read_hud(pawn) if pawn else HudTelemetry()
             clock = self._read_clock()
             timetable = self._read_timetable(train)
+            player_name = self._read_player_name()
             notes = [
                 "Rychlosti speed/current_speed/absolute_speed/speedometer/desired_speed/positive_speed jsou v km/h; speed_cm_s je surová hodnota Speed.",
                 "Poloha je z train_location; u zadní kabiny se XY srovná podle vozů soupravy.",
@@ -380,6 +381,7 @@ class LiveReader:
                 hud=hud,
                 timetable=timetable,
                 clock=clock,
+                player_name=player_name,
                 notes=notes,
             )
         except Exception as exc:  # noqa: BLE001
@@ -650,6 +652,17 @@ class LiveReader:
     def _prop(self, obj: int, class_ptr: int, name: str) -> tuple[int, int] | None:
         return self._class_props(class_ptr).get(name)
 
+    def _read_player_name(self) -> str | None:
+        if not self.player_controller:
+            return None
+        parsed = self._uobj(self.player_controller)
+        if not parsed or parsed.get("class_name") != "playerController_C":
+            return None
+        props = self._class_props(parsed["class_ptr"])
+        if "player_name" not in props:
+            return None
+        return usable_text(self._fname_value(self.player_controller + props["player_name"][0]))
+
     def _possessed_pawn(self) -> int:
         if not self.player_controller:
             return 0
@@ -761,6 +774,7 @@ class LiveReader:
             back_obj = self._uobj(back_actor) if back_actor else None
             if back_obj:
                 train.spline_back_name = back_obj["name"]
+        train.consist_id = train.evc or train.name
         train.sequence_number = self._sequence_number(pawn, tprops)
         train.cabin_clock = self._cabin_clock(pawn, tprops)
         hud_passengers = None
@@ -1148,4 +1162,6 @@ class LiveSource:
         self._reader = LiveReader()
 
     def read(self) -> TelemetrySnapshot:
-        return self._reader.snapshot()
+        from .nickname import attach_player_name
+
+        return attach_player_name(self._reader.snapshot())

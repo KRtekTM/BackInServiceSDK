@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import time
 
-from .mapdata import load_map
+from .mapdata import load_map, lonlat_to_world
 from .model import (
     ClockTelemetry,
     ConsistVehicle,
@@ -15,9 +15,9 @@ from .model import (
 )
 
 
-def mock_snapshot(now: float | None = None) -> TelemetrySnapshot:
+def mock_snapshot(now: float | None = None, shift: float = 0.0) -> TelemetrySnapshot:
     t = time.time() if now is None else now
-    phase = t % 120.0
+    phase = (t + shift) % 120.0
     speed = max(0.0, 72.0 * math.sin(phase / 120.0 * math.pi))
     doors_open = 8.0 <= (phase % 40.0) <= 16.0 and speed < 1.0
     hours = int((t // 3600) % 24)
@@ -39,8 +39,10 @@ def mock_snapshot(now: float | None = None) -> TelemetrySnapshot:
         nearest = start if frac < 0.5 else end
         station_id = str(nearest["id"])
         station_text = str(nearest["name"])
+    world = lonlat_to_world(map_lon, map_lat) if map_lon is not None and map_lat is not None else None
     train = TrainTelemetry(
         name="MOCK_CAB_FRONT",
+        consist_id="0000",
         evc="0000",
         destination="Skalka",
         speed=round(speed, 2),
@@ -78,14 +80,22 @@ def mock_snapshot(now: float | None = None) -> TelemetrySnapshot:
         cabin_clock=clock,
         position=Vec3(x=1000.0, y=2000.0, z=10.0),
         rotation=Vec3(x=0.0, y=90.0, z=0.0),
+        world_position=Vec3(
+            x=None if world is None else world[0],
+            y=None if world is None else world[1],
+            z=10.0,
+        ),
         map_lon=map_lon,
         map_lat=map_lat,
+        spline_name="MOCK_SPLINE",
+        spline_length_front=phase * 10.0,
     )
     return TelemetrySnapshot(
         schema="bis.telemetry.v1",
         source="mock",
         timestamp_ms=int(t * 1000),
         connected=True,
+        player_name="Mock",
         train=train,
         trains=[train],
         consist=[

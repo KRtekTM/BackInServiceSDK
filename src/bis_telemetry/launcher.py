@@ -1,0 +1,530 @@
+from __future__ import annotations
+
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from tkinter import messagebox, ttk
+
+from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT
+from .install import inspect_install, install_ue4ss, launch_game, uninstall_ue4ss
+from .live import find_shipping_pid
+from .nickname import default_player_name, read_save_nickname
+from .runtime import BridgeRuntime, fetch_json, port_open
+
+
+def parse_http_port(value: str) -> int:
+    text = str(value).strip()
+    try:
+        port = int(text)
+    except ValueError as exc:
+        raise RuntimeError("Port musí být celé číslo.") from exc
+    if not 1 <= port <= 65535:
+        raise RuntimeError("Port musí být v rozsahu 1 až 65535.")
+    return port
+
+
+def parse_host(value: str, label: str) -> str:
+    host = str(value).strip()
+    if not host:
+        raise RuntimeError(f"{label} nesmí být prázdná.")
+    return host
+
+
+class LauncherApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("Back in Service SDK")
+        self.resizable(True, False)
+        self.runtime = BridgeRuntime()
+        self.busy = False
+        self.telemetry_var = tk.BooleanVar(value=True)
+        self.ghost_var = tk.BooleanVar(value=True)
+        self.mp_var = tk.BooleanVar(value=False)
+        self.demo_var = tk.BooleanVar(value=False)
+        self.source_var = tk.StringVar(value="auto")
+        self.name_var = tk.StringVar(value=default_player_name())
+        self.port_var = tk.StringVar(value=str(DEFAULT_HTTP_PORT))
+        self.relay_bind_var = tk.StringVar(value="0.0.0.0")
+        self.relay_port_var = tk.StringVar(value=str(DEFAULT_MP_PORT))
+        self.client_host_var = tk.StringVar(value=DEFAULT_MP_HOST)
+        self.client_port_var = tk.StringVar(value=str(DEFAULT_MP_PORT))
+        self.status_var = tk.StringVar(value="Načítám stav…")
+        self.game_var = tk.StringVar(value="Hra: …")
+        self.ue4ss_var = tk.StringVar(value="UE4SS: …")
+        self.nick_var = tk.StringVar(value="Přezdívka: …")
+        self.server_var = tk.StringVar(value="Telemetrický webserver: vypnutý")
+        self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
+        self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
+        self._build()
+        self._sync_controls()
+        self.update_idletasks()
+        width = max(980, self.winfo_reqwidth())
+        height = self.winfo_reqheight()
+        self.minsize(width, height)
+        self.geometry(f"{width}x{height}")
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.after(200, self.refresh_status)
+
+    def _build(self) -> None:
+        root = ttk.Frame(self)
+        root.pack(fill="both", expand=True)
+        root.columnconfigure(0, weight=1)
+        root.columnconfigure(1, weight=1)
+        root.rowconfigure(2, weight=1)
+        root.rowconfigure(3, weight=1)
+
+        header = ttk.Frame(root)
+        header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 6))
+        titles = ttk.Frame(header)
+        titles.pack(side="left", fill="x", expand=True)
+        ttk.Label(titles, text="Back in Service SDK", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        ttk.Label(titles, text="Telemetrický webserver, multiplayer relay a instalace UE4SS.").pack(anchor="w")
+        self.launch_btn = ttk.Button(header, text="Spustit hru", command=self._launch_game)
+        self.launch_btn.pack(side="right", padx=(12, 0))
+
+        status = ttk.LabelFrame(root, text="Stav")
+        status.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
+        status.columnconfigure(0, weight=1)
+        status.columnconfigure(1, weight=1)
+        left_status = (self.game_var, self.ue4ss_var, self.nick_var)
+        right_status = (self.server_var, self.relay_var, self.client_var)
+        for index, variable in enumerate(left_status):
+            ttk.Label(status, textvariable=variable).grid(row=index, column=0, sticky="w", padx=10, pady=2)
+        for index, variable in enumerate(right_status):
+            ttk.Label(status, textvariable=variable).grid(row=index, column=1, sticky="w", padx=10, pady=2)
+
+        install = ttk.LabelFrame(root, text="Instalace do hry")
+        install.grid(row=2, column=0, sticky="nsew", padx=(14, 7), pady=6)
+        install.columnconfigure(0, weight=1)
+        install.rowconfigure(3, weight=1)
+        ttk.Label(install, text="Instalace i odinstalace vyžadují zavřenou hru.").grid(
+            row=0, column=0, sticky="w", padx=10, pady=(6, 2)
+        )
+        ttk.Checkbutton(install, text="Telemetrie (čtení ze hry, stream v paměti)", variable=self.telemetry_var).grid(
+            row=1, column=0, sticky="w", padx=10, pady=2
+        )
+        ttk.Checkbutton(install, text="Multiplayer ghost ve hře", variable=self.ghost_var).grid(
+            row=2, column=0, sticky="w", padx=10, pady=2
+        )
+        buttons = ttk.Frame(install)
+        buttons.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
+        self.install_btn = ttk.Button(buttons, text="Nainstalovat UE4SS", command=self._install)
+        self.install_btn.pack(side="left")
+        self.uninstall_btn = ttk.Button(buttons, text="Odinstalovat", command=self._uninstall)
+        self.uninstall_btn.pack(side="left", padx=8)
+
+        server = ttk.LabelFrame(root, text="Telemetrický webserver a dashboard")
+        server.grid(row=2, column=1, sticky="nsew", padx=(7, 14), pady=6)
+        server.columnconfigure(0, weight=1)
+        server.rowconfigure(2, weight=1)
+        ttk.Label(server, text="Snímky zůstávají v paměti a jdou do prohlížeče přes HTTP.").grid(
+            row=0, column=0, sticky="w", padx=10, pady=(6, 2)
+        )
+        source_row = ttk.Frame(server)
+        source_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        ttk.Label(source_row, text="Zdroj dat").pack(side="left")
+        source = ttk.Combobox(
+            source_row,
+            textvariable=self.source_var,
+            values=("auto", "live", "ue4ss", "mock"),
+            state="readonly",
+            width=10,
+        )
+        source.pack(side="left", padx=8)
+        ttk.Label(source_row, text="Port").pack(side="left", padx=(8, 0))
+        ttk.Entry(source_row, textvariable=self.port_var, width=8).pack(side="left", padx=8)
+        ttk.Label(source_row, text="auto = UE4SS / live / mock").pack(side="left")
+        server_btns = ttk.Frame(server)
+        server_btns.grid(row=3, column=0, sticky="ew", padx=10, pady=8)
+        self.server_btn = ttk.Button(server_btns, text="Spustit telemetrický webserver", command=self._toggle_server)
+        self.server_btn.pack(side="left")
+        self.reload_btn = ttk.Button(server_btns, text="Znovu načíst", command=self._reload_server)
+        self.reload_btn.pack(side="left", padx=8)
+        self.open_btn = ttk.Button(server_btns, text="Otevřít dashboard", command=self._open_browser)
+        self.open_btn.pack(side="left")
+
+        relay = ttk.LabelFrame(root, text="Multiplayer relay")
+        relay.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
+        relay.columnconfigure(0, weight=1)
+        relay.rowconfigure(3, weight=1)
+        ttk.Label(relay, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
+            row=0, column=0, sticky="w", padx=10, pady=(6, 2)
+        )
+        relay_row = ttk.Frame(relay)
+        relay_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        ttk.Label(relay_row, text="Poslouchá na").pack(side="left")
+        ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14).pack(side="left", padx=8)
+        ttk.Label(relay_row, text="Port").pack(side="left")
+        ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8).pack(side="left", padx=8)
+        ttk.Label(relay, text="0.0.0.0 = i z jiného počítače").grid(
+            row=2, column=0, sticky="w", padx=10, pady=(0, 2)
+        )
+        relay_btns = ttk.Frame(relay)
+        relay_btns.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
+        self.relay_btn = ttk.Button(relay_btns, text="Spustit multiplayer relay", command=self._toggle_relay)
+        self.relay_btn.pack(side="left")
+
+        client = ttk.LabelFrame(root, text="Multiplayer klient")
+        client.grid(row=3, column=1, sticky="nsew", padx=(7, 14), pady=6)
+        client.columnconfigure(0, weight=1)
+        client.rowconfigure(4, weight=1)
+        ttk.Label(client, text="Připojí tohoto hráče k relay tady, nebo na jiném počítači.").grid(
+            row=0, column=0, sticky="w", padx=10, pady=(6, 2)
+        )
+        client_row = ttk.Frame(client)
+        client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        ttk.Label(client_row, text="Adresa relay").pack(side="left")
+        ttk.Entry(client_row, textvariable=self.client_host_var, width=14).pack(side="left", padx=8)
+        ttk.Label(client_row, text="Port").pack(side="left")
+        ttk.Entry(client_row, textvariable=self.client_port_var, width=8).pack(side="left", padx=8)
+        name_row = ttk.Frame(client)
+        name_row.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
+        ttk.Label(name_row, text="Přezdívka").pack(side="left")
+        ttk.Entry(name_row, textvariable=self.name_var, width=18).pack(side="left", padx=8)
+        ttk.Button(name_row, text="Načíst ze hry", command=self._reload_name).pack(side="left")
+        ttk.Checkbutton(client, text="Ukázat ukázkový vzdálený vlak", variable=self.demo_var).grid(
+            row=3, column=0, sticky="w", padx=10, pady=2
+        )
+        client_btns = ttk.Frame(client)
+        client_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
+        self.client_btn = ttk.Button(client_btns, text="Připojit klienta", command=self._toggle_client)
+        self.client_btn.pack(side="left")
+
+        footer = ttk.Frame(root)
+        footer.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 10))
+        ttk.Label(footer, textvariable=self.status_var, wraplength=940).pack(anchor="w")
+
+    def set_busy(self, busy: bool, message: str | None = None) -> None:
+        self.busy = busy
+        self._sync_controls()
+        if message:
+            self.status_var.set(message)
+
+    def _sync_controls(self, status=None) -> None:
+        if status is None:
+            try:
+                status = inspect_install()
+            except Exception:  # noqa: BLE001
+                status = None
+        game_running = bool(status and status.game_running) or find_shipping_pid() is not None
+        game_ready = bool(status and status.game_found and not game_running)
+        installed = bool(status and status.ue4ss_installed)
+        if self.busy:
+            for button in (
+                self.install_btn,
+                self.uninstall_btn,
+                self.server_btn,
+                self.reload_btn,
+                self.open_btn,
+                self.launch_btn,
+                self.relay_btn,
+                self.client_btn,
+            ):
+                button.configure(state="disabled")
+            return
+        self.launch_btn.configure(state="disabled" if game_running else "normal")
+        self.open_btn.configure(state="normal")
+        self.server_btn.configure(state="normal")
+        self.relay_btn.configure(state="normal")
+        self.client_btn.configure(state="normal")
+        self.install_btn.configure(state="normal" if game_ready and not installed else "disabled")
+        self.uninstall_btn.configure(state="normal" if game_ready and installed else "disabled")
+        self.reload_btn.configure(state="normal" if self.runtime.running else "disabled")
+        self.server_btn.configure(
+            text="Vypnout telemetrický webserver" if self.runtime.running else "Spustit telemetrický webserver"
+        )
+        self.relay_btn.configure(
+            text="Vypnout multiplayer relay" if self.runtime.relay_running else "Spustit multiplayer relay"
+        )
+        self.client_btn.configure(text="Odpojit klienta" if self.mp_var.get() else "Připojit klienta")
+
+    def _selected_port(self) -> int:
+        return parse_http_port(self.port_var.get())
+
+    def _dashboard_url(self) -> str:
+        if self.runtime.running:
+            return self.runtime.dashboard_url
+        try:
+            port = self._selected_port()
+        except RuntimeError:
+            port = DEFAULT_HTTP_PORT
+        return f"http://{DEFAULT_HTTP_HOST}:{port}/"
+
+    def refresh_status(self) -> None:
+        try:
+            status = inspect_install()
+            running = find_shipping_pid() is not None
+            if status.game_found:
+                game = "běží" if running else "nalezena, teď neběží"
+                self.game_var.set(f"Hra: {game}")
+            else:
+                self.game_var.set("Hra: složka Back in Service se nenašla")
+            self.ue4ss_var.set(status.summary())
+            try:
+                watch_port = self.runtime.port if self.runtime.running else self._selected_port()
+            except RuntimeError:
+                watch_port = DEFAULT_HTTP_PORT
+            live_name = None
+            if self.runtime.running and self.runtime.store:
+                live_name = self.runtime.store.latest().player_name
+            elif port_open(DEFAULT_HTTP_HOST, watch_port):
+                payload = fetch_json(f"http://{DEFAULT_HTTP_HOST}:{watch_port}/telemetry")
+                if payload:
+                    live_name = payload.get("player_name")
+            save_name = read_save_nickname()
+            nickname = live_name or save_name or self.name_var.get() or "—"
+            if live_name:
+                source = "telemetrie"
+            elif save_name:
+                source = "uložená hra"
+            else:
+                source = "nenalezena"
+            self.nick_var.set(f"Přezdívka: {nickname} ({source})")
+            if self.runtime.running:
+                self.server_var.set(
+                    f"Telemetrický webserver: běží na {self.runtime.dashboard_url}  zdroj {self.runtime.source_name}"
+                )
+            elif port_open(DEFAULT_HTTP_HOST, watch_port):
+                self.server_var.set(f"Telemetrický webserver: port {watch_port} už používá jiný proces")
+            else:
+                self.server_var.set("Telemetrický webserver: vypnutý")
+            if self.runtime.relay_running and self.runtime.relay is not None:
+                self.relay_var.set(
+                    f"Multiplayer relay: běží na {self.runtime.relay.host}:{self.runtime.relay.port}"
+                )
+            else:
+                self.relay_var.set("Multiplayer relay: vypnutá")
+            if self.runtime.session is not None:
+                payload = self.runtime.session.mp_payload()
+                if payload.get("relay_connected"):
+                    self.client_var.set(
+                        f"Multiplayer klient: připojen k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}"
+                    )
+                elif self.mp_var.get():
+                    self.client_var.set("Multiplayer klient: čeká na relay")
+                elif self.demo_var.get():
+                    self.client_var.set("Multiplayer klient: jen ukázkový vlak")
+                else:
+                    self.client_var.set("Multiplayer klient: nepřipojen")
+            else:
+                self.client_var.set("Multiplayer klient: nepřipojen")
+            self._sync_controls(status)
+            if not self.busy:
+                self.status_var.set("Připraveno.")
+        except Exception as exc:  # noqa: BLE001
+            self.status_var.set(str(exc))
+        self.after(1000, self.refresh_status)
+
+    def _reload_name(self) -> None:
+        nickname = None
+        if self.runtime.running and self.runtime.store:
+            nickname = self.runtime.store.latest().player_name
+        nickname = nickname or read_save_nickname()
+        if nickname:
+            self.name_var.set(nickname)
+            self.status_var.set(f"Přezdívka načtena: {nickname}")
+        else:
+            self.status_var.set("Přezdívka se ve hře ani v uložené pozici nenašla.")
+
+    def _run_bg(self, work, done_message: str) -> None:
+        if self.busy:
+            return
+        self.set_busy(True, "Pracuji…")
+
+        def worker() -> None:
+            try:
+                result = work()
+            except Exception as exc:  # noqa: BLE001
+                self.after(0, lambda: self._bg_fail(exc))
+                return
+            self.after(0, lambda: self._bg_done(done_message, result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _bg_done(self, message: str, result) -> None:
+        self.set_busy(False)
+        extra = ""
+        if hasattr(result, "summary"):
+            extra = " " + result.summary()
+        self.status_var.set(message + extra)
+
+    def _bg_fail(self, exc: Exception) -> None:
+        self.set_busy(False)
+        self.status_var.set(str(exc))
+        messagebox.showerror("Back in Service SDK", str(exc))
+
+    def _install(self) -> None:
+        telemetry = self.telemetry_var.get()
+        ghost = self.ghost_var.get()
+        self._run_bg(lambda: install_ue4ss(telemetry=telemetry, ghost=ghost), "Instalace hotová.")
+
+    def _uninstall(self) -> None:
+        if not messagebox.askyesno("Odinstalovat", "Odebrat UE4SS a naše módy ze složky hry?"):
+            return
+        self._run_bg(lambda: uninstall_ue4ss(), "Odinstalace hotová.")
+
+    def _launch_game(self) -> None:
+        if find_shipping_pid() is not None:
+            self.launch_btn.configure(state="disabled")
+            self.status_var.set("Hra už běží.")
+            return
+        try:
+            target = launch_game()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Hra", str(exc))
+            self.status_var.set(str(exc))
+            return
+        self.status_var.set(f"Spouštím hru: {target}")
+
+    def _server_kwargs(self) -> dict:
+        return {
+            "source": self.source_var.get(),
+            "port": self._selected_port(),
+            "multiplayer": self.mp_var.get(),
+            "demo": self.demo_var.get(),
+            "name": self.name_var.get(),
+            "start_relay": False,
+            "relay_host": parse_host(self.client_host_var.get(), "Adresa relay"),
+            "relay_port": parse_http_port(self.client_port_var.get()),
+        }
+
+    def _toggle_relay(self) -> None:
+        if self.runtime.relay_running:
+            self._stop_relay()
+        else:
+            self._start_relay()
+        self._sync_controls()
+
+    def _start_relay(self) -> None:
+        try:
+            host = parse_host(self.relay_bind_var.get(), "Adresa relay")
+            port = parse_http_port(self.relay_port_var.get())
+            self.runtime.start_relay(host, port)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Multiplayer relay", str(exc))
+            self.status_var.set(str(exc))
+            return
+        self.status_var.set(f"Multiplayer relay běží na {host}:{port}.")
+
+    def _stop_relay(self) -> None:
+        if not self.runtime.relay_running:
+            self.status_var.set("Multiplayer relay tohoto okna neběží.")
+            return
+        self.runtime.stop_relay()
+        self.status_var.set("Multiplayer relay je vypnutá.")
+
+    def _toggle_client(self) -> None:
+        if self.mp_var.get():
+            self._disconnect_client()
+        else:
+            self._connect_client()
+        self._sync_controls()
+
+    def _connect_client(self) -> None:
+        self.mp_var.set(True)
+        if self.runtime.running:
+            self._reload_server()
+            if self.runtime.running:
+                self.status_var.set(
+                    f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
+                )
+            return
+        self._start_server()
+        if self.runtime.running:
+            self.status_var.set(
+                f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
+            )
+
+    def _disconnect_client(self) -> None:
+        if not self.mp_var.get():
+            self.status_var.set("Klient tohoto okna není připojený.")
+            return
+        self.mp_var.set(False)
+        if self.runtime.running:
+            self._reload_server()
+            if self.runtime.running:
+                self.status_var.set("Klient je odpojený.")
+            return
+        self.status_var.set("Klient je odpojený.")
+
+    def _toggle_server(self) -> None:
+        if self.runtime.running:
+            self._stop_server()
+        else:
+            self._start_server()
+        self._sync_controls()
+
+    def _start_server(self) -> None:
+        try:
+            kind = self.runtime.start(**self._server_kwargs())
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Telemetrický webserver", str(exc))
+            self.status_var.set(str(exc))
+            return
+        self.status_var.set(f"Telemetrický webserver běží na {self.runtime.dashboard_url}, zdroj {kind}.")
+
+    def _reload_server(self) -> None:
+        try:
+            kwargs = self._server_kwargs()
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror("Telemetrický webserver", str(exc))
+            self.status_var.set(str(exc))
+            return
+        if self.runtime.running:
+            self.runtime.stop()
+            time.sleep(0.15)
+        last_error: Exception | None = None
+        for _attempt in range(8):
+            try:
+                kind = self.runtime.start(**kwargs)
+                self.status_var.set(
+                    f"Telemetrický webserver znovu načten na {self.runtime.dashboard_url}, zdroj {kind}."
+                )
+                return
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                time.sleep(0.1)
+        messagebox.showerror("Telemetrický webserver", str(last_error))
+        self.status_var.set(str(last_error))
+
+    def _stop_server(self) -> None:
+        if not self.runtime.running:
+            self.status_var.set("Telemetrický webserver tohoto okna neběží.")
+            return
+        self.runtime.stop()
+        self.mp_var.set(False)
+        self.status_var.set("Telemetrický webserver je vypnutý.")
+
+    def _open_browser(self) -> None:
+        url = self._dashboard_url()
+        try:
+            port = self.runtime.port if self.runtime.running else self._selected_port()
+        except RuntimeError as exc:
+            messagebox.showerror("Telemetrický webserver", str(exc))
+            self.status_var.set(str(exc))
+            return
+        if not self.runtime.running and not port_open(DEFAULT_HTTP_HOST, port):
+            self._start_server()
+            if not self.runtime.running:
+                return
+            url = self.runtime.dashboard_url
+        webbrowser.open(url)
+        self.status_var.set(f"Otevírám {url}")
+
+    def _on_close(self) -> None:
+        if self.runtime.running:
+            self.runtime.stop()
+        if self.runtime.relay_running:
+            self.runtime.stop_relay()
+        self.destroy()
+
+
+def run_launcher() -> int:
+    app = LauncherApp()
+    app.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_launcher())

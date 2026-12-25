@@ -137,6 +137,8 @@ UObject layout použitý při čtení: vtable `+0x00`, flags `+0x08`, `ClassPriv
 | `parking brake on?` | `0x179c` |
 | `trakcni_napeti` | `0x17a0` |
 
+Hráčská přezdívka je ve hře `NameProperty` `playerController_C.player_name`. Stejná hodnota se ukládá jako `MetroStatsSave.playerNameS`. V uložené pozici `first.sav` z 24. 12. 2026 je `Ondra`. Profilové UI ji převádí přes `get_player_name`. Steam `GetPersonaName` je jiná identita a jako herní přezdívka se nepoužívá.
+
 `playerController_C` instance `playerController_C_2147481870`. `AcknowledgedPawn` na živém offsetu `0x350` ukazoval na `BP_Train_8171_C_2147476190`. Na této kabině:
 
 - `isPossess?` = 1, `CabinON?` = 1
