@@ -20,7 +20,7 @@ local DATA_LOSS_TIMEOUT_MS = 5000
 local TRANSFORM_LOSS_GRACE_MS = 2500
 local LABEL_Z_OFFSET = 300.0
 local LABEL_WORLD_SIZE = 130.0
-local MAX_STATIC_MESH_PARTS = 64
+local MAX_STATIC_MESH_PARTS = 128
 local MAX_TEMPLATE_ACTORS = 24
 local MAX_CHILD_ACTOR_DEPTH = 3
 local MAX_CONSIST_TEMPLATE_DEPTH = 4
@@ -672,10 +672,35 @@ local function get_skeletal_mesh_component_class()
     return nil
 end
 
+local function object_name(obj)
+    if obj == nil then return nil end
+    for _, method_name in ipairs({ "GetFullName", "GetName", "GetFName" }) do
+        local method = obj[method_name]
+        if type(method) == "function" then
+            local ok, result = pcall(function() return method(obj) end)
+            if ok and result ~= nil then
+                if type(result) == "string" and result ~= "" and result ~= tostring(obj) then
+                    return result
+                end
+                if type(result) == "table" or type(result) == "userdata" then
+                    local text_ok, text = pcall(function() return result:ToString() end)
+                    if text_ok and type(text) == "string" and text ~= ""
+                        and text ~= tostring(obj) then
+                        return text
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function object_key(obj)
+    return object_name(obj) or tostring(obj)
+end
+
 local function actor_object_name(actor)
-    local ok, name = pcall(function() return actor:GetName() end)
-    if ok and name ~= nil then return tostring(name) end
-    return tostring(actor)
+    return object_name(actor) or tostring(actor)
 end
 
 local function actor_class_name(actor)
@@ -683,10 +708,13 @@ local function actor_class_name(actor)
     local ok, class = pcall(function() return actor:GetClass() end)
     if not ok or class == nil then return nil end
     for _, method in ipairs({ "GetName", "GetFName", "GetFullName" }) do
-        local name_ok, name = pcall(function() return class[method](class) end)
-        if name_ok and name ~= nil then
-            local text = tostring(name)
-            if text ~= "" then return text end
+        local name_ok, value = pcall(function() return class[method](class) end)
+        if name_ok and value ~= nil then
+            if type(value) == "string" and value ~= "" then return value end
+            if type(value) == "table" or type(value) == "userdata" then
+                local tostring_ok, text = pcall(function() return value:ToString() end)
+                if tostring_ok and type(text) == "string" and text ~= "" then return text end
+            end
         end
     end
     return nil
@@ -696,8 +724,9 @@ local function consist_actors(actor)
     local collection = member(actor, "Vagons")
     if collection == nil then collection = member(actor, "parent_Vagons") end
     local actors = {}
+    local self_key = object_key(actor)
     for _, candidate in ipairs(array_items(collection, 16)) do
-        if valid(candidate) and candidate ~= actor then
+        if valid(candidate) and object_key(candidate) ~= self_key then
             actors[#actors + 1] = candidate
         end
     end
@@ -707,12 +736,12 @@ end
 local function exclude_consist_siblings(excluded, actors, selected)
     local out = {}
     for actor, value in pairs(excluded or {}) do
-        if value then out[actor] = true end
+        if value then out[object_key(actor)] = true end
     end
+    local selected_key = object_key(selected)
     for _, actor in ipairs(actors or {}) do
-        if actor ~= selected then
-            out[actor] = true
-            out["name:" .. actor_object_name(actor)] = true
+        if object_key(actor) ~= selected_key then
+            out[object_key(actor)] = true
         end
     end
     return out
@@ -720,8 +749,7 @@ end
 
 local function actor_is_excluded(excluded, actor)
     if type(excluded) ~= "table" then return false end
-    if excluded[actor] then return true end
-    return excluded["name:" .. actor_object_name(actor)] == true
+    return excluded[object_key(actor)] == true
 end
 
 local function is_wagon_class(class_name)
@@ -809,15 +837,17 @@ local function components_by_class(actor, component_class)
     local items, seen = {}, {}
     local function add(collection)
         for _, component in ipairs(array_items(collection, 512)) do
-            if valid(component) and not seen[component] then
-                seen[component] = true
+            local key = object_key(component)
+            if valid(component) and not seen[key] then
+                seen[key] = true
                 items[#items + 1] = component
             end
         end
     end
     local function add_one(component)
-        if valid(component) and not seen[component] then
-            seen[component] = true
+        local key = object_key(component)
+        if valid(component) and not seen[key] then
+            seen[key] = true
             items[#items + 1] = component
         end
     end
@@ -845,11 +875,12 @@ local function collect_static_mesh_components(
     excluded_actors,
     overflow
 )
-    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor]
+    local actor_key = object_key(actor)
+    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor_key]
         or (overflow and overflow.value) then
         return
     end
-    seen_actors[actor] = true
+    seen_actors[actor_key] = true
 
     local function mark_overflow()
         if overflow then overflow.value = true end
@@ -863,8 +894,9 @@ local function collect_static_mesh_components(
     local candidates, candidate_set = {}, {}
     local function add_candidates(items)
         for _, component in ipairs(items or {}) do
-            if valid(component) and not candidate_set[component] then
-                candidate_set[component] = true
+            local component_key = object_key(component)
+            if valid(component) and not candidate_set[component_key] then
+                candidate_set[component_key] = true
                 candidates[#candidates + 1] = component
             end
         end
@@ -890,8 +922,9 @@ local function collect_static_mesh_components(
 
     for _, component in ipairs(candidates) do
         if overflow and overflow.value then return end
-        if not seen_components[component] then
-            seen_components[component] = true
+        local component_key = object_key(component)
+        if not seen_components[component_key] then
+            seen_components[component_key] = true
             local mesh = member(component, "StaticMesh")
             if valid(mesh) then
                 if #out >= MAX_STATIC_MESH_PARTS then
@@ -1015,8 +1048,9 @@ local function make_car_template(
     if not valid(actor) then return nil end
     depth = tonumber(depth) or 0
     seen_actors = seen_actors or {}
-    if seen_actors[actor] then return nil end
-    seen_actors[actor] = true
+    local actor_key = object_key(actor)
+    if seen_actors[actor_key] then return nil end
+    seen_actors[actor_key] = true
 
     local consist = consist_actors(actor)
     if #consist > 1 then
@@ -1036,8 +1070,7 @@ local function make_car_template(
             local source_car = select_consist_template_actor(consist, role, expected_class)
             if source_car then
                 local siblings = exclude_consist_siblings(excluded_actors, consist, source_car)
-                siblings[actor] = true
-                siblings["name:" .. actor_object_name(actor)] = true
+                siblings[object_key(actor)] = true
                 local isolated = make_car_template(
                     source_car,
                     role,
@@ -1159,8 +1192,9 @@ local function get_fallback_car_template(actor, role, expected_class)
         local compatible = family == nil or template_family(class_name) == family
         if compatible and vehicle_role_matches(class_name, role) then
             for _, candidate in ipairs(loaded_actors(class_name)) do
-                if valid(candidate) and not seen[candidate] then
-                    seen[candidate] = true
+                local candidate_key = object_key(candidate)
+                if valid(candidate) and not seen[candidate_key] then
+                    seen[candidate_key] = true
                     local template = make_car_template(candidate, role, class_name)
                     if template then
                         template.is_fallback = true
