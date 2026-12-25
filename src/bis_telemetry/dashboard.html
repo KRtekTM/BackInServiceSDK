@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service telemetry · hra 25714832 · SDK 25714832</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -132,7 +132,7 @@
 <body>
   <header class="app">
     <div>
-      <h1>Back in Service telemetry</h1>
+      <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
         <span class="badge">SDK <strong id="sdkVersion">25714832</strong></span>
@@ -1804,7 +1804,7 @@
         const health = await fetchJson("/health");
         document.getElementById("sdkVersion").textContent = health.sdk_version;
         document.getElementById("gameVersion").textContent = "build " + health.game_steam_build;
-        document.title = "Back in Service telemetry · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
+        document.title = "Back in Service neoficiální komunitní SDK · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
       } catch (_error) {
         // Version labels are static; a failed health request must not pause telemetry.
       }

@@ -180,7 +180,7 @@ Na `Rint_NAI_station_C` je `Station ID` FName a světová poloha `RootComponent.
 
 Veřejné souřadnice stanic a linek pražského metra jsou v `data/prague_metro.json` (OpenStreetMap přes Metroteca, ODbL). Similarity transform ze herního XY (s převráceným Y) na pražské metry seděl na 12 stanicích ID `2`–`13` s průměrnou odchylkou asi 50 m.
 
-`GeneralProjectSettings.ProjectVersion` na běžící hře bylo `0.0.0.0`, `ProjectName` `Back in Service`, `CompanyName` `D. Vojta`. Instalace odpovídá Steam AppID `3331320`, veřejný build `25714832` z 4. 10. 2026. SDK proto nese stejné číslo `25714832`.
+`GeneralProjectSettings.ProjectVersion` na běžící hře bylo `0.0.0.0`, `ProjectName` `Back in Service`, `CompanyName` `D. Vojta`. Instalace odpovídá Steam AppID `3331320`, veřejný build `25714832` z 4. 10. 2026. Projekt proto nese stejné číslo `25714832`.
 
 Na řízené kabině `BP_Train_8171_C` bylo `is Door Open?` = 0 a `isOpen?` na všech aktorech dveří = 0, zatímco `IsLeftDoorOpen?` = 1 a `IsRightDoorOpen?` = 0. Křídla levých dveří (`doors_leve`, třída `8171_dBP_Door_Double_LEVE1_C`) byla posunutá asi o 67 cm od `doorLeft_default_loc` / `doorRight_default_loc`. Pravá křídla seděla na výchozí poloze. Stav dveří se proto bere z posunu křídel, ne z `is Door Open?`.
 

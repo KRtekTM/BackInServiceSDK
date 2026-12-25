@@ -27,7 +27,7 @@ def test_http_telemetry_and_dashboard() -> None:
 
         with urllib.request.urlopen(f"http://{host}:{port}/", timeout=2) as response:
             html = response.read().decode("utf-8")
-        assert "Back in Service telemetry" in html
+        assert "Back in Service neoficiální komunitní SDK" in html
         assert "Levé dveře" in html
         assert "consist" in html
         assert "Žádná souprava." in html

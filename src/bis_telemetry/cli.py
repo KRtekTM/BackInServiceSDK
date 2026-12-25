@@ -184,7 +184,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bis-telemetry",
-        description="Read Back in Service telemetry for custom hardware.",
+        description="Back in Service neoficiální komunitní SDK – čtení telemetrie pro vlastní hardware.",
     )
     parser.add_argument("--source", choices=("ue4ss", "mock", "udp", "live"), default="live")
     parser.add_argument("--udp-host", default="127.0.0.1")

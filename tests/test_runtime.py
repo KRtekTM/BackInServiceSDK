@@ -50,7 +50,7 @@ def test_bridge_runtime_serves_dashboard() -> None:
         with urllib.request.urlopen(f"http://{host}:{port}/", timeout=2) as response:
             html = response.read().decode("utf-8")
         assert "Otevřít" not in html
-        assert "Back in Service telemetry" in html
+        assert "Back in Service neoficiální komunitní SDK" in html
     finally:
         runtime.stop()
     assert runtime.running is False

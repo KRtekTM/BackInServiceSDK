@@ -1,6 +1,7 @@
-"""Back in Service telemetry bridge."""
+"""Back in Service neoficiální komunitní SDK."""
 
 __version__ = "25714832"
+PROJECT_NAME = "Back in Service neoficiální komunitní SDK"
 SCHEMA = "bis.telemetry.v1"
 DEFAULT_HTTP_HOST = "127.0.0.1"
 DEFAULT_HTTP_PORT = 27100

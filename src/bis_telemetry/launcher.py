@@ -16,6 +16,7 @@ from . import (
     DEFAULT_MP_HOST,
     DEFAULT_MP_PORT,
     GAME_STEAM_BUILD,
+    PROJECT_NAME,
     __version__,
 )
 from .install import (
@@ -92,7 +93,7 @@ def parse_host(value: str, label: str) -> str:
 class LauncherApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Back in Service SDK")
+        self.title(PROJECT_NAME)
         self._icon_path = _application_icon_path()
         if self._icon_path is not None:
             try:
@@ -176,7 +177,7 @@ class LauncherApp(tk.Tk):
         header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 6))
         titles = ttk.Frame(header)
         titles.pack(side="left", fill="x", expand=True)
-        ttk.Label(titles, text="Back in Service SDK", font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        ttk.Label(titles, text=PROJECT_NAME, font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(titles, text="Telemetrický webserver, multiplayer relay a instalace UE4SS.").pack(anchor="w")
         ttk.Label(titles, textvariable=self.version_var).pack(anchor="w")
         self.launch_btn = self._make_icon_button(
@@ -876,7 +877,7 @@ class LauncherApp(tk.Tk):
     def _bg_fail(self, exc: Exception) -> None:
         self.set_busy(False)
         self.status_var.set(str(exc))
-        messagebox.showerror("Back in Service SDK", str(exc), parent=self)
+        messagebox.showerror(PROJECT_NAME, str(exc), parent=self)
 
     def _install(self) -> None:
         status = inspect_install()

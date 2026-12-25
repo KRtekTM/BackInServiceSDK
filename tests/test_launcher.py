@@ -1,7 +1,7 @@
 import pytest
 from types import SimpleNamespace
 
-from bis_telemetry import GAME_STEAM_BUILD, __version__
+from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
 from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
@@ -26,7 +26,7 @@ def test_launcher_window_builds() -> None:
     app = LauncherApp()
     try:
         app.update_idletasks()
-        assert app.title() == "Back in Service SDK"
+        assert app.title() == PROJECT_NAME
         assert app._icon_path is not None
         assert app._icon_path.name == "bis-sdk.ico"
         assert app._icon_path.is_file()
