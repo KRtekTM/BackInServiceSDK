@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import MP_SCHEMA
-from .mapdata import lonlat_to_world, world_to_lonlat
+from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
 from .ipc import RemotePipeServer
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
+DEMO_OFFSET_CM = 4500.0
 
 
 def now_ms() -> int:
@@ -109,20 +110,77 @@ def extract_local_state(
     }
 
 
-def demo_peer_state(local: dict[str, Any], now: float | None = None) -> dict[str, Any]:
+def demo_track_distance(train: dict[str, Any]) -> float | None:
+    distance = _as_float(train.get("wheel_distance_front"))
+    if distance is None:
+        distance = _as_float(train.get("spline_length_front"))
+    if distance is None:
+        return None
+    length = _as_float(train.get("spline_length_front"))
+    ahead = distance + DEMO_OFFSET_CM
+    if length is None or ahead <= max(0.0, length - 400.0):
+        return ahead
+    behind = distance - DEMO_OFFSET_CM
+    if behind >= 0:
+        return behind
+    return distance
+
+
+def _world_xyz(value: Any) -> tuple[float, float, float | None] | None:
+    if isinstance(value, Vec3):
+        if value.x is None or value.y is None:
+            return None
+        return (float(value.x), float(value.y), None if value.z is None else float(value.z))
+    if isinstance(value, dict):
+        x = _as_float(value.get("x"))
+        y = _as_float(value.get("y"))
+        if x is None or y is None:
+            return None
+        return (x, y, _as_float(value.get("z")))
+    if isinstance(value, (tuple, list)) and len(value) >= 2:
+        x = _as_float(value[0])
+        y = _as_float(value[1])
+        if x is None or y is None:
+            return None
+        z = _as_float(value[2]) if len(value) > 2 else None
+        return (x, y, z)
+    return None
+
+
+def demo_peer_state(
+    local: dict[str, Any],
+    now: float | None = None,
+    track_world: Callable[[str | None, float | None], Any] | None = None,
+) -> dict[str, Any]:
     stamp = time.time() if now is None else now
     train = dict(local.get("train") or {})
-    lon = _as_float(train.get("map_lon"))
-    lat = _as_float(train.get("map_lat"))
-    if lon is not None:
-        train["map_lon"] = lon + 0.004
-    if lat is not None:
-        train["map_lat"] = lat + 0.0015
-    world = dict(train.get("world_position") or {})
-    mapped = lonlat_to_world(train.get("map_lon"), train.get("map_lat"))
-    if mapped:
-        world = {"x": mapped[0], "y": mapped[1], "z": world.get("z")}
-    train["world_position"] = world
+    local_world = dict(train.get("world_position") or {})
+    distance = demo_track_distance(train)
+    placed = None
+    if track_world is not None and train.get("spline_name") and distance is not None:
+        placed = _world_xyz(track_world(train.get("spline_name"), distance))
+        if placed is not None and abs(placed[0]) <= 1000 and abs(placed[1]) <= 1000:
+            placed = None
+    if placed is None:
+        mapped = world_on_game_track(
+            _as_str(train.get("spline_name")),
+            _as_float(train.get("map_lon")),
+            _as_float(train.get("map_lat")),
+            DEMO_OFFSET_CM,
+        )
+        if mapped:
+            placed = (mapped[0], mapped[1], _as_float(local_world.get("z")))
+    if placed is not None:
+        train["world_position"] = {"x": placed[0], "y": placed[1], "z": placed[2]}
+        mapped_ll = world_to_lonlat(placed[0], placed[1])
+        if mapped_ll:
+            train["map_lon"], train["map_lat"] = mapped_ll
+        if distance is not None:
+            train["wheel_distance_front"] = distance
+    else:
+        train["world_position"] = {"x": None, "y": None, "z": None}
+        train["map_lon"] = None
+        train["map_lat"] = None
     train["consist_id"] = "DEMO"
     train["evc"] = "9999"
     train["name"] = "DEMO_CAB"
@@ -633,12 +691,14 @@ class MpSession:
         relay_port: int | None = None,
         demo: bool = False,
         remote_path: Path | None = None,
+        track_world: Callable[[str | None, float | None], Any] | None = None,
     ) -> None:
         self.reader = reader
         self.name = name
         self.player_id = load_player_id(name)
         self.demo = demo
         self.remote_path = remote_path
+        self.track_world = track_world
         self.remote_pipe = None if remote_path is not None else RemotePipeServer()
         self._lock = threading.Lock()
         self._snapshot = reader()
@@ -673,7 +733,7 @@ class MpSession:
             snapshot = self._snapshot
         peers = [] if self._client is None else list(self._client.peers().values())
         if self.demo:
-            peers.append(demo_peer_state(local))
+            peers.append(demo_peer_state(local, track_world=self.track_world))
         players = self._player_list(local, peers)
         payload = {
             "schema": MP_SCHEMA,

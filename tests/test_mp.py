@@ -2,7 +2,7 @@ import json
 import time
 from pathlib import Path
 
-from bis_telemetry.mapdata import lonlat_to_world, world_to_lonlat
+from bis_telemetry.mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, TrainTelemetry, Vec3
 from bis_telemetry.mp import (
@@ -52,6 +52,49 @@ def test_extract_local_state_ignores_origin_world_position() -> None:
     demo = demo_peer_state(state, now=1.0)
     assert demo["train"]["map_lon"] is None
     assert demo["train"]["map_lat"] is None
+
+
+def test_demo_peer_stays_on_track() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    state = extract_local_state(snapshot, "player-a", "A")
+    demo = demo_peer_state(state, now=1.0)
+    local_lon = state["train"]["map_lon"]
+    local_lat = state["train"]["map_lat"]
+    demo_lon = demo["train"]["map_lon"]
+    demo_lat = demo["train"]["map_lat"]
+    assert demo_lon is not None and demo_lat is not None
+    assert abs(demo_lon - local_lon) < 0.0025
+    assert abs(demo_lat - local_lat) < 0.0025
+    placed = world_on_game_track("RouteSpline_7", local_lon, local_lat, 4500.0)
+    assert placed is not None
+    assert demo["train"]["world_position"]["x"] is not None
+    local_world = lonlat_to_world(local_lon, local_lat)
+    demo_world = lonlat_to_world(demo_lon, demo_lat)
+    assert local_world is not None and demo_world is not None
+    shift = ((demo_world[0] - local_world[0]) ** 2 + (demo_world[1] - local_world[1]) ** 2) ** 0.5
+    assert 1000.0 < shift < 20000.0
+
+
+def test_demo_peer_uses_live_spline_sampler() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    state = extract_local_state(snapshot, "player-a", "A")
+    state["train"]["spline_name"] = "RouteSpline_3"
+    state["train"]["wheel_distance_front"] = 12000.0
+    state["train"]["spline_length_front"] = 28000.0
+
+    def track_world(name: str | None, distance: float | None):
+        assert name == "RouteSpline_3"
+        assert distance == 16500.0
+        return {"x": -305000.0, "y": 874000.0, "z": 9650.0}
+
+    demo = demo_peer_state(state, now=1.0, track_world=track_world)
+    assert demo["train"]["world_position"]["x"] == -305000.0
+    assert demo["train"]["world_position"]["y"] == 874000.0
+    assert demo["train"]["wheel_distance_front"] == 16500.0
+    mapped = world_to_lonlat(-305000.0, 874000.0)
+    assert mapped is not None
+    assert abs(demo["train"]["map_lon"] - mapped[0]) < 1e-9
+    assert abs(demo["train"]["map_lat"] - mapped[1]) < 1e-9
 
 
 def test_relay_broadcasts_between_two_clients() -> None:

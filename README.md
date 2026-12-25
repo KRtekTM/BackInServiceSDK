@@ -117,7 +117,7 @@ Přepínač `--source mock|ue4ss|udp|live` volí zdroj. Výchozí je `live`. V o
 
 ## Prototyp multiplayeru
 
-Hra zůstává single-player. Prototyp posílá stav vaší soupravy přes vlastní relay a u ostatních klientů ukáže cizí vlak na dashboardu. Do světa hry umí UE4SS mod `BisGhost` nakreslit značku, pokud je UE4SS nainstalované.
+Hra zůstává single-player. Prototyp posílá stav vaší soupravy přes vlastní relay a u ostatních klientů ukáže cizí vlak na dashboardu. Do světa hry umí UE4SS mod `BisGhost` vytvořit 3D značku, pokud je UE4SS nainstalované.
 
 Bez druhého počítače:
 
@@ -145,7 +145,16 @@ Stav relace je na `http://127.0.0.1:27100/mp`. Python most posílá vzdálené v
 
 Instalace `BisGhost`: v ovládacím okně zaškrtněte multiplayer ghost a nainstalujte UE4SS. Pak spusťte hru, relay a webserver s připojeným klientem.
 
-Značka ve světě je debug koule nad `world_position`. Cizí souprava se zatím nespawnuje jako plný vlak a nezasahuje do návěstidel ani jízdního řádu.
+Značku lze otestovat i bez druhého klienta: spusťte hru a nastupte do kabiny, potom v repozitáři spusťte:
+
+```powershell
+$env:PYTHONPATH = "src"
+python -m bis_telemetry --source live serve --mp-demo
+```
+
+Demo peer se umístí na aktuální trať hráče.
+
+Značka ve světě je skutečný nekolizní `StaticMeshActor` nad přijatým `world_position` (použije engine Sphere/Cube, případně načtený mesh místního vlaku). Nepoužívá `DrawDebug*`, protože ty jsou v Shipping buildu Unreal vypnuté. Mod odstraní značky po odpojení peerů; v `UE4SS.log` se při úspěchu objeví `visible marker spawned`. Cizí souprava se zatím nespawnuje jako plný vlak a nezasahuje do návěstidel ani jízdního řádu.
 
 ## Ověření
 

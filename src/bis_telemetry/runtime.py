@@ -108,6 +108,7 @@ class BridgeRuntime:
                 relay_host=relay_host if multiplayer else None,
                 relay_port=relay_port if multiplayer else None,
                 demo=demo,
+                track_world=getattr(reader_source, "world_on_spline", None),
             )
             session.start()
             reader = session.latest

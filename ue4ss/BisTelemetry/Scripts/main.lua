@@ -308,8 +308,53 @@ local function find_first(class)
     return nil
 end
 
+local function player_location()
+    local controller = find_first("playerController_C")
+    if not valid(controller) then
+        return nil
+    end
+    local pawn = read_prop(controller, "AcknowledgedPawn") or read_prop(controller, "Pawn")
+    if not valid(pawn) then
+        return nil
+    end
+    return actor_world(pawn)
+end
+
+local function train_spline_world(train)
+    local spline = read_prop(train, "current_splineBP_actor_front")
+    local distance = as_number(read_prop(train, "Front Whell Distance"))
+    if not valid(spline) or distance == nil then
+        return nil
+    end
+    local loc = try_call(function()
+        local component = spline.Spline
+        if component ~= nil and component.GetLocationAtDistanceAlongSpline then
+            return component:GetLocationAtDistanceAlongSpline(distance, 1)
+        end
+        return nil
+    end)
+    local point = vec3_from(loc)
+    if plausible_world(point) then
+        return point
+    end
+    return nil
+end
+
+local function dist2(a, b)
+    if a == nil or b == nil or a.x == nil or b.x == nil or a.y == nil or b.y == nil then
+        return nil
+    end
+    local dx = a.x - b.x
+    local dy = a.y - b.y
+    return dx * dx + dy * dy
+end
+
 local function pick_train()
+    local possessed = nil
+    local nearest = nil
+    local nearest_d = nil
     local fallback = nil
+    local player = player_location()
     for _, class in ipairs(TRAIN_CLASSES) do
         local actors = find_all(class)
         for _, actor in ipairs(actors) do
@@ -318,13 +363,22 @@ local function pick_train()
                     fallback = actor
                 end
                 if as_bool(read_prop(actor, "isPossess?")) then
-                    return actor
+                    possessed = actor
+                end
+                local world = train_spline_world(actor) or actor_world(actor)
+                local d = dist2(world, player)
+                if d ~= nil and (nearest_d == nil or d < nearest_d) then
+                    nearest = actor
+                    nearest_d = d
                 end
             end
         end
-        if fallback ~= nil then
-            return fallback
-        end
+    end
+    if possessed ~= nil then
+        return possessed
+    end
+    if nearest ~= nil and nearest_d ~= nil and nearest_d <= (250000.0 * 250000.0) then
+        return nearest
     end
     return fallback
 end
@@ -458,7 +512,7 @@ local function read_train(train)
     if location ~= nil then
         data.position = location
     end
-    data.world_position = actor_world(train) or location
+    data.world_position = train_spline_world(train) or actor_world(train) or location
     data.consist_id = data.evc or data.name
     local spline = read_prop(train, "current_splineBP_actor_front")
     if valid(spline) then

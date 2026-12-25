@@ -10,7 +10,7 @@ from .ipc import TelemetryPipeServer
 from .live import LiveSource, find_shipping_pid, train_type_for
 from .mapdata import world_to_lonlat
 from .mock import mock_snapshot
-from .model import ConsistVehicle, TelemetrySnapshot
+from .model import ConsistVehicle, TelemetrySnapshot, Vec3
 from .nickname import attach_player_name
 from .paths import telemetry_file
 
@@ -24,6 +24,10 @@ LIVE_TRAIN_FIELDS = (
     "position",
     "map_lon",
     "map_lat",
+    "spline_name",
+    "spline_class",
+    "spline_length_front",
+    "wheel_distance_front",
     "left_door_open",
     "right_door_open",
     "door_open",
@@ -224,6 +228,16 @@ class Ue4ssSource:
         else:
             fallback_consist(snapshot)
         return attach_player_name(snapshot)
+
+    def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
+        self._ensure_live_thread()
+        live = self._live
+        if live is None:
+            return Vec3()
+        try:
+            return live.world_on_spline(spline_name, distance)
+        except Exception:
+            return Vec3()
 
 
 class MockSource:

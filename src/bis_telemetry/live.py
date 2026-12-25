@@ -4,6 +4,7 @@ import ctypes
 import ctypes.wintypes as w
 import math
 import struct
+import threading
 import time
 from typing import Any
 
@@ -292,6 +293,9 @@ class LiveReader:
         self.train_actors: list[int] = []
         self.last_scan = 0.0
         self.spline_cache: dict[int, dict[str, Any]] = {}
+        self._front_spline_actor = 0
+        self._front_spline_name: str | None = None
+        self._lock = threading.Lock()
 
     def close(self) -> None:
         if self.handle:
@@ -328,6 +332,14 @@ class LiveReader:
         return data[0] if data else None
 
     def snapshot(self) -> TelemetrySnapshot:
+        with self._lock:
+            return self._snapshot()
+
+    def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
+        with self._lock:
+            return self._world_on_spline(spline_name, distance)
+
+    def _snapshot(self) -> TelemetrySnapshot:
         now_ms = int(time.time() * 1000)
         try:
             self._ensure_attached()
@@ -352,10 +364,12 @@ class LiveReader:
             self._refresh_names_if_needed()
             self._ensure_objects()
             pawn = self._possessed_pawn()
-            train = self._read_train_actor(pawn) if pawn else TrainTelemetry()
-            trains = self._read_all_trains(pawn)
-            consist = self._read_consist(pawn) if pawn else []
-            hud = self._read_hud(pawn) if pawn else HudTelemetry()
+            train_actor = self._local_train_actor(pawn)
+            train = self._read_train_actor(train_actor) if train_actor else TrainTelemetry()
+            possessed_train = pawn if self._is_train_actor(pawn) else 0
+            trains = self._read_all_trains(possessed_train)
+            consist = self._read_consist(train_actor) if train_actor else []
+            hud = self._read_hud(train_actor) if train_actor else HudTelemetry()
             clock = self._read_clock()
             timetable = self._read_timetable(train)
             player_name = self._read_player_name()
@@ -414,6 +428,8 @@ class LiveReader:
         self.clock_actor = 0
         self.timetable_actor = 0
         self.train_actors = []
+        self._front_spline_actor = 0
+        self._front_spline_name = None
         self._load_fnames()
 
     def _module_base(self, pid: int) -> tuple[int, int]:
@@ -678,6 +694,104 @@ class LiveReader:
                     return pawn
         return 0
 
+    def _is_train_actor(self, actor: int) -> bool:
+        parsed = self._uobj(actor) if actor else None
+        return bool(parsed and parsed.get("class_name") in TRAIN_CLASSES | WAGON_CLASSES)
+
+    def _actor_location(self, actor: int) -> Vec3:
+        parsed = self._uobj(actor) if actor else None
+        if not parsed:
+            return Vec3()
+        props = self._class_props(parsed["class_ptr"])
+        if "RootComponent" not in props:
+            return Vec3()
+        root = self.u64(actor + props["RootComponent"][0])
+        root_obj = self._uobj(root) if root else None
+        if not root_obj:
+            return Vec3()
+        rprops = self._class_props(root_obj["class_ptr"])
+        if "RelativeLocation" not in rprops:
+            return Vec3()
+        return self._vec3(root + rprops["RelativeLocation"][0])
+
+    def _plausible_world(self, point: Vec3) -> bool:
+        return point.x is not None and point.y is not None and (abs(point.x) > 1000 or abs(point.y) > 1000)
+
+    def _player_location(self, pawn: int) -> Vec3:
+        if not pawn:
+            return Vec3()
+        if self._is_train_actor(pawn):
+            parsed = self._uobj(pawn)
+            if parsed:
+                world = self._train_world_position(pawn, self._class_props(parsed["class_ptr"]))
+                if self._plausible_world(world):
+                    return world
+        location = self._actor_location(pawn)
+        return location if self._plausible_world(location) else Vec3()
+
+    def _rendered_train_location(self, actor: int) -> Vec3:
+        parsed = self._uobj(actor) if actor else None
+        if not parsed or parsed.get("class_name") not in TRAIN_CLASSES:
+            return Vec3()
+        world = self._train_world_position(actor, self._class_props(parsed["class_ptr"]))
+        if self._plausible_world(world):
+            return world
+        location = self._actor_location(actor)
+        return location if self._plausible_world(location) else Vec3()
+
+    def _local_train_actor(self, pawn: int) -> int:
+        if self._is_train_actor(pawn):
+            return pawn
+        player = self._player_location(pawn)
+        if player.x is None or player.y is None:
+            return 0
+        best = 0
+        best_dist = None
+        for addr in self.train_actors:
+            parsed = self._uobj(addr)
+            if not parsed or parsed.get("class_name") not in TRAIN_CLASSES:
+                continue
+            location = self._rendered_train_location(addr)
+            if location.x is None or location.y is None:
+                continue
+            dist = math.hypot(location.x - player.x, location.y - player.y)
+            if best_dist is None or dist < best_dist:
+                best_dist = dist
+                best = addr
+        if best and best_dist is not None and best_dist > 250000.0:
+            return 0
+        return best
+
+    def _find_spline_actor(self, spline_name: str, distance: float) -> int:
+        player = self._player_location(self._possessed_pawn())
+        best = 0
+        best_dist = None
+        for addr in self.train_actors:
+            parsed = self._uobj(addr)
+            if not parsed:
+                continue
+            props = self._class_props(parsed["class_ptr"])
+            if "current_splineBP_actor_front" not in props:
+                continue
+            spline_actor = self.u64(addr + props["current_splineBP_actor_front"][0])
+            spline_obj = self._uobj(spline_actor) if spline_actor else None
+            if not spline_obj or spline_obj.get("name") != spline_name:
+                continue
+            sample = self._world_at_spline_distance(spline_actor, float(distance))
+            if sample.x is None or sample.y is None:
+                if best == 0:
+                    best = spline_actor
+                continue
+            if player.x is None or player.y is None:
+                return spline_actor
+            dist = math.hypot(sample.x - player.x, sample.y - player.y)
+            if best_dist is None or dist < best_dist:
+                best_dist = dist
+                best = spline_actor
+        if best and best_dist is not None and best_dist > 500000.0:
+            return 0
+        return best
+
     def _vec3(self, addr: int) -> Vec3:
         data = self.read(addr, 24)
         if len(data) != 24:
@@ -769,6 +883,8 @@ class LiveReader:
         if spline_obj:
             train.spline_name = spline_obj["name"]
             train.spline_class = spline_obj["class_name"]
+            self._front_spline_actor = spline_actor
+            self._front_spline_name = train.spline_name
         if "current_splineBP_actor_back" in tprops:
             back_actor = self.u64(pawn + tprops["current_splineBP_actor_back"][0])
             back_obj = self._uobj(back_actor) if back_actor else None
@@ -965,18 +1081,10 @@ class LiveReader:
             travelled += segment
         return points[-1]
 
-    def _train_world_position(self, actor: int, props: dict[str, tuple[int, int]]) -> Vec3:
-        if "current_splineBP_actor_front" not in props:
-            return Vec3()
-        spline_actor = self.u64(actor + props["current_splineBP_actor_front"][0])
+    def _world_at_spline_distance(self, spline_actor: int, distance: float) -> Vec3:
         geom = self._spline_geom(spline_actor) if spline_actor else None
         if not geom:
             return Vec3()
-        distance = None
-        if "Front Whell Distance" in props:
-            distance = self.f64(actor + props["Front Whell Distance"][0])
-        if distance is None and "Distance Detect Front" in props:
-            distance = self.f32(actor + props["Distance Detect Front"][0])
         point = self._point_at_distance(geom["points"], float(distance or 0.0))
         if point is None:
             return Vec3()
@@ -989,6 +1097,59 @@ class LiveReader:
             wz = float(root.z or 0.0) + lz
             return Vec3(x=wx, y=wy, z=wz)
         return Vec3(x=lx, y=ly, z=lz)
+
+    def _world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
+        if not spline_name or distance is None:
+            return Vec3()
+        try:
+            if (
+                self.handle
+                and self._front_spline_actor
+                and self._front_spline_name == spline_name
+                and self._uobj(self._front_spline_actor)
+            ):
+                cached = self._world_at_spline_distance(self._front_spline_actor, float(distance))
+                player = self._player_location(self._possessed_pawn())
+                if (
+                    cached.x is not None
+                    and cached.y is not None
+                    and (
+                        player.x is None
+                        or player.y is None
+                        or math.hypot(cached.x - player.x, cached.y - player.y) <= 500000.0
+                    )
+                ):
+                    return cached
+            self._ensure_attached()
+        except Exception:
+            self.close()
+            return Vec3()
+        if not self.handle:
+            return Vec3()
+        try:
+            self._refresh_names_if_needed()
+            self._ensure_objects()
+            spline_actor = self._find_spline_actor(spline_name, float(distance))
+            spline_obj = self._uobj(spline_actor) if spline_actor else None
+            if not spline_obj:
+                return Vec3()
+            self._front_spline_actor = spline_actor
+            self._front_spline_name = spline_obj.get("name")
+            return self._world_at_spline_distance(spline_actor, float(distance))
+        except Exception:
+            self.close()
+            return Vec3()
+
+    def _train_world_position(self, actor: int, props: dict[str, tuple[int, int]]) -> Vec3:
+        if "current_splineBP_actor_front" not in props:
+            return Vec3()
+        spline_actor = self.u64(actor + props["current_splineBP_actor_front"][0])
+        distance = None
+        if "Front Whell Distance" in props:
+            distance = self.f64(actor + props["Front Whell Distance"][0])
+        if distance is None and "Distance Detect Front" in props:
+            distance = self.f32(actor + props["Distance Detect Front"][0])
+        return self._world_at_spline_distance(spline_actor, float(distance or 0.0))
 
     def _actor_array(self, addr: int) -> list[int]:
         raw = self.read(addr, 16)
@@ -1165,3 +1326,9 @@ class LiveSource:
         from .nickname import attach_player_name
 
         return attach_player_name(self._reader.snapshot())
+
+    def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
+        return self._reader.world_on_spline(spline_name, distance)
+
+    def close(self) -> None:
+        self._reader.close()
