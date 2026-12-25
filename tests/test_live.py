@@ -61,6 +61,24 @@ def test_consist_marks_8171_cabs_and_wagons() -> None:
     assert ordered[0].train_type == "81-71"
 
 
+def test_consist_order_does_not_flip_when_world_axis_changes() -> None:
+    cars = [
+        ConsistVehicle(name="front", class_name="BP_Train_8171_C", possessed=True),
+        ConsistVehicle(name="middle", class_name="BP_Train_8171_vagon_C"),
+        ConsistVehicle(name="rear", class_name="BP_Train_8171_C"),
+    ]
+    names_by_axis = []
+    for positions in (
+        (Vec3(x=0, y=0), Vec3(x=100, y=0), Vec3(x=200, y=0)),
+        (Vec3(x=0, y=0), Vec3(x=0, y=200), Vec3(x=0, y=100)),
+    ):
+        for car, position in zip(cars, positions):
+            car.position = position
+        names_by_axis.append([item.name for item in annotate_consist(cars.copy())])
+
+    assert names_by_axis == [["front", "middle", "rear"], ["front", "middle", "rear"]]
+
+
 def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> None:
     class Reader:
         _read_consist = LiveReader._read_consist

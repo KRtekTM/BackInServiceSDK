@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import os
 import sys
 import threading
@@ -28,6 +29,28 @@ from .live import find_shipping_pid
 from .nickname import default_player_name, read_save_nickname
 from .preferences import load_launcher_settings, save_launcher_settings
 from .runtime import BridgeRuntime, fetch_json, port_open
+
+
+def _windows_uses_dark_mode() -> bool | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        ) as key:
+            for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
+                try:
+                    uses_light_theme, _ = winreg.QueryValueEx(key, name)
+                except OSError:
+                    continue
+                if uses_light_theme in (0, 1):
+                    return uses_light_theme == 0
+    except (ImportError, OSError):
+        return None
+    return None
 
 
 def _application_icon_path() -> Path | None:
@@ -114,8 +137,34 @@ class LauncherApp(tk.Tk):
         self.geometry(f"{width}x{height}")
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(200, self.refresh_status)
+        if sys.platform == "win32":
+            self.after(1000, self._refresh_button_icon_theme)
 
     def _build(self) -> None:
+        icon_names = (
+            "play",
+            "stop",
+            "install",
+            "uninstall",
+            "refresh",
+            "dashboard",
+            "network",
+            "connect",
+            "disconnect",
+            "profile",
+            "select",
+            "check",
+        )
+        self._icon_mode = "dark" if _windows_uses_dark_mode() is True else "light"
+        self._button_icon_variants = {
+            mode: {
+                name: self._make_button_icon(name, color=color)
+                for name in icon_names
+            }
+            for mode, color in (("light", "#536E82"), ("dark", "#D5E2EB"))
+        }
+        self._button_icons = self._button_icon_variants[self._icon_mode]
+        self._icon_buttons: dict[ttk.Button, str] = {}
         root = ttk.Frame(self)
         root.pack(fill="both", expand=True)
         root.columnconfigure(0, weight=1)
@@ -130,7 +179,12 @@ class LauncherApp(tk.Tk):
         ttk.Label(titles, text="Back in Service SDK", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(titles, text="Telemetrický webserver, multiplayer relay a instalace UE4SS.").pack(anchor="w")
         ttk.Label(titles, textvariable=self.version_var).pack(anchor="w")
-        self.launch_btn = ttk.Button(header, text="Spustit hru", command=self._launch_game)
+        self.launch_btn = self._make_icon_button(
+            header,
+            "Spustit hru",
+            "play",
+            self._launch_game,
+        )
         self.launch_btn.pack(side="right", padx=(12, 0))
 
         status = ttk.LabelFrame(root, text="Stav")
@@ -165,9 +219,19 @@ class LauncherApp(tk.Tk):
         )
         buttons = ttk.Frame(install)
         buttons.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
-        self.install_btn = ttk.Button(buttons, text="Nainstalovat UE4SS", command=self._install)
+        self.install_btn = self._make_icon_button(
+            buttons,
+            "Nainstalovat UE4SS",
+            "install",
+            self._install,
+        )
         self.install_btn.pack(side="left")
-        self.uninstall_btn = ttk.Button(buttons, text="Odinstalovat", command=self._uninstall)
+        self.uninstall_btn = self._make_icon_button(
+            buttons,
+            "Odinstalovat",
+            "uninstall",
+            self._uninstall,
+        )
         self.uninstall_btn.pack(side="left", padx=8)
 
         server = ttk.LabelFrame(root, text="Telemetrický webserver a dashboard")
@@ -193,11 +257,26 @@ class LauncherApp(tk.Tk):
         ttk.Label(source_row, text="auto = UE4SS / live / mock").pack(side="left")
         server_btns = ttk.Frame(server)
         server_btns.grid(row=3, column=0, sticky="ew", padx=10, pady=8)
-        self.server_btn = ttk.Button(server_btns, text="Spustit telemetrický webserver", command=self._toggle_server)
+        self.server_btn = self._make_icon_button(
+            server_btns,
+            "Spustit telemetrický webserver",
+            "play",
+            self._toggle_server,
+        )
         self.server_btn.pack(side="left")
-        self.reload_btn = ttk.Button(server_btns, text="Znovu načíst", command=self._reload_server)
+        self.reload_btn = self._make_icon_button(
+            server_btns,
+            "Znovu načíst",
+            "refresh",
+            self._reload_server,
+        )
         self.reload_btn.pack(side="left", padx=8)
-        self.open_btn = ttk.Button(server_btns, text="Otevřít dashboard", command=self._open_browser)
+        self.open_btn = self._make_icon_button(
+            server_btns,
+            "Otevřít dashboard",
+            "dashboard",
+            self._open_browser,
+        )
         self.open_btn.pack(side="left")
 
         self.relay_group = ttk.LabelFrame(root, text="Multiplayer relay")
@@ -224,7 +303,12 @@ class LauncherApp(tk.Tk):
         self.demo_check.grid(row=3, column=0, sticky="w", padx=10, pady=2)
         relay_btns = ttk.Frame(self.relay_group)
         relay_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
-        self.relay_btn = ttk.Button(relay_btns, text="Spustit multiplayer relay", command=self._toggle_relay)
+        self.relay_btn = self._make_icon_button(
+            relay_btns,
+            "Spustit multiplayer relay",
+            "network",
+            self._toggle_relay,
+        )
         self.relay_btn.pack(side="left")
 
         self.client_group = ttk.LabelFrame(root, text="Multiplayer klient")
@@ -244,15 +328,201 @@ class LauncherApp(tk.Tk):
         name_row.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
         ttk.Label(name_row, text="Přezdívka").pack(side="left")
         ttk.Entry(name_row, textvariable=self.name_var, width=18).pack(side="left", padx=8)
-        ttk.Button(name_row, text="Načíst ze hry", command=self._reload_name).pack(side="left")
+        self.reload_name_btn = self._make_icon_button(
+            name_row,
+            "Načíst ze hry",
+            "profile",
+            self._reload_name,
+        )
+        self.reload_name_btn.pack(side="left")
         client_btns = ttk.Frame(self.client_group)
         client_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
-        self.client_btn = ttk.Button(client_btns, text="Připojit klienta", command=self._toggle_client)
+        self.client_btn = self._make_icon_button(
+            client_btns,
+            "Připojit klienta",
+            "connect",
+            self._toggle_client,
+        )
         self.client_btn.pack(side="left")
 
         footer = ttk.Frame(root)
         footer.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 10))
         ttk.Label(footer, textvariable=self.status_var, wraplength=940).pack(anchor="w")
+
+    def _make_icon_button(
+        self,
+        parent: tk.Misc,
+        text: str,
+        icon_name: str,
+        command: Callable[[], object],
+    ) -> ttk.Button:
+        button = ttk.Button(
+            parent,
+            text=text,
+            image=self._button_icons[icon_name],
+            compound="left",
+            command=command,
+        )
+        self._icon_buttons[button] = icon_name
+        return button
+
+    def _make_button_icon(self, name: str, *, color: str) -> tk.PhotoImage:
+        size = 16
+        pixels: set[tuple[int, int]] = set()
+
+        def dot(x: int, y: int) -> None:
+            if 0 <= x < size and 0 <= y < size:
+                pixels.add((x, y))
+
+        def line(x0: int, y0: int, x1: int, y1: int) -> None:
+            dx = abs(x1 - x0)
+            sx = 1 if x0 < x1 else -1
+            dy = -abs(y1 - y0)
+            sy = 1 if y0 < y1 else -1
+            error = dx + dy
+            while True:
+                dot(x0, y0)
+                if x0 == x1 and y0 == y1:
+                    break
+                doubled = 2 * error
+                if doubled >= dy:
+                    error += dy
+                    x0 += sx
+                if doubled <= dx:
+                    error += dx
+                    y0 += sy
+
+        def rectangle(x0: int, y0: int, x1: int, y1: int, *, filled: bool = False) -> None:
+            if filled:
+                for y in range(y0, y1 + 1):
+                    for x in range(x0, x1 + 1):
+                        dot(x, y)
+                return
+            line(x0, y0, x1, y0)
+            line(x1, y0, x1, y1)
+            line(x1, y1, x0, y1)
+            line(x0, y1, x0, y0)
+
+        def circle(cx: int, cy: int, radius: int) -> None:
+            outer = radius * radius
+            inner = (radius - 1) * (radius - 1)
+            for y in range(cy - radius, cy + radius + 1):
+                for x in range(cx - radius, cx + radius + 1):
+                    distance = (x - cx) ** 2 + (y - cy) ** 2
+                    if inner <= distance <= outer:
+                        dot(x, y)
+
+        if name == "play":
+            for y in range(3, 13):
+                half_width = min(y - 3, 12 - y)
+                for x in range(4, 5 + half_width * 2):
+                    dot(x, y)
+        elif name == "stop":
+            rectangle(4, 4, 11, 11, filled=True)
+        elif name == "install":
+            line(8, 2, 8, 9)
+            line(5, 6, 8, 9)
+            line(8, 9, 11, 6)
+            line(2, 11, 2, 14)
+            line(2, 14, 13, 14)
+            line(13, 14, 13, 11)
+            line(2, 11, 5, 11)
+            line(10, 11, 13, 11)
+        elif name == "uninstall":
+            line(3, 4, 12, 4)
+            line(6, 2, 9, 2)
+            line(6, 2, 6, 4)
+            line(9, 2, 9, 4)
+            line(4, 5, 5, 13)
+            line(11, 5, 10, 13)
+            line(5, 13, 10, 13)
+            line(6, 7, 6, 11)
+            line(8, 7, 8, 11)
+            line(10, 7, 10, 11)
+        elif name == "refresh":
+            line(4, 4, 11, 4)
+            line(11, 4, 11, 7)
+            line(11, 4, 9, 2)
+            line(11, 4, 13, 2)
+            line(12, 11, 5, 11)
+            line(5, 11, 5, 8)
+            line(5, 11, 3, 13)
+            line(5, 11, 7, 13)
+        elif name == "dashboard":
+            rectangle(2, 2, 13, 13)
+            line(2, 5, 13, 5)
+            line(4, 11, 6, 9)
+            line(6, 9, 8, 10)
+            line(8, 10, 11, 7)
+            line(11, 7, 12, 7)
+        elif name == "network":
+            line(4, 4, 8, 8)
+            line(12, 4, 8, 8)
+            line(4, 12, 8, 8)
+            line(12, 12, 8, 8)
+            rectangle(1, 1, 5, 5)
+            rectangle(10, 1, 14, 5)
+            rectangle(1, 10, 5, 14)
+            rectangle(10, 10, 14, 14)
+            rectangle(7, 7, 9, 9, filled=True)
+        elif name in {"connect", "disconnect"}:
+            rectangle(4, 5, 10, 10)
+            line(6, 2, 6, 5)
+            line(9, 2, 9, 5)
+            line(7, 10, 7, 13)
+            line(7, 13, 10, 13)
+            line(10, 13, 10, 11)
+            if name == "connect":
+                line(12, 8, 12, 12)
+                line(10, 10, 14, 10)
+            else:
+                line(11, 8, 14, 11)
+                line(14, 8, 11, 11)
+        elif name == "profile":
+            circle(7, 4, 2)
+            line(3, 13, 3, 11)
+            line(3, 11, 5, 9)
+            line(5, 9, 9, 9)
+            line(9, 9, 11, 11)
+            line(11, 11, 11, 13)
+            line(3, 13, 11, 13)
+        elif name == "select":
+            rectangle(2, 2, 6, 6)
+            rectangle(2, 9, 6, 13)
+            line(8, 4, 13, 4)
+            line(8, 11, 13, 11)
+            line(3, 4, 4, 5)
+            line(4, 5, 6, 2)
+            line(3, 11, 4, 12)
+            line(4, 12, 6, 9)
+        elif name == "check":
+            line(3, 8, 6, 11)
+            line(6, 11, 13, 4)
+        else:
+            raise ValueError(f"Unknown launcher button icon: {name}")
+
+        image = tk.PhotoImage(master=self, width=size, height=size)
+        for x, y in pixels:
+            image.put(color, to=(x, y))
+        return image
+
+    def _set_button_icon(self, button: ttk.Button, name: str) -> None:
+        self._icon_buttons[button] = name
+        button.configure(image=self._button_icons[name], compound="left")
+
+    def _refresh_button_icon_theme(self) -> None:
+        if not self.winfo_exists():
+            return
+        uses_dark_mode = _windows_uses_dark_mode()
+        if uses_dark_mode is not None:
+            mode = "dark" if uses_dark_mode else "light"
+            if mode != self._icon_mode:
+                self._icon_mode = mode
+                self._button_icons = self._button_icon_variants[mode]
+                for button, name in tuple(self._icon_buttons.items()):
+                    button.configure(image=self._button_icons[name], compound="left")
+        if sys.platform == "win32":
+            self.after(1000, self._refresh_button_icon_theme)
 
     def set_busy(self, busy: bool, message: str | None = None) -> None:
         self.busy = busy
@@ -348,32 +618,41 @@ class LauncherApp(tk.Tk):
         )
         if not installed:
             install_button_text = "Nainstalovat UE4SS"
+            install_button_icon = "install"
             install_action_available = telemetry_selected or ghost_selected
         elif stale_telemetry or stale_ghost:
             install_button_text = "Aktualizovat skripty: " + self._mod_names(stale_telemetry, stale_ghost)
+            install_button_icon = "refresh"
             install_action_available = True
         elif not telemetry_selected and not ghost_selected:
             install_button_text = "Vyberte skript k instalaci"
+            install_button_icon = "select"
             install_action_available = False
         elif missing_selected and removal_selected:
             install_button_text = "Upravit výběr skriptů"
+            install_button_icon = "select"
             install_action_available = True
         elif missing_selected:
             install_button_text = "Doinstalovat: " + self._mod_names(
                 telemetry_selected and not telemetry_installed,
                 ghost_selected and not ghost_installed,
             )
+            install_button_icon = "install"
             install_action_available = True
         elif removal_selected:
             install_button_text = "Upravit výběr skriptů"
+            install_button_icon = "select"
             install_action_available = True
         elif unknown_selected:
             install_button_text = "Přeinstalovat vybrané skripty"
+            install_button_icon = "refresh"
             install_action_available = True
         else:
             install_button_text = "Vybrané skripty jsou aktuální"
+            install_button_icon = "check"
             install_action_available = False
         self.install_btn.configure(text=install_button_text)
+        self._set_button_icon(self.install_btn, install_button_icon)
         self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
         if self.busy:
             for button in (
@@ -395,10 +674,13 @@ class LauncherApp(tk.Tk):
         self.server_btn.configure(
             text="Vypnout telemetrický webserver" if self.runtime.running else "Spustit telemetrický webserver"
         )
+        self._set_button_icon(self.server_btn, "stop" if self.runtime.running else "play")
         self.relay_btn.configure(
             text="Vypnout multiplayer relay" if self.runtime.relay_running else "Spustit multiplayer relay"
         )
+        self._set_button_icon(self.relay_btn, "stop" if self.runtime.relay_running else "network")
         self.client_btn.configure(text="Odpojit klienta" if self.mp_var.get() else "Připojit klienta")
+        self._set_button_icon(self.client_btn, "disconnect" if self.mp_var.get() else "connect")
 
     @staticmethod
     def _mod_names(telemetry: bool, ghost: bool) -> str:

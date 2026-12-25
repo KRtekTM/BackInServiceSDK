@@ -65,6 +65,9 @@
     body.editing .layout-column { min-height: 120px; padding: 8px; border: 1px dashed var(--line); border-radius: 10px; }
     body.editing .layout-column.drop-target { background: color-mix(in srgb, var(--accent) 8%, transparent); }
     body.editing .column-tools { display: flex; }
+    /* Reset layout button: visible only in edit mode */
+    body:not(.editing) #resetLayout { display: none; }
+    body.editing #resetLayout { display: inline-block; }
     .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 0 var(--shadow); }
     .panel.dragging { opacity: .55; }
     .panel-head {

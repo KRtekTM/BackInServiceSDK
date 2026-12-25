@@ -2,7 +2,12 @@
 -- Reads remote player state and draws static car copies plus a world-space player label.
 -- This does not spawn a second drivable consist and does not replicate the original game.
 
-local INTERVAL_MS = 50
+local INTERVAL_MS = 33
+local PEER_INTERPOLATION_DELAY_MS = 120
+local PEER_MAX_EXTRAPOLATION_MS = 500
+local MAX_PEER_SAMPLES = 8
+local MAX_GHOST_SPEED_CM_S = 6000.0
+local REMOTE_READ_INTERVAL_MS = 50
 local MARKER_Z_OFFSET = 250.0
 local MARKER_SCALE = 1.0
 local PEER_LOSS_GRACE_MS = 1500
@@ -14,6 +19,7 @@ local LABEL_WORLD_SIZE = 130.0
 local MAX_STATIC_MESH_PARTS = 48
 local MAX_TEMPLATE_ACTORS = 24
 local MAX_CHILD_ACTOR_DEPTH = 3
+local MAX_CONSIST_TEMPLATE_DEPTH = 4
 local LOCATION_EPSILON_CM = 1.0
 local ROTATION_EPSILON_DEG = 0.1
 local TEMPLATE_SOURCE_CLASSES = {
@@ -51,11 +57,13 @@ local skeletal_mesh_component_class_retry_ms = 0
 local child_actor_component_class = nil
 local child_actor_component_class_retry_ms = 0
 local fallback_template_actor = nil
-local fallback_template = nil
-local fallback_template_retry_ms = 0
+local fallback_templates = {}
+local fallback_template_retry_ms = {}
 local warnings = {}
 local last_payload_ms = 0
 local last_monotonic_ms = 0
+local next_remote_read_ms = 0
+local last_remote_payload = nil
 
 local function now_ms()
     local ok, value = pcall(function()
@@ -652,21 +660,106 @@ local function actor_object_name(actor)
     return tostring(actor)
 end
 
+local function actor_class_name(actor)
+    if not valid(actor) then return nil end
+    local ok, class = pcall(function() return actor:GetClass() end)
+    if not ok or not valid(class) then return nil end
+    local name_ok, name = pcall(function() return class:GetName() end)
+    if name_ok and name ~= nil then return tostring(name) end
+    return nil
+end
+
+local function consist_actors(actor)
+    local collection = member(actor, "Vagons")
+    if collection == nil then collection = member(actor, "parent_Vagons") end
+    local actors = {}
+    for _, candidate in ipairs(array_items(collection, 16)) do
+        if valid(candidate) and candidate ~= actor then
+            actors[#actors + 1] = candidate
+        end
+    end
+    return actors
+end
+
+local function is_wagon_class(class_name)
+    return type(class_name) == "string" and class_name:lower():find("vagon", 1, true) ~= nil
+end
+
+local function template_family(class_name)
+    if type(class_name) ~= "string" then return nil end
+    local lowered = class_name:lower()
+    if lowered:find("8171", 1, true) then return "8171" end
+    if lowered:find("8172", 1, true) then return "8172" end
+    if lowered:find("master_tm", 1, true) or lowered:find("train_master_base", 1, true) then
+        return "ecs"
+    end
+    return nil
+end
+
+local function select_consist_template_actor(actors, role, expected_class)
+    local candidates = {}
+    for index, actor in ipairs(actors) do
+        if valid(actor) then
+            local class_name = actor_class_name(actor)
+            candidates[#candidates + 1] = { actor = actor, index = index, class_name = class_name }
+        end
+    end
+    if #candidates == 0 then return nil end
+
+    if type(expected_class) == "string" then
+        local matching = {}
+        for _, candidate in ipairs(candidates) do
+            if candidate.class_name == expected_class then
+                matching[#matching + 1] = candidate
+            end
+        end
+        if #matching > 0 then candidates = matching end
+    end
+
+    if role == "wagon" then
+        for _, candidate in ipairs(candidates) do
+            if is_wagon_class(candidate.class_name) then return candidate.actor end
+        end
+        -- A train-level Blueprint can own the complete consist. Use one
+        -- interior car as its reusable template, never the whole consist tree.
+        return candidates[math.floor(#candidates / 2) + 1].actor
+    end
+
+    for _, candidate in ipairs(candidates) do
+        if not is_wagon_class(candidate.class_name) then return candidate.actor end
+    end
+    return candidates[1].actor
+end
+
 local function components_by_class(actor, component_class)
     if not valid(actor) or not valid(component_class) then return {} end
+    local items, seen = {}, {}
+    local function add(collection)
+        for _, component in ipairs(array_items(collection, 512)) do
+            if valid(component) and not seen[component] then
+                seen[component] = true
+                items[#items + 1] = component
+            end
+        end
+    end
+    local function add_one(component)
+        if valid(component) and not seen[component] then
+            seen[component] = true
+            items[#items + 1] = component
+        end
+    end
+
     local ok, components = pcall(function() return actor:K2_GetComponentsByClass(component_class) end)
-    local items = ok and array_items(components, 512) or {}
-    if #items > 0 then return items end
+    if ok then add(components) end
     -- K2_GetComponentsByClass is the Blueprint wrapper, but some UE4SS/game
     -- builds expose the ScriptName instead.
     ok, components = pcall(function() return actor:GetComponentsByClass(component_class) end)
-    items = ok and array_items(components, 512) or {}
-    if #items > 0 then return items end
+    if ok then add(components) end
     ok, components = pcall(function() return actor:GetComponentByClass(component_class) end)
-    if ok and valid(components) then return { components } end
+    if ok then add_one(components) end
     ok, components = pcall(function() return actor:K2_GetComponentByClass(component_class) end)
-    if ok and valid(components) then return { components } end
-    return {}
+    if ok then add_one(components) end
+    return items
 end
 
 local function collect_static_mesh_components(actor, path, depth, seen_actors, seen_components, out)
@@ -805,8 +898,44 @@ local function make_component_template(actor, component, component_key, anchor, 
     }
 end
 
-local function make_car_template(actor)
+local function make_car_template(actor, role, expected_class, depth, seen_actors)
     if not valid(actor) then return nil end
+    depth = tonumber(depth) or 0
+    seen_actors = seen_actors or {}
+    if seen_actors[actor] then return nil end
+    seen_actors[actor] = true
+
+    local consist = consist_actors(actor)
+    if #consist > 1 then
+        if depth >= MAX_CONSIST_TEMPLATE_DEPTH then
+            warn_once(
+                "template-consist-depth-" .. actor_object_name(actor),
+                "a multi-car train template could not be reduced to one car; refusing to duplicate the complete consist."
+            )
+            return nil
+        end
+        local source_car = select_consist_template_actor(consist, role, expected_class)
+        if source_car then
+            local isolated = make_car_template(source_car, role, expected_class, depth + 1, seen_actors)
+            if isolated then
+                isolated.source_actor = source_car
+                print(string.format(
+                    "[BisGhost] isolated %s template from multi-car actor %s to car %s (%s)",
+                    role or "cab",
+                    actor_object_name(actor),
+                    actor_object_name(source_car),
+                    actor_class_name(source_car) or "unknown class"
+                ))
+                return isolated
+            end
+        end
+        warn_once(
+            "template-consist-unresolved-" .. actor_object_name(actor),
+            "a multi-car train Blueprint did not expose an individual car template; the whole consist will not be reused as one car."
+        )
+        return nil
+    end
+
     local components = {}
     collect_static_mesh_components(
         actor,
@@ -878,82 +1007,98 @@ local function loaded_actors(class_name)
     return actors
 end
 
-local function get_fallback_car_template(actor)
+local function get_fallback_car_template(actor, role, expected_class)
     if not valid(actor) then return nil end
+    role = role == "wagon" and "wagon" or "cab"
+    local family = template_family(expected_class)
+    local fallback_key = role .. "|" .. (family or "generic")
     if fallback_template_actor ~= actor then
         fallback_template_actor = actor
-        fallback_template = nil
-        fallback_template_retry_ms = 0
+        fallback_templates = {}
+        fallback_template_retry_ms = {}
     end
-    if type(fallback_template) == "table" and type(fallback_template.parts) == "table"
-        and #fallback_template.parts > 0 and valid(fallback_template.parts[1].mesh) then
-        return fallback_template
+    local cached = fallback_templates[fallback_key]
+    if type(cached) == "table" and type(cached.parts) == "table"
+        and #cached.parts > 0 and valid(cached.parts[1].mesh) then
+        return cached
     end
-    if now_ms() < fallback_template_retry_ms then return nil end
-    fallback_template_retry_ms = now_ms() + 5000
+    if now_ms() < (fallback_template_retry_ms[fallback_key] or 0) then return nil end
+    fallback_template_retry_ms[fallback_key] = now_ms() + 5000
     -- Prefer loaded individual-car actors over the world_ready() context: the
     -- latter can be a train-level actor whose child tree spans the whole train.
     local seen = { [actor] = true }
     for _, class_name in ipairs(TEMPLATE_SOURCE_CLASSES) do
-        for _, candidate in ipairs(loaded_actors(class_name)) do
-            if valid(candidate) and not seen[candidate] then
-                seen[candidate] = true
-                local template = make_car_template(candidate)
-                if template then
-                    template.is_fallback = true
-                    print(string.format(
-                        "[BisGhost] using %d static mesh parts from loaded car %s (%s) as a ghost template fallback",
-                        #template.parts,
-                        actor_object_name(candidate),
-                        class_name
-                    ))
-                    fallback_template = template
-                    return fallback_template
+        local compatible = family == nil or template_family(class_name) == family
+        if compatible then
+            for _, candidate in ipairs(loaded_actors(class_name)) do
+                if valid(candidate) and not seen[candidate] then
+                    seen[candidate] = true
+                    local template = make_car_template(candidate, role, class_name)
+                    if template then
+                        template.is_fallback = true
+                        print(string.format(
+                            "[BisGhost] using %d static mesh parts from loaded %s car %s (%s) as a ghost template fallback",
+                            #template.parts,
+                            role,
+                            actor_object_name(candidate),
+                            class_name
+                        ))
+                        fallback_templates[fallback_key] = template
+                        return template
+                    end
                 end
             end
         end
     end
     -- world_ready() can still be the only usable actor for an unlisted class.
-    fallback_template = make_car_template(actor)
-    if fallback_template then
-        fallback_template.is_fallback = true
+    local context_class = actor_class_name(actor)
+    if family == nil or template_family(context_class) == family then
+        fallback_templates[fallback_key] = make_car_template(actor, role, expected_class)
+    end
+    if fallback_templates[fallback_key] then
+        fallback_templates[fallback_key].is_fallback = true
         print(string.format(
-            "[BisGhost] using %d static mesh parts from fallback actor %s",
-            #fallback_template.parts,
+            "[BisGhost] using %d static mesh parts from fallback %s car actor %s",
+            #fallback_templates[fallback_key].parts,
+            role,
             actor_object_name(actor)
         ))
-        return fallback_template
+        return fallback_templates[fallback_key]
     end
-    warn_once("fallback-template-missing", "no static car template was found among loaded train actors; only the small diagnostic marker can be shown until one becomes available.")
-    return fallback_template
+    warn_once("fallback-template-missing-" .. fallback_key,
+        "no static " .. role .. " car template from family " .. tostring(family or "unknown")
+            .. " was found among loaded train actors; only the small diagnostic marker can be shown until one becomes available.")
+    return nil
 end
 
-local function get_car_template(class_name, fallback_actor)
+local function get_car_template(class_name, fallback_actor, role)
+    role = role == "wagon" and "wagon" or "cab"
     if type(class_name) ~= "string" or class_name == "" then
-        return get_fallback_car_template(fallback_actor)
+        return get_fallback_car_template(fallback_actor, role, nil)
     end
-    local cached = car_templates[class_name]
+    local cache_key = class_name .. "|" .. role
+    local cached = car_templates[cache_key]
     if type(cached) == "table" and type(cached.parts) == "table" and #cached.parts > 0 then
         if cached.is_fallback and (cached.source_actor ~= fallback_actor
-            or now_ms() >= (car_template_retry_ms[class_name] or 0)) then
-            car_templates[class_name] = nil
+            or now_ms() >= (car_template_retry_ms[cache_key] or 0)) then
+            car_templates[cache_key] = nil
             cached = nil
         end
     end
     if type(cached) == "table" and type(cached.parts) == "table" and #cached.parts > 0 then
         if valid(cached.parts[1].mesh) then return cached end
-        car_templates[class_name] = nil
+        car_templates[cache_key] = nil
     end
-    if now_ms() < (car_template_retry_ms[class_name] or 0) then
+    if now_ms() < (car_template_retry_ms[cache_key] or 0) then
         return nil
     end
-    car_template_retry_ms[class_name] = now_ms() + 5000
+    car_template_retry_ms[cache_key] = now_ms() + 5000
     local candidates = loaded_actors(class_name)
     local best_template = nil
     local best_count = 0
     for _, actor in ipairs(candidates) do
         if valid(actor) then
-            local template = make_car_template(actor)
+            local template = make_car_template(actor, role, class_name)
             local part_count = type(template) == "table" and type(template.parts) == "table" and #template.parts or 0
             if part_count > best_count then
                 best_template = template
@@ -962,25 +1107,26 @@ local function get_car_template(class_name, fallback_actor)
         end
     end
     if best_template then
-        car_templates[class_name] = best_template
+        car_templates[cache_key] = best_template
         print(string.format(
-            "[BisGhost] loaded %d static mesh parts for car template %s",
+            "[BisGhost] loaded %d static mesh parts for %s car template %s",
             best_count,
+            role,
             class_name
         ))
         return best_template
     end
-    local fallback = get_fallback_car_template(fallback_actor)
+    local fallback = get_fallback_car_template(fallback_actor, role, class_name)
     if fallback then
         fallback.source_actor = fallback_actor
-        car_templates[class_name] = fallback
+        car_templates[cache_key] = fallback
         return fallback
     end
     warn_once(
         "car-template-" .. class_name,
         string.format(
             "no static-mesh template for %s (loaded actors: %d); see preceding template-component warnings. The diagnostic marker is not a car representation.",
-            class_name,
+            class_name .. " (" .. role .. ")",
             #candidates
         )
     )
@@ -1149,8 +1295,12 @@ local function normalize_consist(peer)
         end
         local possessed = nil
         if type(car.possessed) == "boolean" then possessed = car.possessed end
-        local role = type(car.role) == "string" and car.role or nil
+        local role = (car.role == "cab" or car.role == "wagon") and car.role or nil
+        if not role then
+            role = index > 1 and index < count and "wagon" or "cab"
+        end
         cars[#cars + 1] = {
+            name = type(car.name) == "string" and car.name or nil,
             class_name = class_name,
             possessed = possessed,
             role = role,
@@ -1166,11 +1316,177 @@ local function normalize_consist(peer)
     return cars
 end
 
+local function copy_sample_car(car)
+    local point = car.world_position
+    local rotation = car.rotation
+    return {
+        name = car.name,
+        class_name = car.class_name,
+        possessed = car.possessed,
+        role = car.role,
+        world_position = point and { x = point.x, y = point.y, z = point.z } or nil,
+        rotation = rotation and {
+            pitch = rotation.pitch,
+            yaw = rotation.yaw,
+            roll = rotation.roll,
+        } or nil,
+    }
+end
+
+local function copy_sample_cars(cars)
+    local out = {}
+    for index, car in ipairs(cars) do out[index] = copy_sample_car(car) end
+    return out
+end
+
+local function same_sample_cars(left, right)
+    if #left ~= #right then return false end
+    for index, car in ipairs(left) do
+        local other = right[index]
+        if not other or car.class_name ~= other.class_name then return false end
+        local point, other_point = car.world_position, other.world_position
+        if (point == nil) ~= (other_point == nil) then return false end
+        if point and other_point and (
+            point.x ~= other_point.x or point.y ~= other_point.y or point.z ~= other_point.z
+        ) then
+            return false
+        end
+    end
+    return true
+end
+
+local function remember_peer_sample(ghost, peer, cars, now)
+    local token = tonumber(peer.received_ms) or tonumber(peer.timestamp_ms)
+    local samples = ghost.samples
+    if type(samples) ~= "table" then
+        samples = {}
+        ghost.samples = samples
+    end
+    local latest = samples[#samples]
+    if token ~= nil and token == ghost.last_sample_token then return end
+    if token == nil and latest and same_sample_cars(cars, latest.cars) then return end
+
+    local sample_time = now
+    if latest and sample_time <= latest.at_ms then sample_time = latest.at_ms + 1 end
+    samples[#samples + 1] = { at_ms = sample_time, cars = copy_sample_cars(cars) }
+    if token ~= nil then ghost.last_sample_token = token end
+    while #samples > MAX_PEER_SAMPLES do table.remove(samples, 1) end
+end
+
+local function interpolate_number(left, right, amount)
+    if left == nil then return right end
+    if right == nil then return left end
+    return left + (right - left) * amount
+end
+
+local function interpolate_angle(left, right, amount)
+    if left == nil then return right end
+    if right == nil then return left end
+    return left + angle_delta(right, left) * amount
+end
+
+local function interpolate_sample_cars(current, left, right, amount, extrapolate)
+    amount = math.max(0.0, amount)
+    if not extrapolate then amount = math.min(1.0, amount) end
+    local out = {}
+    for index, car in ipairs(current) do
+        local rendered = copy_sample_car(car)
+        local a, b = left[index], right[index]
+        local same_car = a and b and a.class_name == b.class_name
+            and (car.class_name == nil or car.class_name == a.class_name)
+        if same_car then
+            local from, to = a.world_position, b.world_position
+            if from and to then
+                rendered.world_position = {
+                    x = interpolate_number(from.x, to.x, amount),
+                    y = interpolate_number(from.y, to.y, amount),
+                    z = interpolate_number(from.z, to.z, amount),
+                }
+            end
+            local from_rotation, to_rotation = a.rotation, b.rotation
+            if from_rotation and to_rotation then
+                rendered.rotation = {
+                    pitch = interpolate_angle(from_rotation.pitch, to_rotation.pitch, amount),
+                    yaw = interpolate_angle(from_rotation.yaw, to_rotation.yaw, amount),
+                    roll = interpolate_angle(from_rotation.roll, to_rotation.roll, amount),
+                }
+            end
+        end
+        out[#out + 1] = rendered
+    end
+    return out
+end
+
+local function interpolated_peer_cars(ghost, peer, cars, now)
+    remember_peer_sample(ghost, peer, cars, now)
+    local samples = ghost.samples or {}
+    if #samples < 2 then return cars end
+
+    local render_at = now - PEER_INTERPOLATION_DELAY_MS
+    if render_at <= samples[1].at_ms then
+        return interpolate_sample_cars(cars, samples[1].cars, samples[1].cars, 0.0)
+    end
+    for index = 1, #samples - 1 do
+        local left, right = samples[index], samples[index + 1]
+        if render_at <= right.at_ms then
+            local duration = right.at_ms - left.at_ms
+            local amount = duration > 0 and (render_at - left.at_ms) / duration or 1.0
+            return interpolate_sample_cars(cars, left.cars, right.cars, amount)
+        end
+    end
+
+    local left, right = samples[#samples - 1], samples[#samples]
+    local duration = right.at_ms - left.at_ms
+    local ahead = math.min(math.max(0, render_at - right.at_ms), PEER_MAX_EXTRAPOLATION_MS)
+    local amount = duration > 0 and (1.0 + ahead / duration) or 1.0
+    return interpolate_sample_cars(cars, left.cars, right.cars, amount, true)
+end
+
+local function limit_peer_motion(ghost, cars, now)
+    local previous = ghost.rendered_cars
+    local delta_ms = previous and math.max(0, math.min(now - (ghost.rendered_at_ms or now), 100)) or 0
+    local max_distance = MAX_GHOST_SPEED_CM_S * delta_ms / 1000.0
+    local max_rotation = 360.0 * delta_ms / 1000.0
+    local rendered = {}
+    for index, car in ipairs(cars) do
+        local current = copy_sample_car(car)
+        local old = previous and previous[index] or nil
+        if old and old.class_name == current.class_name then
+            local from, to = old.world_position, current.world_position
+            if from and to then
+                local dx, dy, dz = to.x - from.x, to.y - from.y, to.z - from.z
+                local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+                if distance > max_distance and distance > 0 then
+                    local amount = max_distance / distance
+                    current.world_position = {
+                        x = from.x + dx * amount,
+                        y = from.y + dy * amount,
+                        z = from.z + dz * amount,
+                    }
+                end
+            end
+            if old.rotation and current.rotation then
+                for _, axis in ipairs({ "pitch", "yaw", "roll" }) do
+                    local delta = angle_delta(current.rotation[axis], old.rotation[axis])
+                    if math.abs(delta) > max_rotation then
+                        current.rotation[axis] = old.rotation[axis]
+                            + (delta < 0 and -max_rotation or max_rotation)
+                    end
+                end
+            end
+        end
+        rendered[index] = current
+    end
+    ghost.rendered_cars = copy_sample_cars(rendered)
+    ghost.rendered_at_ms = now
+    return rendered
+end
+
 local function car_transform(car, fallback_actor)
     local anchor = car.world_position
     if not anchor or not plausible_world(anchor.x, anchor.y) then return nil end
     local rotation = car.rotation or { pitch = 0, yaw = 0, roll = 0 }
-    local template = get_car_template(car.class_name, fallback_actor)
+    local template = get_car_template(car.class_name, fallback_actor, car.role)
     if not template then return nil end
     return template, rotation
 end
@@ -1481,6 +1797,8 @@ end
 local function update_peer(world, context, key, peer, ghost, now)
     local train = type(peer.train) == "table" and peer.train or {}
     local cars = normalize_consist(peer)
+    cars = interpolated_peer_cars(ghost, peer, cars, now)
+    cars = limit_peer_motion(ghost, cars, now)
     local label_text = tostring(peer.name or peer.player_id or key)
     local label_ok, label_error = pcall(function()
         update_label(world, ghost, label_text, peer_label_location(train, cars), now)
@@ -1534,13 +1852,25 @@ local function update_peer(world, context, key, peer, ghost, now)
 end
 
 local function tick()
-    local payload = read_remote()
     local now = now_ms()
-    if type(payload) ~= "table" then
-        if now - last_payload_ms > DATA_LOSS_TIMEOUT_MS then clear_ghosts() end
+    local payload = last_remote_payload
+    if now >= next_remote_read_ms then
+        local fresh = read_remote()
+        now = now_ms()
+        next_remote_read_ms = now + REMOTE_READ_INTERVAL_MS
+        if type(fresh) == "table" then
+            payload = fresh
+            last_remote_payload = fresh
+            last_payload_ms = now
+        end
+    end
+    if type(payload) ~= "table" or now - last_payload_ms > DATA_LOSS_TIMEOUT_MS then
+        if now - last_payload_ms > DATA_LOSS_TIMEOUT_MS then
+            clear_ghosts()
+            last_remote_payload = nil
+        end
         return
     end
-    last_payload_ms = now
     local peers = type(payload.peers) == "table" and payload.peers or {}
     if #peers == 0 and type(payload.players) == "table" then
         for _, player in ipairs(payload.players) do

@@ -18,7 +18,9 @@ from .paths import mp_player_id_file, mp_remote_file, sdk_home
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
-MP_STATE_INTERVAL_S = 0.1
+MP_STATE_INTERVAL_S = 0.05
+MP_CLIENT_IO_POLL_S = 0.02
+MAX_RELAY_OUTBOUND_BYTES = 4_000_000
 DEMO_OFFSET_CM = 4500.0
 DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
 DEMO_ECS_CAR_COUNT = 3
@@ -425,7 +427,7 @@ class MpRelay:
                 continue
             except OSError:
                 break
-            client.settimeout(0.3)
+            client.setblocking(False)
             with self._lock:
                 self._clients[client] = {
                     "player_id": None,
@@ -434,29 +436,75 @@ class MpRelay:
                     "seen": time.time(),
                     "address": f"{addr[0]}:{addr[1]}",
                     "buffer": LineBuffer(),
+                    "outbound": [],
+                    "outbound_bytes": 0,
+                    "closing": False,
                 }
             threading.Thread(target=self._client_loop, args=(client,), daemon=True).start()
 
     def _client_loop(self, client: socket.socket) -> None:
         try:
             while not self._stop.is_set():
-                try:
-                    data = client.recv(65536)
-                except TimeoutError:
-                    self._drop_stale()
-                    continue
-                except OSError:
-                    break
-                if not data:
-                    break
                 with self._lock:
                     info = self._clients.get(client)
-                if info is None:
+                    if info is None or info.get("closing"):
+                        break
+                    has_outbound = bool(info["outbound"])
+                try:
+                    readable, writable, _ = select.select(
+                        [client], [client] if has_outbound else [], [], MP_CLIENT_IO_POLL_S
+                    )
+                except OSError:
+                    if self._stop.is_set():
+                        break
+                    continue
+
+                if client in readable:
+                    try:
+                        data = client.recv(65536)
+                    except BlockingIOError:
+                        data = None
+                    except OSError:
+                        break
+                    if data == b"":
+                        break
+                    if data:
+                        with self._lock:
+                            info = self._clients.get(client)
+                            messages = [] if info is None else info["buffer"].feed(data)
+                        for message in messages:
+                            self._handle(client, message)
+
+                if client in writable and not self._flush_client(client):
                     break
-                for message in info["buffer"].feed(data):
-                    self._handle(client, message)
         finally:
             self._drop_client(client)
+
+    def _flush_client(self, client: socket.socket) -> bool:
+        """Send queued relay data without blocking other clients on a slow peer."""
+        with self._lock:
+            info = self._clients.get(client)
+            if info is None or info.get("closing"):
+                return False
+            outbound = info["outbound"]
+            if not outbound:
+                return True
+            frame = outbound[0]
+            data = frame["data"]
+            offset = frame["offset"]
+            try:
+                sent = client.send(memoryview(data)[offset:])
+            except BlockingIOError:
+                return True
+            except OSError:
+                return False
+            if sent <= 0:
+                return False
+            frame["offset"] += sent
+            info["outbound_bytes"] -= sent
+            if frame["offset"] >= len(data):
+                outbound.pop(0)
+            return True
 
     def _handle(self, client: socket.socket, message: dict[str, Any]) -> None:
         kind = message.get("type")
@@ -549,25 +597,38 @@ class MpRelay:
         return peers
 
     def _broadcast_locked(self, payload: dict[str, Any], exclude: socket.socket | None = None) -> None:
-        dead: list[socket.socket] = []
         for client in self._clients:
             if client is exclude:
                 continue
             if not self._send_locked(client, payload):
-                dead.append(client)
-        for client in dead:
-            self._clients.pop(client, None)
-            try:
-                client.close()
-            except OSError:
-                pass
+                info = self._clients.get(client)
+                if info is not None:
+                    info["closing"] = True
 
     def _send_locked(self, client: socket.socket, payload: dict[str, Any]) -> bool:
-        try:
-            client.sendall(encode_message(payload))
-            return True
-        except OSError:
+        info = self._clients.get(client)
+        if info is None or info.get("closing"):
             return False
+        data = encode_message(payload)
+        outbound = info["outbound"]
+        kind = payload.get("type")
+        player_id = _as_str(payload.get("player_id"))
+
+        # Position updates are snapshots, not events. If this recipient is
+        # behind, replace its unsent snapshot from that player rather than
+        # making it replay a queue of stale positions after it becomes writable.
+        if kind == "state" and player_id:
+            for index in range(len(outbound) - 1, -1, -1):
+                frame = outbound[index]
+                if frame["type"] == "state" and frame["player_id"] == player_id and frame["offset"] == 0:
+                    info["outbound_bytes"] -= len(frame["data"])
+                    del outbound[index]
+
+        if info["outbound_bytes"] + len(data) > MAX_RELAY_OUTBOUND_BYTES:
+            return False
+        outbound.append({"data": data, "offset": 0, "type": kind, "player_id": player_id})
+        info["outbound_bytes"] += len(data)
+        return True
 
     def _drop_client(self, client: socket.socket) -> None:
         with self._lock:
@@ -740,7 +801,7 @@ class MpClient:
                 phase = "wait for relay"
                 try:
                     readable, writable, _ = select.select(
-                        [sock], [sock] if tx_data is not None else [], [], 0.1
+                        [sock], [sock] if tx_data is not None else [], [], MP_CLIENT_IO_POLL_S
                     )
                 except (OSError, ValueError) as exc:
                     if self._stop.is_set():

@@ -218,12 +218,9 @@ def train_type_for(class_name: str | None) -> str | None:
 
 
 def annotate_consist(vehicles: list[ConsistVehicle]) -> list[ConsistVehicle]:
-    located = [item for item in vehicles if item.position.x is not None and item.position.y is not None]
-    if len(located) >= 2:
-        xs = [float(item.position.x) for item in located]
-        ys = [float(item.position.y) for item in located]
-        axis = 0 if (max(xs) - min(xs)) >= (max(ys) - min(ys)) else 1
-        vehicles.sort(key=lambda item: (item.position.x if axis == 0 else item.position.y) or 0.0)
+    # Vagons is already an ordered consist array. Sorting it by whichever
+    # world-space axis happens to be dominant reorders every car when a train
+    # rounds a bend, which makes replicated mesh slots cross and snap.
     possessed_index = next((i for i, item in enumerate(vehicles) if item.possessed), None)
     if possessed_index is not None and possessed_index > len(vehicles) / 2:
         vehicles.reverse()

@@ -153,6 +153,51 @@ def test_relay_broadcasts_between_two_clients() -> None:
         relay.stop()
 
 
+def test_relay_coalesces_backlogged_state_without_blocking_on_peer_socket() -> None:
+    class SlowSocket:
+        def send(self, _data: bytes) -> int:
+            raise AssertionError("relay broadcasts must only enqueue; client sockets flush asynchronously")
+
+    relay = MpRelay("127.0.0.1", 0)
+    slow = SlowSocket()
+    relay._clients[slow] = {  # type: ignore[index]
+        "player_id": "slow-peer",
+        "name": "Slow peer",
+        "state": None,
+        "seen": time.time(),
+        "address": "test",
+        "buffer": None,
+        "outbound": [],
+        "outbound_bytes": 0,
+        "closing": False,
+    }
+
+    with relay._lock:
+        relay._broadcast_locked(
+            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 1}
+        )
+        relay._broadcast_locked(
+            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 2}
+        )
+
+    queued = relay._clients[slow]["outbound"]  # type: ignore[index]
+    assert len(queued) == 1
+    assert json.loads(queued[0]["data"].decode("utf-8"))["position"] == 2
+    assert relay._clients[slow]["outbound_bytes"] == len(queued[0]["data"])  # type: ignore[index]
+
+    # A frame that has already started must finish before the replacement so
+    # the recipient's newline-delimited stream cannot become corrupted.
+    with relay._lock:
+        queued[0]["offset"] = 3
+        relay._clients[slow]["outbound_bytes"] -= 3  # type: ignore[index]
+        relay._broadcast_locked(
+            {"schema": "bis.mp.v1", "type": "state", "player_id": "moving-peer", "position": 3}
+        )
+    assert len(queued) == 2
+    assert queued[0]["offset"] == 3
+    assert json.loads(queued[1]["data"].decode("utf-8"))["position"] == 3
+
+
 def test_mp_client_coalesces_concurrent_state_publications() -> None:
     class UnexpectedWriterSocket:
         def __init__(self) -> None:

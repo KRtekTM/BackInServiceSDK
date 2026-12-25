@@ -7,6 +7,10 @@ from bis_telemetry.launcher import LauncherApp, parse_http_port
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
 
+def _button_image_names(button) -> tuple[str, ...]:
+    return tuple(str(name) for name in button.cget("image"))
+
+
 def test_parse_http_port() -> None:
     assert parse_http_port("27100") == 27100
     assert parse_http_port(" 27121 ") == 27121
@@ -34,6 +38,20 @@ def test_launcher_window_builds() -> None:
         assert app.launch_btn.cget("text") == "Spustit hru"
         assert app.relay_btn.cget("text") == "Spustit multiplayer relay"
         assert app.client_btn.cget("text") == "Připojit klienta"
+        icon_buttons = (
+            app.launch_btn,
+            app.install_btn,
+            app.uninstall_btn,
+            app.server_btn,
+            app.reload_btn,
+            app.open_btn,
+            app.relay_btn,
+            app.client_btn,
+            app.reload_name_btn,
+        )
+        for button in icon_buttons:
+            assert button.cget("image")
+            assert str(button.cget("compound")) == "left"
         assert app.demo_check.master.cget("text") == "Multiplayer relay"
         app._sync_controls()
         assert str(app.reload_btn.cget("state")) == "disabled"
@@ -172,6 +190,7 @@ def test_install_button_names_and_updates_only_stale_components(monkeypatch) -> 
 
         app._sync_controls(status)
         assert app.install_btn.cget("text") == "Aktualizovat skripty: multiplayer"
+        assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert str(app.install_btn.cget("state")) == "normal"
         assert "Zastaralé skripty: multiplayer." in app.mod_scripts_var.get()
 
@@ -179,12 +198,14 @@ def test_install_button_names_and_updates_only_stale_components(monkeypatch) -> 
         status.ghost_mod_outdated = False
         app._sync_controls(status)
         assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie"
+        assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert "Zastaralé skripty: telemetrie." in app.mod_scripts_var.get()
 
         status.ghost_mod_outdated = True
         status.telemetry_mod_outdated = True
         app._sync_controls(status)
         assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie + multiplayer"
+        assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert "Zastaralé skripty: telemetrie + multiplayer." in app.mod_scripts_var.get()
 
         status.telemetry_mod_outdated = False
@@ -251,3 +272,73 @@ def test_launcher_restores_and_saves_network_preferences(monkeypatch, tmp_path) 
     finally:
         if app is not None:
             app.destroy()
+
+
+def test_running_controls_update_their_icons_with_their_labels(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        status = SimpleNamespace(
+            game_found=True,
+            game_running=False,
+            ue4ss_installed=True,
+            telemetry_mod=True,
+            ghost_mod=True,
+            telemetry_mod_outdated=False,
+            ghost_mod_outdated=False,
+        )
+
+        app.runtime.httpd = None
+        app.runtime.relay = None
+        app.mp_var.set(False)
+        app._sync_controls(status)
+        assert _button_image_names(app.server_btn) == (str(app._button_icons["play"]),)
+        assert _button_image_names(app.relay_btn) == (str(app._button_icons["network"]),)
+        assert _button_image_names(app.client_btn) == (str(app._button_icons["connect"]),)
+        assert _button_image_names(app.install_btn) == (str(app._button_icons["check"]),)
+
+        app.runtime.httpd = object()
+        app.runtime.relay = object()
+        app.mp_var.set(True)
+        app._sync_controls(status)
+        assert app.server_btn.cget("text") == "Vypnout telemetrický webserver"
+        assert _button_image_names(app.server_btn) == (str(app._button_icons["stop"]),)
+        assert app.relay_btn.cget("text") == "Vypnout multiplayer relay"
+        assert _button_image_names(app.relay_btn) == (str(app._button_icons["stop"]),)
+        assert app.client_btn.cget("text") == "Odpojit klienta"
+        assert _button_image_names(app.client_btn) == (str(app._button_icons["disconnect"]),)
+    finally:
+        app.destroy()
+
+
+def test_button_icons_switch_between_light_and_dark_palettes(monkeypatch) -> None:
+    theme = {"dark": False}
+    monkeypatch.setattr(
+        "bis_telemetry.launcher._windows_uses_dark_mode",
+        lambda: theme["dark"],
+    )
+    app = LauncherApp()
+    try:
+        monkeypatch.setattr(app, "after", lambda *_args: None)
+        assert app._icon_mode == "light"
+        light_pixel = app._button_icon_variants["light"]["play"].get(4, 3)
+        dark_pixel = app._button_icon_variants["dark"]["play"].get(4, 3)
+        assert light_pixel != dark_pixel
+
+        theme["dark"] = True
+        app._refresh_button_icon_theme()
+        assert app._icon_mode == "dark"
+        for button, icon_name in app._icon_buttons.items():
+            assert _button_image_names(button) == (
+                str(app._button_icon_variants["dark"][icon_name]),
+            )
+
+        theme["dark"] = False
+        app._refresh_button_icon_theme()
+        assert app._icon_mode == "light"
+        for button, icon_name in app._icon_buttons.items():
+            assert _button_image_names(button) == (
+                str(app._button_icon_variants["light"][icon_name]),
+            )
+    finally:
+        app.destroy()
