@@ -46,6 +46,17 @@ def test_extract_local_state_has_consist_and_spline() -> None:
     assert state["consist"][0]["rotation"]["y"] == 90.0
 
 
+def test_extract_local_state_includes_player_avatar() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    state = extract_local_state(snapshot, "player-a", "A")
+    avatar = state["player_avatar"]
+    assert avatar["class_name"] == "BP_FirstPersonCharacter_C"
+    assert avatar["mode"] == "onfoot"
+    assert avatar["is_in_train"] is False
+    assert avatar["world_position"]["x"] is not None
+    assert avatar["rotation"]["y"] == 90.0
+
+
 def test_extract_local_state_ignores_origin_world_position() -> None:
     snapshot = TelemetrySnapshot(
         schema="bis.telemetry.v1",
@@ -147,6 +158,60 @@ def test_relay_broadcasts_between_two_clients() -> None:
         assert names == {"prvni", "druhy"}
         assert all(item["player_id"] for item in roster)
         assert any(item["has_state"] and item["name"] == "prvni" for item in roster)
+    finally:
+        first.stop()
+        second.stop()
+        relay.stop()
+
+
+def test_relay_assigns_world_authority_to_first_connected_client() -> None:
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    first = MpClient("127.0.0.1", relay.port, "world-host", "Host")
+    second = MpClient("127.0.0.1", relay.port, "world-guest", "Guest")
+    first.start()
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not first.connected:
+            time.sleep(0.05)
+        assert first.is_world_authority()
+        second.start()
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not second.connected:
+            time.sleep(0.05)
+        assert second.connected
+        assert not second.is_world_authority()
+
+        first.publish_world(
+            {
+                "epoch": first.world_epoch(),
+                "game_time_sec": 57600.0,
+                "metro_open": True,
+                "signals": [],
+                "gates": [],
+            }
+        )
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and second.world_state() is None:
+            time.sleep(0.05)
+        world = second.world_state()
+        assert world is not None
+        assert world["selected_host_id"] == "world-host"
+        assert world["game_time_sec"] == 57600.0
+        assert world["metro_open"] is True
+
+        second.publish_world(
+            {
+                "epoch": second.world_epoch(),
+                "game_time_sec": 1.0,
+                "metro_open": False,
+                "signals": [],
+                "gates": [],
+            }
+        )
+        time.sleep(0.35)
+        assert first.world_state() is None
+        assert second.world_state()["game_time_sec"] == 57600.0
     finally:
         first.stop()
         second.stop()

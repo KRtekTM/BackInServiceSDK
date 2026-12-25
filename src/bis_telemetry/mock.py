@@ -8,6 +8,7 @@ from .model import (
     ClockTelemetry,
     ConsistVehicle,
     HudTelemetry,
+    PlayerAvatarTelemetry,
     TelemetrySnapshot,
     TimetableTelemetry,
     TrainTelemetry,
@@ -154,5 +155,18 @@ def mock_snapshot(now: float | None = None, shift: float = 0.0) -> TelemetrySnap
             delays={"MOCK_STATION": "0"},
         ),
         clock=ClockTelemetry(current_time=clock, metro_open=True),
+        player_avatar=PlayerAvatarTelemetry(
+            name="BP_FirstPersonCharacter_C_1",
+            class_name="BP_FirstPersonCharacter_C",
+            mode="onfoot",
+            is_in_train=False,
+            is_sitting=False,
+            position=Vec3(
+                x=None if world is None else world[0] + 500.0,
+                y=None if world is None else world[1] - 400.0,
+                z=10.0,
+            ),
+            rotation=Vec3(x=0.0, y=90.0, z=0.0),
+        ),
         notes=["Mock values for hardware development. Units are not game-verified."],
     )

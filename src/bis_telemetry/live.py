@@ -13,6 +13,7 @@ from .model import (
     ClockTelemetry,
     ConsistVehicle,
     HudTelemetry,
+    PlayerAvatarTelemetry,
     TelemetrySnapshot,
     TimetableTelemetry,
     TrainTelemetry,
@@ -372,6 +373,7 @@ class LiveReader:
             clock = self._read_clock()
             timetable = self._read_timetable(train)
             player_name = self._read_player_name()
+            player_avatar = self._read_player_avatar(pawn)
             notes = [
                 "Rychlosti speed/current_speed/absolute_speed/speedometer/desired_speed/positive_speed jsou v km/h; speed_cm_s je surová hodnota Speed.",
                 "Poloha je z train_location; u zadní kabiny se XY srovná podle vozů soupravy.",
@@ -395,6 +397,7 @@ class LiveReader:
                 timetable=timetable,
                 clock=clock,
                 player_name=player_name,
+                player_avatar=player_avatar,
                 notes=notes,
             )
         except Exception as exc:  # noqa: BLE001
@@ -713,6 +716,22 @@ class LiveReader:
             return Vec3()
         return self._vec3(root + rprops["RelativeLocation"][0])
 
+    def _actor_rotation(self, actor: int) -> Vec3:
+        parsed = self._uobj(actor) if actor else None
+        if not parsed:
+            return Vec3()
+        props = self._class_props(parsed["class_ptr"])
+        if "RootComponent" not in props:
+            return Vec3()
+        root = self.u64(actor + props["RootComponent"][0])
+        root_obj = self._uobj(root) if root else None
+        if not root_obj:
+            return Vec3()
+        rprops = self._class_props(root_obj["class_ptr"])
+        if "RelativeRotation" not in rprops:
+            return Vec3()
+        return self._vec3(root + rprops["RelativeRotation"][0])
+
     def _plausible_world(self, point: Vec3) -> bool:
         return point.x is not None and point.y is not None and (abs(point.x) > 1000 or abs(point.y) > 1000)
 
@@ -727,6 +746,45 @@ class LiveReader:
                     return world
         location = self._actor_location(pawn)
         return location if self._plausible_world(location) else Vec3()
+
+    def _read_player_avatar(self, pawn: int) -> PlayerAvatarTelemetry:
+        parsed = self._uobj(pawn) if pawn else None
+        if not parsed:
+            return PlayerAvatarTelemetry()
+        props = self._class_props(parsed["class_ptr"])
+        class_name = parsed.get("class_name")
+        is_train = self._is_train_actor(pawn)
+        if is_train:
+            mode = "cab"
+        elif class_name == "BP_FirstPersonCharacter_C":
+            mode = "onfoot"
+        else:
+            mode = "unknown"
+
+        position = self._player_location(pawn)
+        if is_train:
+            rotation = self._read_train_actor(pawn).rotation
+        else:
+            rotation = self._actor_rotation(pawn)
+
+        in_train = None
+        sitting = None
+        if not is_train:
+            if "isInTrain" in props and props["isInTrain"][1] >= 1:
+                value = self.u8(pawn + props["isInTrain"][0])
+                in_train = None if value is None else bool(value)
+            if "IsSitting" in props and props["IsSitting"][1] >= 1:
+                value = self.u8(pawn + props["IsSitting"][0])
+                sitting = None if value is None else bool(value)
+        return PlayerAvatarTelemetry(
+            name=parsed.get("name"),
+            class_name=class_name,
+            mode=mode,
+            is_in_train=in_train,
+            is_sitting=sitting,
+            position=position,
+            rotation=rotation,
+        )
 
     def _rendered_train_location(self, actor: int) -> Vec3:
         parsed = self._uobj(actor) if actor else None

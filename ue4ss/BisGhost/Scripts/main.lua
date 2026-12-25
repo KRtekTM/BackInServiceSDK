@@ -42,11 +42,25 @@ local TEMPLATE_SOURCE_CLASSES = {
 local MARKER_ASSETS = {
     "/Engine/BasicShapes/Cube.Cube",
 }
+local AVATAR_BODY_ASSETS = {
+    "/Engine/BasicShapes/Cylinder.Cylinder",
+    "/Engine/BasicShapes/Capsule.Capsule",
+    "/Engine/BasicShapes/Cube.Cube",
+}
+local AVATAR_HEAD_ASSETS = {
+    "/Engine/BasicShapes/Sphere.Sphere",
+    "/Engine/BasicShapes/Cylinder.Cylinder",
+    "/Engine/BasicShapes/Cube.Cube",
+}
 local ghosts = {}
 local car_templates = {}
 local car_template_retry_ms = {}
 local marker_mesh = nil
 local marker_mesh_retry_ms = 0
+local avatar_body_mesh = nil
+local avatar_head_mesh = nil
+local avatar_body_mesh_retry_ms = 0
+local avatar_head_mesh_retry_ms = 0
 local marker_class = nil
 local marker_class_retry_ms = 0
 local text_actor_class = nil
@@ -356,6 +370,36 @@ local function get_marker_mesh()
     return nil
 end
 
+local function get_avatar_body_mesh()
+    if valid(avatar_body_mesh) then return avatar_body_mesh end
+    if now_ms() < avatar_body_mesh_retry_ms then return nil end
+    avatar_body_mesh_retry_ms = now_ms() + 5000
+    for _, path in ipairs(AVATAR_BODY_ASSETS) do
+        avatar_body_mesh = load_asset(path)
+        if valid(avatar_body_mesh) then
+            print("[BisGhost] using avatar body mesh " .. path)
+            return avatar_body_mesh
+        end
+    end
+    warn_once("avatar-body-mesh-missing", "no basic avatar body mesh could be loaded.")
+    return nil
+end
+
+local function get_avatar_head_mesh()
+    if valid(avatar_head_mesh) then return avatar_head_mesh end
+    if now_ms() < avatar_head_mesh_retry_ms then return nil end
+    avatar_head_mesh_retry_ms = now_ms() + 5000
+    for _, path in ipairs(AVATAR_HEAD_ASSETS) do
+        avatar_head_mesh = load_asset(path)
+        if valid(avatar_head_mesh) then
+            print("[BisGhost] using avatar head mesh " .. path)
+            return avatar_head_mesh
+        end
+    end
+    warn_once("avatar-head-mesh-missing", "no basic avatar head mesh could be loaded.")
+    return nil
+end
+
 local function get_marker_class()
     if valid(marker_class) then
         return marker_class
@@ -387,6 +431,8 @@ local function destroy_ghost(key)
     end
     destroy_actor(ghost.marker)
     destroy_actor(ghost.label)
+    destroy_actor(ghost.avatar_body)
+    destroy_actor(ghost.avatar_head)
     for _, slot in pairs(ghost.cars or {}) do
         if type(slot) == "table" then
             if type(slot.parts) == "table" then
@@ -1392,6 +1438,160 @@ local function set_part_transform(slot, transform)
     end
 end
 
+local AVATAR_BODY_SCALE = { X = 0.42, Y = 0.42, Z = 1.65 }
+local AVATAR_HEAD_SCALE = { X = 0.32, Y = 0.32, Z = 0.32 }
+local AVATAR_MAX_SPEED_CM_S = 700.0
+
+local function normalize_player_avatar(peer)
+    local avatar = type(peer.player_avatar) == "table" and peer.player_avatar or {}
+    local position = vector_from(avatar.world_position) or vector_from(avatar.position)
+    if not position or not plausible_world(position.x, position.y) then return nil end
+    local rotation = rotator_from(avatar.rotation) or { pitch = 0, yaw = 0, roll = 0 }
+    return {
+        name = type(avatar.name) == "string" and avatar.name or nil,
+        class_name = type(avatar.class_name) == "string" and avatar.class_name or nil,
+        mode = type(avatar.mode) == "string" and avatar.mode or "unknown",
+        is_in_train = type(avatar.is_in_train) == "boolean" and avatar.is_in_train or nil,
+        is_sitting = type(avatar.is_sitting) == "boolean" and avatar.is_sitting or nil,
+        world_position = position,
+        rotation = rotation,
+    }
+end
+
+local function smooth_player_avatar(ghost, avatar, now)
+    local previous = ghost.avatar_smooth
+    local delta_ms = previous
+        and math.max(0, math.min(now - (ghost.avatar_smooth_at_ms or now), 100))
+        or 0
+    local current = {
+        name = avatar.name,
+        class_name = avatar.class_name,
+        mode = avatar.mode,
+        is_in_train = avatar.is_in_train,
+        is_sitting = avatar.is_sitting,
+        world_position = {
+            x = avatar.world_position.x,
+            y = avatar.world_position.y,
+            z = avatar.world_position.z,
+        },
+        rotation = {
+            pitch = avatar.rotation.pitch,
+            yaw = avatar.rotation.yaw,
+            roll = avatar.rotation.roll,
+        },
+    }
+    if previous and delta_ms > 0 then
+        local from, to = previous.world_position, current.world_position
+        local dx, dy, dz = to.x - from.x, to.y - from.y, to.z - from.z
+        local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        local max_distance = AVATAR_MAX_SPEED_CM_S * delta_ms / 1000.0
+        local frac = 1.0 - math.exp(-delta_ms / 60.0)
+        current.world_position = {
+            x = from.x + dx * frac,
+            y = from.y + dy * frac,
+            z = from.z + dz * frac,
+        }
+        from, to = previous.world_position, current.world_position
+        dx, dy, dz = to.x - from.x, to.y - from.y, to.z - from.z
+        distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+        if distance > max_distance and distance > 0 then
+            local amount = max_distance / distance
+            current.world_position = {
+                x = from.x + dx * amount,
+                y = from.y + dy * amount,
+                z = from.z + dz * amount,
+            }
+        end
+        if previous.rotation and current.rotation then
+            for _, axis in ipairs({ "pitch", "yaw", "roll" }) do
+                current.rotation[axis] = previous.rotation[axis]
+                    + angle_delta(current.rotation[axis], previous.rotation[axis]) * frac
+            end
+        end
+    end
+    ghost.avatar_smooth = current
+    ghost.avatar_smooth_at_ms = now
+    return current
+end
+
+local function update_player_avatar(world, ghost, avatar, now)
+    local body_mesh = get_avatar_body_mesh()
+    if not valid(body_mesh) then return false end
+
+    local rotation = {
+        Pitch = avatar.rotation.pitch,
+        Yaw = avatar.rotation.yaw,
+        Roll = avatar.rotation.roll,
+    }
+    if not valid(ghost.avatar_body) then
+        if now < (ghost.avatar_body_retry_ms or 0) then return false end
+        ghost.avatar_body_retry_ms = now + 1000
+        ghost.avatar_body = create_mesh_actor(
+            world,
+            body_mesh,
+            {
+                X = avatar.world_position.x,
+                Y = avatar.world_position.y,
+                Z = avatar.world_position.z + 90.0,
+            },
+            rotation,
+            AVATAR_BODY_SCALE,
+            nil
+        )
+        ghost.avatar_body_location, ghost.avatar_body_rotation = nil, nil
+        if valid(ghost.avatar_body) then ghost.avatar_body_retry_ms = 0 end
+    end
+    if not valid(ghost.avatar_body) then return false end
+
+    local body_transform = {
+        location = {
+            X = avatar.world_position.x,
+            Y = avatar.world_position.y,
+            Z = avatar.world_position.z + 90.0,
+        },
+        rotation = rotation,
+    }
+    local body_slot = { actor = ghost.avatar_body, location = ghost.avatar_body_location, rotation = ghost.avatar_body_rotation }
+    set_part_transform(body_slot, body_transform)
+    ghost.avatar_body_location, ghost.avatar_body_rotation = body_slot.location, body_slot.rotation
+
+    local head_mesh = get_avatar_head_mesh()
+    if not valid(ghost.avatar_head) then
+        if not valid(head_mesh) then return true end
+        if now < (ghost.avatar_head_retry_ms or 0) then return true end
+        ghost.avatar_head_retry_ms = now + 1000
+        ghost.avatar_head = create_mesh_actor(
+            world,
+            head_mesh,
+            {
+                X = avatar.world_position.x,
+                Y = avatar.world_position.y,
+                Z = avatar.world_position.z + 178.0,
+            },
+            rotation,
+            AVATAR_HEAD_SCALE,
+            nil
+        )
+        ghost.avatar_head_location, ghost.avatar_head_rotation = nil, nil
+        if valid(ghost.avatar_head) then ghost.avatar_head_retry_ms = 0 end
+    end
+    if valid(ghost.avatar_head) then
+        local head_transform = {
+            location = {
+                X = avatar.world_position.x,
+                Y = avatar.world_position.y,
+                Z = avatar.world_position.z + 178.0,
+            },
+            rotation = rotation,
+        }
+        local head_slot = { actor = ghost.avatar_head, location = ghost.avatar_head_location, rotation = ghost.avatar_head_rotation }
+        set_part_transform(head_slot, head_transform)
+        ghost.avatar_head_location, ghost.avatar_head_rotation = head_slot.location, head_slot.rotation
+    end
+    ghost.avatar_last_good_ms = now
+    return true
+end
+
 local function infer_consist_track_yaws(cars)
     for index, car in ipairs(cars) do
         local current = car.world_position
@@ -1800,14 +2000,19 @@ local function update_car(world, fallback_actor, ghost, index, car, now)
     return any_visible or slot_has_actors(slot)
 end
 
-local function peer_label_location(train, cars)
+local function peer_label_location(train, cars, avatar)
     local anchor = nil
-    for _, car in ipairs(cars) do
-        if car.possessed == true then
-            local point = car.world_position
-            if point and plausible_world(point.x, point.y) then
-                anchor = point
-                break
+    if avatar and avatar.world_position and plausible_world(avatar.world_position.x, avatar.world_position.y) then
+        anchor = avatar.world_position
+    end
+    if not anchor then
+        for _, car in ipairs(cars) do
+            if car.possessed == true then
+                local point = car.world_position
+                if point and plausible_world(point.x, point.y) then
+                    anchor = point
+                    break
+                end
             end
         end
     end
@@ -2026,9 +2231,25 @@ local function update_peer(world, context, key, peer, ghost, now)
     local cars = normalize_consist(peer)
     cars = interpolated_peer_cars(ghost, peer, cars, now)
     cars = limit_peer_motion(ghost, cars, now)
+    local avatar = normalize_player_avatar(peer)
+    if avatar then
+        avatar = smooth_player_avatar(ghost, avatar, now)
+        local avatar_ok, avatar_error = pcall(update_player_avatar, world, ghost, avatar, now)
+        if not avatar_ok then
+            warn_once("avatar-update-" .. key, "failed updating the player avatar for " .. tostring(peer.name or peer.player_id or key) .. ": " .. tostring(avatar_error))
+        end
+    elseif valid(ghost.avatar_body) or valid(ghost.avatar_head) then
+        if now - (ghost.avatar_last_good_ms or now) >= TRANSFORM_LOSS_GRACE_MS then
+            destroy_actor(ghost.avatar_body)
+            destroy_actor(ghost.avatar_head)
+            ghost.avatar_body, ghost.avatar_head = nil, nil
+            ghost.avatar_body_location, ghost.avatar_body_rotation = nil, nil
+            ghost.avatar_head_location, ghost.avatar_head_rotation = nil, nil
+        end
+    end
     local label_text = tostring(peer.name or peer.player_id or key)
     local label_ok, label_error = pcall(function()
-        update_label(world, ghost, label_text, peer_label_location(train, cars), now)
+        update_label(world, ghost, label_text, peer_label_location(train, cars, avatar), now)
     end)
     if not label_ok then
         warn_once("label-update-" .. key, "failed updating the player label for " .. label_text .. ": " .. tostring(label_error))
@@ -2111,6 +2332,7 @@ local function tick()
                 peers[#peers + 1] = {
                     player_id = player.player_id,
                     name = player.name,
+                    player_avatar = type(player.player_avatar) == "table" and player.player_avatar or player.train,
                     train = train,
                     consist = type(player.consist) == "table" and player.consist or {},
                 }

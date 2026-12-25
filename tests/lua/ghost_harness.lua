@@ -31,6 +31,9 @@ StaticFindObject = function(path)
         or path == "/Script/Engine.SkeletalMeshComponent" then
         return make_class(path)
     end
+    if path:find("BasicShapes", 1, true) then
+        return { name = "basic_mesh_" .. path:gsub("[^%w]+", "_") }
+    end
     return nil
 end
 
@@ -221,8 +224,11 @@ local function peer_state(stamp, front_x, front_y, yaw)
         '{"peers":[{"player_id":"remote","name":"Remote","timestamp_ms":%d,' ..
         '"train":{"class_name":"%s","wagon_count":3,' ..
         '"world_position":{"x":%d,"y":%d,"z":0},"rotation":{"x":0,"y":%d,"z":0}},' ..
-        '"consist":[%s,%s,%s]}]}',
-        stamp, class_name, front_x, front_y, yaw,
+        '"player_avatar":{"name":"BP_FirstPersonCharacter_C_1","class_name":"BP_FirstPersonCharacter_C",'
+        .. '"mode":"onfoot","is_in_train":false,"is_sitting":false,'
+        .. '"world_position":{"x":%d,"y":%d,"z":100},"rotation":{"x":0,"y":45,"z":0}},'
+        .. '"consist":[%s,%s,%s]}]}',
+        stamp, class_name, front_x, front_y, yaw, front_x + 100, front_y + 100,
         car("front", "cab", front_x, front_y, true),
         car("middle", "wagon", middle_x, front_y, false),
         car("rear", "cab", rear_x, front_y, false)
@@ -234,40 +240,44 @@ assert(type(captured_tick) == "function", "BisGhost did not register its game-th
 
 payload_text = peer_state(1000, 20000, 50000, 0)
 captured_tick()
-assert(#spawned == 6, "one source car template should produce two parts for each of three cars")
+assert(#spawned == 8, "one source car template should produce two parts for each of three cars plus one player avatar")
 for _, actor in ipairs(spawned) do
     assert(actor.StaticMeshComponent.StaticMesh ~= root_mesh,
         "a train-level mesh must not be copied into every per-car ghost slot")
 end
-assert(spawned[1].location.X == 20000, "front body should be anchored at the front car position")
-assert(spawned[2].location.X == 20250, "front chassis should preserve its component offset")
-assert(spawned[2].location.Y == 50000, "source yaw must be removed before applying the remote car yaw")
-assert(spawned[3].location.X == 18000, "middle body should be anchored at the middle car position")
-assert(spawned[5].location.X == 16000, "rear body should be anchored at the rear car position")
-assert(spawned[1].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
-assert(spawned[3].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
+assert(spawned[3].location.X == 20000, "front body should be anchored at the front car position")
+assert(spawned[4].location.X == 20250, "front chassis should preserve its component offset")
+assert(spawned[4].location.Y == 50000, "source yaw must be removed before applying the remote car yaw")
+assert(spawned[5].location.X == 18000, "middle body should be anchored at the middle car position")
+assert(spawned[7].location.X == 16000, "rear body should be anchored at the rear car position")
+assert(spawned[3].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
+assert(spawned[5].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
     "wagon and cab slots should use their role-specific source car templates")
 local function angle_distance(left, right)
     return math.abs((left - right + 180) % 360 - 180)
 end
-assert(angle_distance(spawned[1].rotation.Yaw, 30) < 0.01,
+assert(angle_distance(spawned[3].rotation.Yaw, 30) < 0.01,
     "a component's local yaw must be preserved when source and remote headings differ")
-assert(angle_distance(spawned[2].rotation.Yaw, 0) < 0.01,
+assert(angle_distance(spawned[4].rotation.Yaw, 0) < 0.01,
     "the chassis must inherit the remote car heading, not the template source heading")
+assert(spawned[1].location.X == 20100, "avatar body should be anchored at the peer position")
+assert(spawned[1].location.Z == 190, "avatar body should be lifted above its foot position")
+assert(spawned[2].location.Z == 278, "avatar head should be above the body")
+assert(angle_distance(spawned[1].rotation.Yaw, 45) < 0.01, "avatar should preserve player yaw")
 
 payload_text = peer_state(1100, 20100, 50000, 0)
 current_time = 1100
 captured_tick()
 current_time = 1133
 captured_tick()
-local smoothed_x = spawned[1].location.X
+local smoothed_x = spawned[3].location.X
 assert(smoothed_x > 20000 and smoothed_x < 20100,
     "intermediate game-thread ticks should interpolate between network snapshots")
 
 payload_text = peer_state(3000, 28000, 50000, 0)
 current_time = 3000
 captured_tick()
-local recovered_x = spawned[1].location.X
+local recovered_x = spawned[3].location.X
 assert(recovered_x > smoothed_x and recovered_x - smoothed_x <= 601,
     "a late snapshot must be approached at bounded speed instead of teleporting the consist")
 

@@ -112,6 +112,8 @@ def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) ->
         return sanitize_ue4ss_snapshot(snapshot)
     if live.consist:
         snapshot.consist = live.consist
+    if live.player_avatar and live.player_avatar.position.x is not None:
+        snapshot.player_avatar = live.player_avatar
     if live.trains:
         snapshot.trains = live.trains
     for field in ("class_name", "name", "possessed", "wagon_count"):

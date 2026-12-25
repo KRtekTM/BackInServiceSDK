@@ -83,6 +83,55 @@ def consist_vehicle_state(item: ConsistVehicle) -> dict[str, Any]:
     }
 
 
+def player_avatar_state(item: Any) -> dict[str, Any]:
+    position = vec_dict(getattr(item, "position", None))
+    return {
+        "name": getattr(item, "name", None),
+        "class_name": getattr(item, "class_name", None),
+        "mode": getattr(item, "mode", None),
+        "is_in_train": getattr(item, "is_in_train", None),
+        "is_sitting": getattr(item, "is_sitting", None),
+        "position": position,
+        "world_position": position,
+        "rotation": vec_dict(getattr(item, "rotation", None)),
+    }
+
+
+def clock_time_seconds(value: Any) -> float | None:
+    text = _as_str(value)
+    if not text:
+        return None
+    parts = text.split(":")
+    if len(parts) != 3:
+        return None
+    try:
+        hours, minutes, seconds = (int(part) for part in parts)
+    except ValueError:
+        return None
+    if not (0 <= hours <= 23 and 0 <= minutes <= 59 and 0 <= seconds <= 59):
+        return None
+    return float(hours * 3600 + minutes * 60 + seconds)
+
+
+def world_state_payload(snapshot: TelemetrySnapshot, player_id: str, sequence: int, epoch: int) -> dict[str, Any] | None:
+    game_time = clock_time_seconds(snapshot.clock.current_time)
+    if game_time is None:
+        return None
+    return {
+        "schema": MP_SCHEMA,
+        "type": "world_state",
+        "player_id": player_id,
+        "epoch": epoch,
+        "sequence": sequence,
+        "timestamp_ms": snapshot.timestamp_ms or now_ms(),
+        "game_time_sec": game_time,
+        "metro_open": snapshot.clock.metro_open,
+        # Read-only placeholders until native write APIs are runtime-verified.
+        "signals": [],
+        "gates": [],
+    }
+
+
 def extract_local_state(
     snapshot: TelemetrySnapshot,
     player_id: str,
@@ -111,6 +160,7 @@ def extract_local_state(
         "connected": snapshot.connected,
         "source": snapshot.source,
         "clock": snapshot.clock.current_time,
+        "player_avatar": player_avatar_state(snapshot.player_avatar),
         "train": {
             "consist_id": consist_id,
             "name": train.name,
@@ -157,6 +207,8 @@ _CAR_DYNAMIC_KEYS = (
     "position", "world_position", "map_lon", "map_lat", "rotation",
     "left_door_open", "right_door_open",
 )
+_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
+_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation")
 
 
 def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -169,6 +221,7 @@ def state_static_signature(state: dict[str, Any]) -> str:
     static = {
         "train": _pick(state.get("train"), _TRAIN_STATIC_KEYS),
         "consist": [_pick(car, _CAR_STATIC_KEYS) for car in (state.get("consist") or [])],
+        "player_avatar": _pick(state.get("player_avatar"), _PLAYER_STATIC_KEYS),
     }
     return json.dumps(static, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -177,6 +230,7 @@ def state_dynamic_signature(state: dict[str, Any]) -> str:
     dynamic = {
         "train": _pick(state.get("train"), _TRAIN_DYNAMIC_KEYS),
         "consist": [_pick(car, _CAR_DYNAMIC_KEYS) for car in (state.get("consist") or [])],
+        "player_avatar": _pick(state.get("player_avatar"), _PLAYER_DYNAMIC_KEYS),
     }
     return json.dumps(dynamic, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -187,13 +241,14 @@ def is_dynamic_state(state: dict[str, Any]) -> bool:
 
 def make_dynamic_state(state: dict[str, Any]) -> dict[str, Any]:
     """Strip a full state down to the fields that actually move."""
-    extra = {k: v for k, v in state.items() if k not in {"train", "consist"}}
+    extra = {k: v for k, v in state.items() if k not in {"train", "consist", "player_avatar"}}
     extra.pop("dynamic", None)
     return {
         **extra,
         "dynamic": True,
         "train": _pick(state.get("train"), _TRAIN_DYNAMIC_KEYS),
         "consist": [_pick(car, _CAR_DYNAMIC_KEYS) for car in (state.get("consist") or [])],
+        "player_avatar": _pick(state.get("player_avatar"), _PLAYER_DYNAMIC_KEYS),
     }
 
 
@@ -224,8 +279,11 @@ def merge_peer_state(base: dict[str, Any] | None, incoming: dict[str, Any]) -> d
         for index in range(len(base_cars), len(incoming_cars)):
             cars.append(copy.deepcopy(incoming_cars[index]))
         merged["consist"] = cars
+    merged_player = dict(merged.get("player_avatar") or {})
+    merged_player.update(copy.deepcopy(incoming.get("player_avatar") or {}))
+    merged["player_avatar"] = merged_player
     for key, value in incoming.items():
-        if key not in {"train", "consist", "dynamic"}:
+        if key not in {"train", "consist", "player_avatar", "dynamic"}:
             merged[key] = copy.deepcopy(value)
     merged.pop("dynamic", None)
     return merged
@@ -486,6 +544,8 @@ class MpRelay:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._clients: dict[socket.socket, dict[str, Any]] = {}
+        self._world: dict[str, Any] | None = None
+        self._world_epoch = 0
 
     def start(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -623,6 +683,9 @@ class MpRelay:
                     "player_id": player_id,
                     "peers": self._peer_states_locked(exclude=player_id),
                     "players": self._roster_locked(),
+                    "world": self._world,
+                    "selected_world_host_id": self._selected_world_host_locked(),
+                    "world_epoch": self._world_epoch,
                 }
                 self._send_locked(client, welcome)
                 self._broadcast_locked(
@@ -630,6 +693,21 @@ class MpRelay:
                     exclude=client,
                 )
                 self._broadcast_roster_locked()
+                return
+            if kind == "world_state":
+                player_id = info.get("player_id") or _as_str(message.get("player_id"))
+                if not player_id or player_id != self._selected_world_host_locked():
+                    return
+                epoch = message.get("epoch")
+                if epoch is not None and int(epoch) != self._world_epoch:
+                    return
+                state = copy.deepcopy(message)
+                state["schema"] = MP_SCHEMA
+                state["type"] = "world_state"
+                state["player_id"] = player_id
+                state["selected_host_id"] = player_id
+                self._world = state
+                self._broadcast_locked(state, exclude=client)
                 return
             if kind == "state":
                 player_id = info.get("player_id") or _as_str(message.get("player_id"))
@@ -692,6 +770,12 @@ class MpRelay:
         players.sort(key=lambda item: (str(item.get("name") or ""), str(item.get("player_id") or "")))
         return players
 
+    def _selected_world_host_locked(self) -> str | None:
+        for info in self._clients.values():
+            if info.get("player_id"):
+                return str(info["player_id"])
+        return None
+
     def _broadcast_roster_locked(self) -> None:
         self._broadcast_locked({"schema": MP_SCHEMA, "type": "roster", "players": self._roster_locked()})
 
@@ -751,6 +835,19 @@ class MpRelay:
             info = self._clients.pop(client, None)
             player_id = None if info is None else info.get("player_id")
             if player_id:
+                selected_host = self._selected_world_host_locked()
+                if player_id == selected_host:
+                    self._world_epoch += 1
+                    self._world = None
+                    self._broadcast_locked(
+                        {
+                            "schema": MP_SCHEMA,
+                            "type": "world_host",
+                            "selected_host_id": selected_host,
+                            "world_epoch": self._world_epoch,
+                            "world": None,
+                        }
+                    )
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "leave", "player_id": player_id})
                 self._broadcast_roster_locked()
         try:
@@ -798,6 +895,12 @@ class MpClient:
         self._last_dynamic_sig: str | None = None
         self._last_full_ms = 0.0
         self._last_queued_ms = 0.0
+        self._world: dict[str, Any] | None = None
+        self._world_selected_host_id: str | None = None
+        self._world_epoch = 0
+        self._world_seq = 0
+        self._pending_world: dict[str, Any] | None = None
+        self._last_world_sent: float | None = None
         self.connected = False
         self.last_error: str | None = None
 
@@ -841,6 +944,29 @@ class MpClient:
         with self._lock:
             return [dict(item) for item in self._players.values()]
 
+    def world_state(self) -> dict[str, Any] | None:
+        with self._lock:
+            return copy.deepcopy(self._world) if self._world else None
+
+    def is_world_authority(self) -> bool:
+        with self._lock:
+            return self._world_selected_host_id == self.player_id
+
+    def world_epoch(self) -> int:
+        with self._lock:
+            return self._world_epoch
+
+    def publish_world(self, state: dict[str, Any]) -> None:
+        with self._state_lock:
+            self._world_seq += 1
+            wire = dict(state)
+            wire["schema"] = MP_SCHEMA
+            wire["type"] = "world_state"
+            wire["player_id"] = self.player_id
+            wire["sequence"] = self._world_seq
+            wire["timestamp_ms"] = wire.get("timestamp_ms") or now_ms()
+            self._pending_world = wire
+
     def publish(self, state: dict[str, Any]) -> None:
         # Never let slow network writes block the telemetry reader. Keep only
         # the newest state; the socket-owning thread sends it when writable.
@@ -880,6 +1006,12 @@ class MpClient:
         with self._state_lock:
             state = self._pending_state
             self._pending_state = None
+            return state
+
+    def _take_pending_world(self) -> dict[str, Any] | None:
+        with self._state_lock:
+            state = self._pending_world
+            self._pending_world = None
             return state
 
     def _loop(self) -> None:
@@ -935,7 +1067,15 @@ class MpClient:
                     raise TimeoutError("relay did not send a welcome message")
 
                 if self.connected and tx_data is None:
-                    if last_state_sent is None or now - last_state_sent >= MP_STATE_INTERVAL_S:
+                    if self._pending_world is not None and (
+                        self._last_world_sent is None or now - self._last_world_sent >= 1.0
+                    ):
+                        state = self._take_pending_world()
+                        if state is not None:
+                            tx_data = encode_message(state)
+                            tx_kind = "world_state"
+                            tx_offset = 0
+                    elif last_state_sent is None or now - last_state_sent >= MP_STATE_INTERVAL_S:
                         state = self._take_pending_state()
                         if state is not None:
                             tx_data = encode_message(state)
@@ -1000,6 +1140,8 @@ class MpClient:
                         tx_kind = None
                         if completed_kind == "state":
                             last_state_sent = time.monotonic()
+                        elif completed_kind == "world_state":
+                            self._last_world_sent = time.monotonic()
                         elif completed_kind == "ping":
                             last_ping = time.monotonic()
         except OSError as exc:
@@ -1031,6 +1173,9 @@ class MpClient:
                 self._players.clear()
                 self._peers.clear()
                 self._peer_bases.clear()
+                self._world = None
+                self._world_selected_host_id = None
+                self._world_epoch = 0
 
     def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
@@ -1044,6 +1189,10 @@ class MpClient:
                     self._last_dynamic_sig = None
                     self._last_full_ms = 0.0
                     self._last_queued_ms = 0.0
+                self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
+                self._world_epoch = int(message.get("world_epoch") or 0)
+                if message.get("world"):
+                    self._world = dict(message["world"])
                 for peer in message.get("peers") or []:
                     player_id = _as_str(peer.get("player_id"))
                     if player_id and player_id != self.player_id:
@@ -1054,6 +1203,16 @@ class MpClient:
                             self._peer_bases[player_id] = stored
                         changed = True
                 self._store_players_locked(message.get("players") or [])
+            elif kind == "world_host":
+                self._world_selected_host_id = _as_str(message.get("selected_host_id"))
+                epoch = int(message.get("world_epoch") or 0)
+                if epoch != self._world_epoch:
+                    self._world = None
+                    self._world_epoch = epoch
+                changed = True
+            elif kind == "world_state":
+                self._world = dict(message)
+                changed = True
             elif kind == "roster":
                 self._store_players_locked(message.get("players") or [])
                 changed = True
@@ -1145,6 +1304,8 @@ class MpSession:
         if relay_host and relay_port:
             self._client = MpClient(relay_host, relay_port, self.player_id, self.name)
         self._last_remote_sig: str | None = None
+        self._local_world: dict[str, Any] | None = None
+        self._last_world_publish_ms = 0.0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
@@ -1174,6 +1335,7 @@ class MpSession:
         if self.demo:
             peers.append(demo_peer_state(local, track_world=self.track_world))
         players = self._player_list(local, peers)
+        world = self._local_world or (self._client.world_state() if self._client else None)
         payload = {
             "schema": MP_SCHEMA,
             "session_running": True,
@@ -1187,6 +1349,9 @@ class MpSession:
             "self": local,
             "peers": peers,
             "players": players,
+            "world": world,
+            "world_authority": bool(self._client and self._client.is_world_authority()),
+            "world_epoch": self._client.world_epoch() if self._client else 0,
             "notes": [],
         }
         if self._client and self._client.last_error and not self._client.connected:
@@ -1260,6 +1425,18 @@ class MpSession:
                 self._local = local
             if self._client:
                 self._client.publish(local)
+                now = time.monotonic() * 1000.0
+                if self._client.is_world_authority() and now - self._last_world_publish_ms >= 1000.0:
+                    world = world_state_payload(
+                        snapshot,
+                        self.player_id,
+                        self._client._world_seq + 1,
+                        self._client.world_epoch(),
+                    )
+                    if world is not None:
+                        self._local_world = world
+                        self._client.publish_world(world)
+                        self._last_world_publish_ms = now
             try:
                 payload = self.mp_payload()
                 # Republishing the identical payload every loop only makes

@@ -469,6 +469,62 @@ local function actor_world(actor)
     return nil
 end
 
+local function actor_rotation(actor)
+    local rot = try_call(function()
+        if actor.K2_GetActorRotation then
+            return actor:K2_GetActorRotation()
+        end
+        return nil
+    end)
+    local x = rot and as_number(try_call(function() return rot.Pitch or rot.pitch or rot.X end)) or nil
+    local y = rot and as_number(try_call(function() return rot.Yaw or rot.yaw or rot.Y end)) or nil
+    local z = rot and as_number(try_call(function() return rot.Roll or rot.roll or rot.Z end)) or nil
+    if x == nil and y == nil and z == nil then
+        return nil
+    end
+    return { x = x or 0, y = y or 0, z = z or 0 }
+end
+
+local function read_player_avatar()
+    local controller = find_first("playerController_C")
+    if not valid(controller) then
+        return nil
+    end
+    local pawn = read_prop(controller, "AcknowledgedPawn") or read_prop(controller, "Pawn")
+    if not valid(pawn) then
+        return nil
+    end
+    local pawn_class = class_name(pawn)
+    local is_train = false
+    local is_character = pawn_class == "BP_FirstPersonCharacter_C"
+    for _, train_class in ipairs(TRAIN_CLASSES) do
+        if pawn_class == train_class then
+            is_train = true
+            break
+        end
+    end
+    local mode = is_train and "cab" or (is_character and "onfoot" or "unknown")
+    local rotation = actor_rotation(pawn)
+    local train = nil
+    if is_train then
+        train = read_prop(pawn, "Move_Train_rotator")
+        rotation = rotation or (train and {
+            x = as_number(try_call(function() return train.Pitch or train.pitch or train.X end)),
+            y = as_number(try_call(function() return train.Yaw or train.yaw or train.Y end)),
+            z = as_number(try_call(function() return train.Roll or train.roll or train.Z end)),
+        } or nil)
+    end
+    return {
+        name = actor_name(pawn),
+        class_name = pawn_class,
+        mode = mode,
+        is_in_train = is_train and true or as_bool(read_prop(pawn, "isInTrain")),
+        is_sitting = is_train and nil or as_bool(read_prop(pawn, "IsSitting")),
+        position = actor_world(pawn),
+        rotation = rotation,
+    }
+end
+
 local function read_train(train)
     local data = { class_name = class_name(train), name = actor_name(train) }
     for _, pair in ipairs(TRAIN_PROPS) do
@@ -608,6 +664,7 @@ local function snapshot()
     local timetable = find_first("timetable_C")
     local clock = find_first("GLOBAL_TIME_C")
     local player_name = read_player_name()
+    local player_avatar = read_player_avatar()
     local connected = valid(train) or valid(timetable) or valid(clock)
     if not valid(train) then
         notes[#notes + 1] = "No possessed or matching train actor found."
@@ -631,6 +688,7 @@ local function snapshot()
         timetable = read_timetable(timetable),
         clock = read_clock(clock),
         player_name = player_name,
+        player_avatar = player_avatar,
         notes = notes,
     }
 end

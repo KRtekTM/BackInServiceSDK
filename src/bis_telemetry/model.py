@@ -244,6 +244,32 @@ class ConsistVehicle:
 
 
 @dataclass
+class PlayerAvatarTelemetry:
+    """One remotely rendered player, separate from any controlled train."""
+
+    name: str | None = None
+    class_name: str | None = None
+    mode: str | None = None
+    is_in_train: bool | None = None
+    is_sitting: bool | None = None
+    position: Vec3 = field(default_factory=Vec3)
+    rotation: Vec3 = field(default_factory=Vec3)
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any] | None) -> "PlayerAvatarTelemetry":
+        raw = payload or {}
+        return cls(
+            name=_as_str(raw.get("name")),
+            class_name=_as_str(raw.get("class_name")),
+            mode=_as_str(raw.get("mode")),
+            is_in_train=_as_bool(raw.get("is_in_train")),
+            is_sitting=_as_bool(raw.get("is_sitting")),
+            position=Vec3.from_dict(raw.get("position")),
+            rotation=Vec3.from_dict(raw.get("rotation")),
+        )
+
+
+@dataclass
 class HudTelemetry:
     speed_text: str | None = None
     limit_text: str | None = None
@@ -320,6 +346,7 @@ class TelemetrySnapshot:
     timetable: TimetableTelemetry = field(default_factory=TimetableTelemetry)
     clock: ClockTelemetry = field(default_factory=ClockTelemetry)
     player_name: str | None = None
+    player_avatar: PlayerAvatarTelemetry = field(default_factory=PlayerAvatarTelemetry)
     notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -339,5 +366,6 @@ class TelemetrySnapshot:
             timetable=TimetableTelemetry.from_dict(payload.get("timetable") or {}),
             clock=ClockTelemetry.from_dict(payload.get("clock") or {}),
             player_name=_as_str(payload.get("player_name")),
+            player_avatar=PlayerAvatarTelemetry.from_dict(payload.get("player_avatar")),
             notes=[str(n) for n in (payload.get("notes") or [])],
         )
