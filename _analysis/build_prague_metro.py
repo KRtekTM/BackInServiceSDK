@@ -6,6 +6,14 @@ from pathlib import Path
 ROOT = Path(r"H:\_projects\BackInServiceSDK")
 STATIONS_URL = "https://metroteca.com/data/cities/prague/stations.geojson"
 LINES_URL = "https://metroteca.com/data/cities/prague/lines.geojson"
+RIVERS_URL = (
+    "https://nominatim.openstreetmap.org/search"
+    "?q=Vltava&format=json&polygon_geojson=1&limit=3&accept-language=cs"
+)
+# Map extent (metro bbox, slightly expanded) used to clip the river geometry.
+RIVER_LON_MIN, RIVER_LON_MAX = 14.285, 14.582
+RIVER_LAT_MIN, RIVER_LAT_MAX = 50.024, 50.132
+RIVER_LABEL_TARGET = (14.415, 50.087)
 
 STATION_NAMES = {
     "2": "Skalka",
@@ -77,6 +85,81 @@ def fit(pairs):
     tx = dx - (a * sx - b * sy)
     ty = dy - (b * sx + a * sy)
     return a, b, tx, ty
+
+
+def _in_river_bbox(lon, lat):
+    return RIVER_LON_MIN <= lon <= RIVER_LON_MAX and RIVER_LAT_MIN <= lat <= RIVER_LAT_MAX
+
+
+def _river_crossing(a, b):
+    candidates = []
+    (x1, y1), (x2, y2) = a, b
+    dx, dy = x2 - x1, y2 - y1
+    if dx:
+        for bound in (RIVER_LON_MIN, RIVER_LON_MAX):
+            t = (bound - x1) / dx
+            if 0 < t < 1:
+                candidates.append((t, (bound, y1 + t * dy)))
+    if dy:
+        for bound in (RIVER_LAT_MIN, RIVER_LAT_MAX):
+            t = (bound - y1) / dy
+            if 0 < t < 1:
+                candidates.append((t, (x1 + t * dx, bound)))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
+def _clip_river_linestring(points):
+    segments = []
+    current = []
+    prev = None
+    for pt in points:
+        lon, lat = pt[0], pt[1]
+        if _in_river_bbox(lon, lat):
+            if prev is not None and not _in_river_bbox(*prev):
+                mid = _river_crossing(prev, (lon, lat))
+                if mid is not None and current and current[-1] != list(mid):
+                    current.append([round(mid[0], 7), round(mid[1], 7)])
+            current.append([round(lon, 7), round(lat, 7)])
+        elif prev is not None and _in_river_bbox(*prev):
+            mid = _river_crossing(prev, (lon, lat))
+            if mid is not None:
+                current.append([round(mid[0], 7), round(mid[1], 7)])
+            if len(current) >= 2:
+                segments.append(current)
+            current = []
+        prev = (lon, lat)
+    if len(current) >= 2:
+        segments.append(current)
+    return segments
+
+
+def fetch_rivers():
+    results = fetch_json(RIVERS_URL)
+    geojson = next(
+        r for r in results if r.get("name") == "Vltava" and r.get("osm_type") == "relation"
+    )["geojson"]
+    assert geojson["type"] == "MultiLineString"
+    segments = []
+    for line in geojson["coordinates"]:
+        segments.extend(_clip_river_linestring(line))
+    cleaned = []
+    for seg in segments:
+        out = []
+        for pt in seg:
+            if not out or out[-1] != pt:
+                out.append(pt)
+        if len(out) >= 2:
+            cleaned.append(out)
+    assert cleaned, "no Vltava geometry inside the map extent"
+    label = min(
+        (pt for seg in cleaned for pt in seg),
+        key=lambda pt: (pt[0] - RIVER_LABEL_TARGET[0]) ** 2
+        + (pt[1] - RIVER_LABEL_TARGET[1]) ** 2,
+    )
+    return [{"name": "Vltava", "label": label, "segments": cleaned}]
 
 
 def world_to_lonlat(x, y, a, b, tx, ty):
@@ -159,8 +242,10 @@ def main():
             "coordinates": feature["geometry"]["coordinates"],
         })
 
+    rivers = fetch_rivers()
+
     payload = {
-        "attribution": "Stanice a linky: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje a ID stanic: živé čtení Back in Service 24. 12. 2026.",
+        "attribution": "Stanice, linky a Vltava: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje a ID stanic: živé čtení Back in Service 24. 12. 2026.",
         "transform": {
             "lat0": LAT0,
             "lon0": LON0,
@@ -173,6 +258,7 @@ def main():
             "ty": ty,
         },
         "metro_lines": metro_lines,
+        "rivers": rivers,
         "metro_stations": metro_stations,
         "game_stations": game_stations,
         "game_tracks": game_tracks,

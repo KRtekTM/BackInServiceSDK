@@ -18,6 +18,83 @@ def test_map_contains_prague_and_game_stations() -> None:
     assert payload["game_tracks"]
 
 
+def test_map_contains_vltava_river() -> None:
+    payload = load_map()
+    rivers = payload["rivers"]
+    assert len(rivers) == 1
+    river = rivers[0]
+    assert river["name"] == "Vltava"
+    assert river["label"] is not None
+    segments = river["segments"]
+    assert segments
+    coords = [coord for segment in segments for coord in segment]
+    assert len(coords) >= 20
+    for lon, lat in coords:
+        assert 14.25 <= lon <= 14.62, (lon, lat)
+        assert 50.0 <= lat <= 50.15, (lon, lat)
+    label_lon, label_lat = river["label"]
+    assert 14.25 <= label_lon <= 14.62
+    assert 50.0 <= label_lat <= 50.15
+    assert "Vltava" in payload["attribution"]
+    assert any(
+        abs(coord[0] - 14.41) < 0.06 and abs(coord[1] - 50.08) < 0.06
+        for coord in coords
+    ), "Vltava geometry must pass through central Prague"
+
+
+def test_dashboard_draw_renders_vltava_river() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; skipping the executable dashboard river test.")
+    root = Path(__file__).resolve().parents[1]
+    probe = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const start = script.indexOf("    function draw() {");
+const end = script.indexOf("    function tooltipHtml(train)", start);
+assert(start >= 0 && end > start, "dashboard draw() was not found");
+const strokes = [];
+const texts = [];
+const context = {
+  mapData: {
+    rivers: [{ name: "Vltava", label: [14.45, 50.08], segments: [[[14.44, 50.07], [14.46, 50.09]]] }],
+    metro_lines: [],
+    game_tracks: [],
+    metro_stations: [],
+    game_stations: [],
+  },
+  view: { scale: 80 },
+  canvas: { clientWidth: 1000, clientHeight: 800, width: 1000, height: 800 },
+  ctx: {
+    save() {}, restore() {}, beginPath() {}, rect() {}, clip() {},
+    fillRect() {}, clearRect() {}, setTransform() {},
+    fillText(text) { texts.push(text); },
+    arc() {}, fill() {}, stroke() {},
+  },
+  drawnTrains: [],
+  drag: null,
+  mapPointer: null,
+  themeColors: () => ({ mapBg: "#141414", other: "#3a3a3a", label: "#dfe", station: "#ddd", text: "#9aa", accent: "#75AC40" }),
+  project: (lon, lat) => ({ x: 500 + (lon - 14.45) * 1000, y: 400 - (lat - 50.08) * 1000 }),
+  drawLine: (coords, color, width) => { strokes.push({ coords, color, width }); },
+  mapTrainGroups: () => [],
+};
+vm.createContext(context);
+vm.runInContext(script.slice(start, end) + `
+globalThis.__draw = draw;
+`, context);
+context.__draw();
+assert(strokes.length === 1, JSON.stringify(strokes));
+assert(strokes[0].color === "#4aa3df", JSON.stringify(strokes));
+assert.deepStrictEqual(strokes[0].coords, [[14.44, 50.07], [14.46, 50.09]]);
+assert(texts.includes("Vltava"), JSON.stringify(texts));
+'''
+    subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)
+
+
 def test_world_to_lonlat_places_skalka() -> None:
     mapped = world_to_lonlat(-365789.6271576178, 806679.7047821776)
     assert mapped is not None

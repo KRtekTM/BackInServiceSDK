@@ -1,7 +1,7 @@
 """Back in Service neoficiální komunitní SDK."""
 
 GAME_STEAM_BUILD = 25714832
-SDK_VERSION = "0.2.19"
+SDK_VERSION = "0.2.20"
 __version__ = f"{GAME_STEAM_BUILD}.{SDK_VERSION}"
 PROJECT_NAME = "Back in Service neoficiální komunitní SDK"
 SCHEMA = "bis.telemetry.v1"

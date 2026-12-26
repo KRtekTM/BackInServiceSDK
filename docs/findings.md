@@ -178,7 +178,7 @@ Na `Rint_NAI_station_C` je `Station ID` FName a světová poloha `RootComponent.
 
 `koleje1_C` spline body jsou lokální vůči actor root. `RouteSpline_*` má stejnou třídu `koleje1_C`, root kolem nuly a body už ve světových souřadnicích. `Front Whell Distance` na řízené kabině bylo `14818.53` při délce spline `160407.56`. Interpolace spline `koleje1_C_39` v této vzdálenosti a převod yaw `-92.42` daly svět `(-365784.24, 807628.14)`, tedy vedle stanice Skalka. Stejný postup u vlaku se `StaniceID=9` dal svět poblíž centroidu stanice `9`.
 
-Veřejné souřadnice stanic a linek pražského metra jsou v `data/prague_metro.json` (OpenStreetMap přes Metroteca, ODbL). Similarity transform ze herního XY (s převráceným Y) na pražské metry seděl na 12 stanicích ID `2`–`13` s průměrnou odchylkou asi 50 m.
+Veřejné souřadnice stanic a linek pražského metra a Vltavy jsou v `data/prague_metro.json` (OpenStreetMap, ODbL; stanice a linky přes Metroteca, Vltava z Nominatim/OSM). Similarity transform ze herního XY (s převráceným Y) na pražské metry seděl na 12 stanicích ID `2`–`13` s průměrnou odchylkou asi 50 m.
 
 `GeneralProjectSettings.ProjectVersion` na běžící hře bylo `0.0.0.0`, `ProjectName` `Back in Service`, `CompanyName` `D. Vojta`. Instalace odpovídá Steam AppID `3331320`, veřejný build `25714832` z 4. 10. 2026. Projekt proto původně nesl stejné číslo `25714832`; později se verze SDK převedla na formát `{verze hry}.{verze SDK}` (`25714832.0.2.17`).
 
