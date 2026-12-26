@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import struct
+import unicodedata
 from pathlib import Path
 
 from .model import TelemetrySnapshot, _as_str
@@ -109,11 +110,23 @@ def read_save_nickname(directory: Path | None = None) -> str | None:
     return None
 
 
-def default_player_name(explicit: str | None = None) -> str:
+def same_player_name(first: str | None, second: str | None) -> bool:
+    """Names that look alike to people: letter case and spacing do not count."""
+
+    def key(name: str | None) -> str:
+        return " ".join(unicodedata.normalize("NFKC", name or "").casefold().split())
+
+    return key(first) == key(second)
+
+
+def custom_player_name(explicit: str | None) -> str | None:
+    """The name chosen by the player, None when it is left to the game."""
     chosen = usable_nickname(explicit)
-    if chosen and chosen != DEFAULT_PLAYER_NAME:
-        return chosen
-    return read_save_nickname() or chosen or DEFAULT_PLAYER_NAME
+    return None if chosen == DEFAULT_PLAYER_NAME else chosen
+
+
+def default_player_name(explicit: str | None = None) -> str:
+    return custom_player_name(explicit) or read_save_nickname() or DEFAULT_PLAYER_NAME
 
 
 def attach_player_name(snapshot: TelemetrySnapshot) -> TelemetrySnapshot:

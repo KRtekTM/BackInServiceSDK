@@ -214,3 +214,26 @@ assert.deepStrictEqual(Array.from(parts.C, part => part.playable), [false]);
 assert.deepStrictEqual(texts, ["Linka A", "Linka A", "Linka B", "Linka B", "Linka C", "Linka C"]);
 '''
     subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)
+
+
+def test_dashboard_header_prefers_the_multiplayer_name() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; skipping the executable dashboard name test.")
+    root = Path(__file__).resolve().parents[1]
+    probe = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const start = html.indexOf("    function ownPlayerName()");
+const end = html.indexOf("    let telemetryPollFailures", start);
+assert(start >= 0 && end > start, "ownPlayerName was not found");
+const name = (latest, latestMp) => vm.runInNewContext(html.slice(start, end) + "ownPlayerName()", { latest, latestMp });
+const game = { player_name: "Ondra" };
+assert.strictEqual(name(game, { relay_host: "127.0.0.1", name: "Vlastní" }), "Vlastní");
+assert.strictEqual(name(game, { relay_host: null, name: "Vlastní" }), "Ondra");
+assert.strictEqual(name(game, null), "Ondra");
+assert.strictEqual(name(null, null), "—");
+'''
+    subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)

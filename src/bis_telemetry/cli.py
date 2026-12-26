@@ -10,7 +10,7 @@ import time
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, DEFAULT_UDP_PORT
 from .install import inspect_install, install_ue4ss, uninstall_ue4ss
 from .mp import MpRelay, MpSession, StatusFeed
-from .nickname import default_player_name
+from .nickname import custom_player_name, default_player_name
 from .ipc import telemetry_pipe_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, parse_notices
 from .paths import mp_remote_file, sdk_home
@@ -50,6 +50,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             relay_port=args.mp_port if args.mp else None,
             demo=args.mp_demo,
             track_world=getattr(source, "world_on_spline", None),
+            keep_name=custom_player_name(args.name) is not None,
         )
         session.start()
         reader = session.latest

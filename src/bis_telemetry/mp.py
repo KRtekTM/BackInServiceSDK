@@ -19,6 +19,7 @@ from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
 from .ipc import RemotePipeServer
+from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 from .roomclock import RoomClock
@@ -1151,7 +1152,9 @@ class MpRelay:
             if info is None or info.get("closing"):
                 return False
             outbound = info["outbound"]
-            while outbound:
+            while outbound or info.get("refused"):
+                if not outbound:
+                    return False  # the reason is sent, now close
                 frame = outbound[0]
                 data = frame["data"]
                 try:
@@ -1173,15 +1176,20 @@ class MpRelay:
         kind = message.get("type")
         with self._lock:
             info = self._clients.get(client)
-            if info is None:
+            if info is None or info.get("refused"):
                 return
             info["seen"] = time.time()
             if kind == "hello":
                 player_id = _as_str(message.get("player_id")) or uuid.uuid4().hex
+                name = _as_str(message.get("name")) or player_id[:8]
+                if self._name_taken_locked(name, player_id):
+                    self._send_locked(client, {"schema": MP_SCHEMA, "type": "refused", "reason": "name_taken", "name": name})
+                    info["refused"] = True
+                    return
                 # The old connection of a returning player may still be open.
                 known = info.get("player_id") == player_id or self._connected_locked(player_id, exclude=client)
                 info["player_id"] = player_id
-                info["name"] = _as_str(message.get("name")) or player_id[:8]
+                info["name"] = name
                 info["wire"] = message.get("wire") == WIRE_VERSION
                 # The welcome carries everything known so far.
                 info["sent"] = {source: (other["row_no"], 0.0) for source, other in self._clients.items()
@@ -1225,7 +1233,10 @@ class MpRelay:
                 if not player_id:
                     return
                 info["player_id"] = player_id
-                info["name"] = _as_str(message.get("name")) or info.get("name") or player_id[:8]
+                name = _as_str(message.get("name"))
+                if name and name != info.get("name") and self._name_taken_locked(name, player_id):
+                    name = None  # renamed in the game to a name of somebody else
+                info["name"] = name or info.get("name") or player_id[:8]
                 state = dict(message)
                 state["player_id"] = player_id
                 state["name"] = info["name"]
@@ -1247,6 +1258,13 @@ class MpRelay:
                 return
             if kind == "ping":
                 self._send_locked(client, {"schema": MP_SCHEMA, "type": "pong", "timestamp_ms": now_ms()})
+
+    def _name_taken_locked(self, name: str, player_id: str) -> bool:
+        """Whether another player has the name; a returning player keeps their own."""
+        return any(
+            info.get("player_id") not in (None, player_id) and same_player_name(info.get("name"), name)
+            for info in self._clients.values()
+        )
 
     @staticmethod
     def _location(state: dict[str, Any]) -> tuple[float, float, Any] | None:
@@ -1541,6 +1559,8 @@ class MpClient:
         self._notices = NoticeLog()
         self.connected = False
         self.last_error: str | None = None
+        # Why the relay does not want this client; it does not try again then.
+        self.refused: str | None = None
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -1699,7 +1719,7 @@ class MpClient:
             except Exception as exc:  # noqa: BLE001
                 if not self._stop.is_set():
                     self.last_error = f"Relay client error: {type(exc).__name__}: {exc}"
-            if self._stop.is_set():
+            if self._stop.is_set() or self.refused:
                 break
             if time.monotonic() - attempt_started >= 5.0:
                 delay = 0.4
@@ -1780,6 +1800,14 @@ class MpClient:
                         break
                     if data:
                         for message in buffer.feed(data):
+                            if message.get("type") == "refused":
+                                name = _as_str(message.get("name")) or self.name
+                                self.refused = self.last_error = (
+                                    f"Přezdívku {name} už používá jiný hráč v místnosti. Zvolte si jinou."
+                                    if message.get("reason") == "name_taken"
+                                    else "Relay připojení odmítlo."
+                                )
+                                return
                             self._handle(message)
                             if message.get("type") == "welcome":
                                 with self._send_lock:
@@ -1972,9 +2000,12 @@ class MpSession:
         demo: bool = False,
         remote_path: Path | None = None,
         track_world: Callable[[str | None, float | None], Any] | None = None,
+        keep_name: bool = False,
     ) -> None:
         self.reader = reader
         self.name = name
+        # A name chosen by the player is not replaced by the one in the game.
+        self.keep_name = keep_name
         self.player_id = load_player_id(name)
         self.demo = demo
         self.track_world = track_world
@@ -2013,6 +2044,10 @@ class MpSession:
     def latest(self) -> TelemetrySnapshot:
         with self._lock:
             return self._snapshot
+
+    @property
+    def refused(self) -> str | None:
+        return self._client.refused if self._client else None
 
     def _remote_peers(self) -> list[dict[str, Any]]:
         peers = [] if self._client is None else list(self._client.peers().values())
@@ -2060,6 +2095,7 @@ class MpSession:
             "demo": self.demo,
             "player_id": self.player_id,
             "name": self.name,
+            "refused": self.refused,
             "self": local,
             "peers": peers,
             "players": players,
@@ -2137,7 +2173,7 @@ class MpSession:
                 # the MP dashboard/player records by the local telemetry source.
                 snapshot.trains = [snapshot.train] if snapshot.train.class_name is not None else []
             live_name = snapshot.player_name
-            if live_name:
+            if live_name and not self.keep_name:
                 self.name = live_name
                 if self._client:
                     self._client.name = live_name

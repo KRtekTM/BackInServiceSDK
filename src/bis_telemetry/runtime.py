@@ -11,7 +11,7 @@ from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_
 from .install import inspect_install
 from .live import find_shipping_pid
 from .mp import MpRelay, MpSession, StatusFeed, mark_admin
-from .nickname import default_player_name
+from .nickname import custom_player_name, default_player_name
 from .notices import DEFAULT_NOTICES
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, Ue4ssSource
@@ -113,6 +113,7 @@ class BridgeRuntime:
                 relay_port=relay_port if multiplayer else None,
                 demo=demo,
                 track_world=getattr(reader_source, "world_on_spline", None),
+                keep_name=custom_player_name(name) is not None,
             )
             # The session takes over the same feed file.
             self._stop_status_feed()

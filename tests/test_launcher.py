@@ -142,6 +142,8 @@ def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -
         monkeypatch.setattr("bis_telemetry.launcher.read_save_nickname", lambda: None)
         monkeypatch.setattr(app, "after", lambda *_args: None)
         app.runtime.session = SimpleNamespace(
+            name="Můj nick",
+            refused=None,
             mp_payload=lambda: {
                 "relay_connected": False,
                 "notes": ["Relay: timed out"],
@@ -152,6 +154,13 @@ def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -
         app.refresh_status()
 
         assert app.client_var.get() == "Multiplayer klient: čeká na relay — timed out"
+        assert app.nick_var.get() == "Přezdívka: Můj nick (vlastní)"
+        monkeypatch.setattr("bis_telemetry.launcher.read_save_nickname", lambda: "Ondra")
+        app.refresh_status()
+        assert app.nick_var.get() == "Přezdívka: Můj nick (vlastní, ve hře Ondra)"
+        app.mp_var.set(False)
+        app.refresh_status()
+        assert app.nick_var.get() == "Přezdívka: Ondra (uložená hra)"
         assert app.status_var.get() == "Připraveno."
     finally:
         app.destroy()

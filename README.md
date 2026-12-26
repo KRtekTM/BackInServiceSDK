@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.37
+# Back in Service neoficiální komunitní SDK 25714832.0.2.38
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.37`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.38`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -63,7 +63,7 @@ Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPD
 
 Výsledkem je složka `release` s launcherem, runtime soubory SDK, mapou a módy UE4SS; neobsahuje testy, analýzy, příklady ani vývojové soubory. Existující výchozí složku `release` skript po sestavení stagingu automaticky nahradí novými soubory. U jiné existující cílové cesty je nutné výslovné `-Force`. Uživatel potřebuje Windows a Python 3.11+ s Tkinterem; binární UE4SS se stáhne při instalaci a ověří kontrolním součtem.
 
-Přezdívka se bere z `playerController_C.player_name`. Když hra neběží, použije se `playerNameS` z uložené pozice `SaveGames\first.sav`. Multiplayer ji ukáže jako jméno hráče.
+Přezdívka se bere z `playerController_C.player_name`. Když hra neběží, použije se `playerNameS` z uložené pozice `SaveGames\first.sav`. Multiplayer ji ukáže jako jméno hráče. Přezdívka vyplněná v launcheru (nebo `--name`) má u multiplayer klienta přednost: vidí ji ostatní hráči i dashboard a stav launcheru ji označí jako vlastní. S prázdným políčkem se použije přezdívka ze hry. Každá přezdívka může být v místnosti jen jednou, velikost písmen nerozhoduje: relay pozdějšího hráče odmítne a launcher mu řekne, ať si zvolí jinou. Návrat téhož hráče po výpadku spojení odmítnutý není.
 
 ## Rychlý start bez hry
 

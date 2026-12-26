@@ -135,6 +135,7 @@ class LauncherApp(tk.Tk):
         self.server_var = tk.StringVar(value="Telemetrický webserver: vypnutý")
         self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
         self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
+        self._client_was_refused = False
         self._build()
         fix_typing(self)
         for variable in self._preference_variables():
@@ -867,6 +868,11 @@ class LauncherApp(tk.Tk):
                 source = "uložená hra"
             else:
                 source = "nenalezena"
+            if self.mp_var.get() and self.runtime.session is not None:
+                used = self.runtime.session.name
+                if used != nickname:
+                    source = "vlastní" if source == "nenalezena" else f"vlastní, ve hře {nickname}"
+                    nickname = used
             self.nick_var.set(f"Přezdívka: {nickname} ({source})")
             if self.runtime.running:
                 self.server_var.set(
@@ -882,6 +888,9 @@ class LauncherApp(tk.Tk):
                 )
             else:
                 self.relay_var.set("Multiplayer relay: vypnutá")
+            refused = self.runtime.session.refused if self.runtime.session is not None else None
+            if refused and self.mp_var.get():
+                self._client_refused(refused)
             if self.runtime.session is not None:
                 payload = self.runtime.session.mp_payload()
                 if payload.get("relay_connected"):
@@ -907,7 +916,9 @@ class LauncherApp(tk.Tk):
                 else:
                     self.client_var.set("Multiplayer klient: nepřipojen")
             else:
-                self.client_var.set("Multiplayer klient: nepřipojen")
+                self.client_var.set(
+                    "Multiplayer klient: nepřipojen" + (" — přezdívka je obsazená" if self._client_was_refused else "")
+                )
             self._sync_controls(install_status)
             if not self.busy:
                 self.status_var.set("Připraveno.")
@@ -1048,7 +1059,15 @@ class LauncherApp(tk.Tk):
             self._connect_client()
         self._sync_controls()
 
+    def _client_refused(self, reason: str) -> None:
+        """Opens the fields for a correction, the webserver goes on alone."""
+        self._disconnect_client()
+        self._client_was_refused = True
+        # Not from here: the window would wait for the answer.
+        self.after(0, lambda: messagebox.showerror("Multiplayer klient", reason, parent=self))
+
     def _connect_client(self) -> None:
+        self._client_was_refused = False
         self.mp_var.set(True)
         started = self._reload_server() if self.runtime.running else self._start_server()
         if not started:

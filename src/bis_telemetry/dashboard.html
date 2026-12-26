@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.37</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.38</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -139,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.37</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.38</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -2051,10 +2051,10 @@
         mp.session_running || mp.name || mp.player_id || mp.connected || mp.demo
       ));
       const localSession = !sessionRunning ? (mp && mp.relay_running ? "jen relay" : "vypnutá") :
-        (mp.demo ? "demo" : mp.connected ? "klient aktivní" : "klient čeká");
+        (mp.demo ? "demo" : mp.refused ? "klient odmítnut" : mp.connected ? "klient aktivní" : "klient čeká");
       const relayServer = relayServerLabel(mp);
       const relayClient = mp && mp.relay_connected ? "připojen" :
-        (sessionRunning && !mp.demo ? "čeká" : "—");
+        ((mp && mp.refused) || (sessionRunning && !mp.demo ? "čeká" : "—"));
       const items = [
         ["Režim multiplayeru", localSession],
         ["Relay server", relayServer],
@@ -2101,6 +2101,12 @@
       if (hoveredTrainId === id) setHoveredTrain(null);
     });
 
+    // With a multiplayer client the others see its name, not the one in the game.
+    function ownPlayerName() {
+      const mpName = latestMp && latestMp.name;
+      return (latestMp && latestMp.relay_host && mpName) || (latest && latest.player_name) || mpName || "—";
+    }
+
     let telemetryPollFailures = 0;
 
     async function tick() {
@@ -2110,7 +2116,7 @@
         latest = data;
         followTrackedTrain();
         document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
-        document.getElementById("playerName").textContent = data.player_name || (latestMp && latestMp.name) || "—";
+        document.getElementById("playerName").textContent = ownPlayerName();
         fields.forEach(([, fn], index) => {
           cardNodes[index].textContent = formatValue(fn(data));
         });
@@ -2134,8 +2140,7 @@
         latestMp = await fetchJson("/mp");
         followTrackedTrain();
         renderMp(latestMp);
-        document.getElementById("playerName").textContent =
-          (latest && latest.player_name) || latestMp.name || "—";
+        document.getElementById("playerName").textContent = ownPlayerName();
         requestDraw();
       } catch (_error) {
         // Keep the last roster and positions visible during a short relay hiccup.
