@@ -390,13 +390,15 @@ def test_running_parts_lock_the_settings_they_read_at_start(monkeypatch) -> None
 def test_tunnel_lights_can_be_switched_while_the_relay_runs() -> None:
     app = LauncherApp()
     try:
+        # Without the game, as on GitHub, the whole group is switched off.
+        status = SimpleNamespace(game_found=True, game_running=True, ue4ss_installed=True, ghost_mod=True)
+        app._sync_controls(status)
         switched = []
         app.tunnel_lights_var.set(False)
         app.tunnel_lights_check.invoke()
         assert switched == [] and app.tunnel_lights_var.get() is True
 
         app.runtime.relay = SimpleNamespace(set_tunnel_lights=switched.append)
-        status = SimpleNamespace(game_found=True, game_running=True, ue4ss_installed=True, ghost_mod=True)
         app._sync_controls(status)
         assert "disabled" not in app.tunnel_lights_check.state()
         app.tunnel_lights_check.invoke()
