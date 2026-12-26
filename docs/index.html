@@ -247,6 +247,7 @@
         <li><h3>Všichni nainstalují oba mody</h3><p>Telemetrii i multiplayer, ve stejné verzi SDK.</p></li>
         <li><h3>Hostitel spustí relay</h3><p>Jedním tlačítkem v launcheru. Relay poslouchá na portu TCP <code>27110</code>, který musí být pro ostatní dostupný.</p></li>
         <li><h3>Každý připojí klienta</h3><p>Hráči zadají IP adresu hostitele a přezdívku. Hostitel se připojí na <code>127.0.0.1</code>.</p></li>
+        <li><h3>Usedněte do kabiny</h3><p>Přivolaná souprava se ostatním hráčům objeví, až když si sednete do její kabiny a tím ji aktivujete. Že je aktivní, poznáte na <a href="#telemetrie">dashboardu</a>, kde se ukážou její údaje.</p></li>
       </ol>
     </div>
     <figure>
@@ -353,6 +354,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     <h2>Dobré vědět</h2>
     <details><summary>Bude SDK fungovat i po aktualizaci hry?</summary><p>Nemusí. Tato verze je určená pro Steam build 25714832. Hra nemá oficiální rozhraní pro telemetrii, takže změny ve hře mohou čtení rozbít.</p></details>
     <details><summary>Odesílají se někam moje data?</summary><p>Telemetrie zůstává ve vašem počítači a neukládá se na disk. Webserver ve výchozím nastavení odpovídá jen na adrese 127.0.0.1. V multiplayeru se stav soupravy, postavy a přezdívka posílají na relay, ke které se připojíte, a přes ni ostatním hráčům.</p></details>
+    <details><summary>Proč ostatní nevidí soupravu, kterou jsem si přivolal?</summary><p>Souprava se ostatním objeví, až když usednete do její kabiny. Do té doby není aktivní a vidíte ji jen vy. Po usednutí si na dashboardu ověřte, že ukazuje údaje vaší soupravy.</p></details>
     <details><summary>Co se mezi hráči nesdílí?</summary><p>Výhybky, protože AI vlaky mají v každé hře vlastní jízdní cesty. Osobní nápovědy hry se ostatním také neposílají.</p></details>
     <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Instalace modů přidá do složky hry UE4SS, stažené z jeho oficiálního vydání na GitHubu a ověřené kontrolním součtem. V launcheru ho zase odinstalujete.</p></details>
     <details><summary>Windows odmítl přístup ke hře. Co s tím?</summary><p>Spusťte launcher se stejnými právy jako hru. Když hra běží jako správce, musí tak běžet i launcher.</p></details>
