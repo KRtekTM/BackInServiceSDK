@@ -12,9 +12,17 @@ from .install import inspect_install, install_ue4ss, uninstall_ue4ss
 from .mp import MpRelay, MpSession, StatusFeed
 from .nickname import default_player_name
 from .ipc import telemetry_pipe_name
+from .notices import DEFAULT_NOTICES, NOTICE_KINDS, parse_notices
 from .paths import mp_remote_file, sdk_home
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, UdpSource, Ue4ssSource
+
+
+def notice_kinds(value: str) -> frozenset[str]:
+    try:
+        return parse_notices(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def _make_source(args: argparse.Namespace):
@@ -89,6 +97,7 @@ def cmd_mp_relay(args: argparse.Namespace) -> int:
         args.port,
         disable_ai_trains=args.disable_ai_trains,
         train_collisions=args.train_collisions,
+        notices=args.notices,
     )
     relay.start()
     print(f"MP relay: tcp://{args.host}:{relay.port}", flush=True)
@@ -220,6 +229,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Tell MP clients to mirror only driven player trains")
     relay_p.add_argument("--train-collisions", action="store_true",
                          help="Give rendered MP trains collision with the game world")
+    relay_p.add_argument("--notices", type=notice_kinds, default=DEFAULT_NOTICES, metavar="KINDS",
+                         help="What players are told about on the screen: all, none, or a comma separated list of "
+                              f"{', '.join(NOTICE_KINDS)} (default: all except arrivals)")
     relay_p.set_defaults(func=cmd_mp_relay)
 
     watch_p = sub.add_parser("watch", help="Print a compact telemetry line")

@@ -3,6 +3,7 @@ local motion = require("ghost_motion")
 local events = require("ghost_events")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
+local notices = require("ghost_notices")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
 local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
@@ -231,7 +232,9 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     if key ~= world_key then sync.reset(); world_key = key end
     local authority = payload.world_authority == true
     local state = type(payload.world) == "table" and payload.world or {}
-    if not authority and type(state.world_id) ~= "string" then
+    -- In a room this game reports itself even while the administrator is still
+    -- in the menu and there is no world to share yet.
+    if not authority and type(state.world_id) ~= "string" and type(payload.room) ~= "table" then
         if next_discovery ~= 0 then sync.reset(); world_key = key end
         return
     end
@@ -259,7 +262,7 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
         next_export = now + (seat ~= "" and 50 or 125)
         local active = events.read(world)
         local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
-        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. seat .. ',"signals":' .. fields(signal_values, tostring)
+        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. seat .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))
     end

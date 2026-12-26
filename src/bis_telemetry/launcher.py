@@ -28,6 +28,7 @@ from .install import (
 )
 from .live import find_shipping_pid
 from .nickname import default_player_name, read_save_nickname
+from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
 from .preferences import load_launcher_settings, save_launcher_settings
 from .runtime import BridgeRuntime, fetch_json, port_open
 
@@ -113,6 +114,10 @@ class LauncherApp(tk.Tk):
         self.demo_var = tk.BooleanVar(value=preferences.get("demo_enabled", False))
         self.disable_ai_trains_var = tk.BooleanVar(value=preferences.get("disable_ai_trains_enabled", False))
         self.train_collisions_var = tk.BooleanVar(value=preferences.get("train_collisions_enabled", False))
+        self.notice_vars = {
+            kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
+            for kind in NOTICE_KINDS
+        }
         self.source_var = tk.StringVar(value=preferences.get("source", "auto"))
         self.name_var = tk.StringVar(value=preferences.get("player_name", default_player_name()))
         self.port_var = tk.StringVar(value=preferences.get("http_port", str(DEFAULT_HTTP_PORT)))
@@ -295,29 +300,35 @@ class LauncherApp(tk.Tk):
         ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14).pack(side="left", padx=8)
         ttk.Label(relay_row, text="Port").pack(side="left")
         ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8).pack(side="left", padx=8)
-        ttk.Label(self.relay_group, text="0.0.0.0 = i z jiného počítače").grid(
-            row=2, column=0, sticky="w", padx=10, pady=(0, 2)
-        )
+        ttk.Label(relay_row, text="0.0.0.0 = i z jiného počítače").pack(side="left")
         self.demo_check = ttk.Checkbutton(
             self.relay_group,
             text="Zobrazit demo připojeného vzdáleného vlaku",
             variable=self.demo_var,
         )
         self.demo_check.grid(row=3, column=0, sticky="w", padx=10, pady=2)
+        world_row = ttk.Frame(self.relay_group)
+        world_row.grid(row=4, column=0, sticky="w", padx=10, pady=0)
         self.disable_ai_check = ttk.Checkbutton(
-            self.relay_group,
+            world_row,
             text="Vypnout AI vlaky",
             variable=self.disable_ai_trains_var,
         )
-        self.disable_ai_check.grid(row=4, column=0, sticky="w", padx=10, pady=0)
+        self.disable_ai_check.pack(side="left", padx=(0, 16))
         self.train_collisions_check = ttk.Checkbutton(
-            self.relay_group,
+            world_row,
             text="Zapnout kolize souprav",
             variable=self.train_collisions_var,
         )
-        self.train_collisions_check.grid(row=5, column=0, sticky="w", padx=10, pady=0)
+        self.train_collisions_check.pack(side="left")
+        notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
+        notice_group.grid(row=6, column=0, sticky="ew", padx=10, pady=(6, 0))
+        for index, (kind, label) in enumerate(NOTICE_LABELS.items()):
+            ttk.Checkbutton(notice_group, text=label, variable=self.notice_vars[kind], command=self._apply_notices).grid(
+                row=index // 2, column=index % 2, sticky="w", padx=8, pady=0
+            )
         relay_btns = ttk.Frame(self.relay_group)
-        relay_btns.grid(row=6, column=0, sticky="ew", padx=10, pady=8)
+        relay_btns.grid(row=7, column=0, sticky="ew", padx=10, pady=8)
         self.relay_btn = self._make_icon_button(
             relay_btns,
             "Spustit multiplayer relay",
@@ -552,6 +563,7 @@ class LauncherApp(tk.Tk):
             self.demo_var,
             self.disable_ai_trains_var,
             self.train_collisions_var,
+            *self.notice_vars.values(),
             self.source_var,
             self.name_var,
             self.port_var,
@@ -585,6 +597,7 @@ class LauncherApp(tk.Tk):
                     "demo_enabled": self.demo_var.get(),
                     "disable_ai_trains_enabled": self.disable_ai_trains_var.get(),
                     "train_collisions_enabled": self.train_collisions_var.get(),
+                    **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
                     "http_port": self.port_var.get(),
@@ -953,6 +966,14 @@ class LauncherApp(tk.Tk):
             self._start_relay()
         self._sync_controls()
 
+    def _selected_notices(self) -> set[str]:
+        return {kind for kind, var in self.notice_vars.items() if var.get()}
+
+    def _apply_notices(self) -> None:
+        """A running relay follows the choice at once."""
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_notices(self._selected_notices())
+
     def _start_relay(self) -> None:
         try:
             host = parse_host(self.relay_bind_var.get(), "Adresa relay")
@@ -962,6 +983,7 @@ class LauncherApp(tk.Tk):
                 port,
                 disable_ai_trains=self.disable_ai_trains_var.get(),
                 train_collisions=self.train_collisions_var.get(),
+                notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Multiplayer relay", str(exc), parent=self)

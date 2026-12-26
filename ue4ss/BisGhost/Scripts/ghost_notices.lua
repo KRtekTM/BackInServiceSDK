@@ -1,0 +1,103 @@
+local ue = require("ghost_unreal")
+local widget = require("ghost_widget")
+local notices = {}
+
+-- Messages about the other players, under the status line, and the messages of
+-- this game for the others. The relay decides what is passed on.
+local SHOW_MS = 8000
+local MAX_LINES = 6
+local POLL_MS = 250
+local MAX_SAID = 8
+local item, retry_at, next_poll, on_screen
+local lines, last_id = {}, 0
+local said, counter = {}, os.time() * 1000
+
+-- The clock of the world starts again with every map.
+local function clock() return os.clock() * 1000 end
+
+function notices.reset()
+    widget.remove(item)
+    -- The lines stay: one that came during a loading screen is shown after it.
+    item, retry_at, next_poll, on_screen = nil, 0, 0, nil
+end
+
+local function hud(context)
+    local shown = ue.get(ue.get(context, "MyHUD"), "HUD")
+    return ue.valid(shown) and shown or nil
+end
+
+-- Everything the game writes on the screen is a row of one list.
+local function listen(context)
+    local box = ue.get(hud(context), "VerticalBox_0")
+    local count = ue.valid(box) and ue.result(box, "GetChildrenCount")
+    if type(count) ~= "number" then on_screen = nil; return end
+    local rows = {}
+    for index = 0, math.min(count, 32) - 1 do
+        local row = ue.result(box, "GetChildAt", index)
+        if ue.valid(row) then
+            local key = ue.key(row)
+            rows[key] = true
+            if on_screen and not on_screen[key] then
+                local text = ue.result(ue.result(ue.get(row, "MAIN_TEXT"), "GetText"), "ToString")
+                if type(text) == "string" and text ~= "" and #text <= 400 then
+                    counter = counter + 1
+                    said[#said + 1] = {id = counter, text = text}
+                    if #said > MAX_SAID then table.remove(said, 1) end
+                end
+            end
+        end
+    end
+    on_screen = rows
+end
+
+local function escaped(text)
+    return (text:gsub('[%c"\\]', function(char) return string.format("\\u%04x", char:byte()) end))
+end
+
+function notices.export()
+    local parts = {}
+    for index, message in ipairs(said) do
+        parts[index] = string.format('{"id":%d,"text":"%s"}', message.id, escaped(message.text))
+    end
+    return #parts > 0 and ',"messages":[' .. table.concat(parts, ",") .. "]" or ""
+end
+
+local function show(world, now)
+    local time, kept, texts = clock(), {}, {}
+    for _, line in ipairs(lines) do
+        if not line.ends or time < line.ends then kept[#kept + 1], texts[#texts + 1] = line, line.text end
+    end
+    lines = kept
+    if item and not widget.valid(item) then item = nil end
+    if #lines == 0 then
+        if item then widget.show(item, false) end
+        return
+    end
+    local text = table.concat(texts, "\n")
+    if item then
+        widget.set_text(item, text)
+        widget.show(item, true)
+    elseif now >= retry_at then
+        retry_at = now + 1000
+        item = widget.create(world, text, {size = 11, order = 100, position = {X = 4, Y = 18}})
+    end
+    if item then for _, line in ipairs(lines) do line.ends = line.ends or time + SHOW_MS end end
+end
+
+function notices.tick(world, context, payload, now)
+    for _, notice in ipairs(type(payload.notices) == "table" and payload.notices or {}) do
+        if type(notice.id) == "number" and notice.id > last_id and type(notice.text) == "string" then
+            last_id = notice.id
+            lines[#lines + 1] = {text = notice.text}
+            if #lines > MAX_LINES then table.remove(lines, 1) end
+        end
+    end
+    if now >= next_poll then
+        next_poll = now + POLL_MS
+        if type(payload.room) == "table" then listen(context) else on_screen = nil end
+        show(world, now)
+    end
+end
+
+notices.reset()
+return notices

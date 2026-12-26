@@ -9,19 +9,20 @@ local MENU_CLASS = "WBP_LevelSelectionMenu_BIS_C"
 local ROOM_CONTROLS = {"WBP_ComboBox_mu", "WBP_Slider_hour", "WBP_ComboBox_min"}
 local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local ADMIN_TEXT = "Jste správce místnosti. Čas a mimořádné události, které zde nastavíte, se použijí pro všechny hráče v místnosti."
+local ADMIN_TITLE, GUEST_TITLE = "Start multiplayer jako správce", "Start multiplayer jako hráč"
 local GUEST_TEXT = "Čas a mimořádné události určuje správce místnosti, proto je zde nelze změnit."
-local screen, note, locked, shown, next_poll
+local screen, note, locked, shown, next_poll, own_title
 local visibility = {}
 
 function menu.reset()
     -- The menu belongs to the old world; the engine removes it on travel.
-    screen, note, locked, shown, next_poll = nil, nil, false, nil, 0
+    screen, note, locked, shown, next_poll, own_title = nil, nil, false, nil, 0, nil
     visibility = {}
 end
 
 local function find_screen()
     if ue.valid(screen) then return screen end
-    screen, note, locked, shown, visibility = nil, nil, false, nil, {}
+    screen, note, locked, shown, own_title, visibility = nil, nil, false, nil, nil, {}
     for _, item in ipairs(ue.find_all(MENU_CLASS)) do
         local path = ue.valid(item) and ue.result(item, "GetFullName") or ""
         if path:find("Transient", 1, true) then screen = item end
@@ -66,6 +67,20 @@ local function set_note(owner, text)
     end
 end
 
+-- The green bar on top; ``nil`` gives it back the title of the game.
+local function set_title(owner, text)
+    local title = ue.get(owner, "MenuTitle")
+    if not ue.valid(title) or not text and not own_title then return end
+    local current = ue.result(ue.result(title, "GetText"), "ToString")
+    if type(current) ~= "string" then return end
+    own_title = own_title or current
+    if current ~= (text or own_title) then
+        local ok, value = pcall(function() return FText(text or own_title) end)
+        if ok then ue.call(title, "SetText", value) end
+    end
+    if not text then own_title = nil end
+end
+
 -- Checked on every poll: the menu may enable its controls again by itself.
 local function set_locked(owner, value)
     if not value and not locked then return end
@@ -99,6 +114,7 @@ function menu.tick(level, payload, now)
     -- The level takes this list along when it starts.
     local list = guest and events.wanted(payload.world)
     if list then events.write(owner, "Aktivni Mimoradnosti", list) end
+    set_title(owner, room and (room.admin == true and ADMIN_TITLE or GUEST_TITLE) or nil)
     set_note(owner, room and (room.admin == true and ADMIN_TEXT or GUEST_TEXT) or nil)
 end
 
@@ -106,6 +122,7 @@ end
 function menu.release()
     if ue.valid(screen) then
         set_locked(screen, false)
+        set_title(screen, nil)
         if ue.valid(note) then ue.call(note, "RemoveFromParent") end
     end
     menu.reset()

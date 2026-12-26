@@ -73,6 +73,15 @@ local function run(state, authority)
 end
 local DEPOT, FLOOD = "depot:10:2:3", "gate:20:2:3"
 
+-- While the administrator is in the menu a guest still reports itself.
+run(nil, false)
+assert(exported == "", "outside a room nothing is shared")
+for _ = 1, 20 do
+    sync.tick(world, {world_authority = false, room = {admin = false}}, now, now)
+    now = now + 50
+end
+assert(exported:find('"world_id":"Metromap"', 1, true), exported)
+
 -- A guest takes over every state of the room.
 run({world_id = "Metromap", signals = {["8503"] = 1}, gates = {[DEPOT] = true, [FLOOD] = false}}, false)
 assert(timeline.playing and not timeline.reversing, "remote depot gate should be opening")

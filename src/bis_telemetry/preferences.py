@@ -6,6 +6,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
+from .notices import NOTICE_KINDS
 from .paths import sdk_home
 
 LAUNCHER_SETTINGS_VERSION = 1
@@ -19,6 +20,7 @@ LAUNCHER_STRING_SETTINGS = (
     "client_port",
 )
 LAUNCHER_BOOLEAN_SETTINGS = (
+    *(f"notice_{kind}_enabled" for kind in NOTICE_KINDS),
     "telemetry_enabled",
     "ghost_enabled",
     "demo_enabled",

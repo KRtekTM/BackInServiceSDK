@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
 from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
+from bis_telemetry.notices import NOTICE_KINDS
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
 
@@ -98,7 +99,8 @@ def test_launcher_window_builds() -> None:
         assert app.name_var.get()
         assert app.winfo_height() <= app.winfo_reqheight() + 8
         assert app.winfo_width() >= 980
-        assert app.winfo_height() <= 620
+        assert app.winfo_height() <= 680  # fits a 768 pixel high screen
+        assert app._selected_notices() == set(NOTICE_KINDS) - {"arrivals"}
     finally:
         app.destroy()
 

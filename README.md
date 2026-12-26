@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.28
+# Back in Service neoficiální komunitní SDK 25714832.0.2.29
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.28`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.29`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -159,6 +159,19 @@ Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` posled
 
 Relay lze spustit s volbami `--disable-ai-trains` a `--train-collisions`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky** a **Zapnout kolize souprav**. První možnost u všech hráčů pozastaví výjezdy AI vlaků a už jedoucí AI vlaky odstraní (kromě toho, ve kterém hráč právě jede); po vypnutí volby se provoz obnoví. Druhá zapne kolize vzdálených souprav do 80 m od kamery: hráč jimi neprojde, otevřenými dveřmi může nastoupit a jet jako cestující a ostatní ho vidí na jeho místě ve voze. Srážka dvou souprav vyvolá herní náraz jen u hráčů, jejichž soupravy se srazily; ostatních se netýká, stejně jako překročení rychlosti a další události cizí jízdy. V levém horním rohu hry zobrazuje `BisGhost` malý text `SDK běží: telemetrie + multiplayer`; vypisuje jen právě běžící části, takže funguje i se samotnou telemetrií. Jména hráčů se kreslí nad postavou nebo soupravou do vzdálenosti 400 m a podporují českou diakritiku.
 
+Pod tímto textem se hráčům na 8 sekund objevují zprávy o dění v místnosti. O čem relay informuje, se vybírá v launcheru ve skupině **O čem informovat hráče ve hře** (změna platí hned i pro běžící relay) nebo volbou `--notices` se seznamem oddělených čárkou, případně `all` či `none`:
+
+| Druh | Zpráva | Výchozí |
+| --- | --- | --- |
+| `joins` | připojení a odpojení hráče | ano |
+| `admin` | přezdívka nového správce místnosti | ano |
+| `crashes` | kteří hráči se srazili nebo kdo narazil | ano |
+| `violations` | zásah ARS, překročení rychlosti a jiné postihy | ano |
+| `arrivals` | příjezd hráče do konkrétní stanice | ne |
+| `messages` | ostatní hlášky, které hra hráči vypsala | ano |
+
+Zprávy jsou jen informativní, v cizí hře nic nespouštějí. Osobní nápovědy hry (například „nelze“ nebo „chybí vám“) se neposílají.
+
 Instalace `BisGhost`: v ovládacím okně zaškrtněte multiplayer ghost a nainstalujte UE4SS. Pak spusťte hru, relay a webserver s připojeným klientem.
 
 Značku lze otestovat i bez druhého klienta: spusťte hru a nastupte do kabiny, potom v repozitáři spusťte:
@@ -174,7 +187,7 @@ Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejv�
 
 Každý vůz používá skutečné herní modely vybrané podle třídy a role. Vzory se sestavují po částech a podle vzdálenosti se přidávají detailní díly, světla a čitelné cedule. Světlomety, koncová světla, osvětlení salonu a kabiny, dveře, cíl, číslo pořadí i evidenční číslo se řídí skutečným stavem vozu u jeho hráče. Kopie nemá AI a bez zapnuté volby ani kolizi. Pokud vzor ještě není načtený, vůz počká na skutečný model. Postava hráče je strojvedoucí v uniformě s vlastní průběžně aktualizovanou polohou. Používá animace ze hry: stojí v klidu, podle skutečné rychlosti jde nebo běží, a když hráč sedí, sedí také. V kabině sedí na místě strojvedoucího z herního vzoru. Jméno je nad hlavou postavy, u soupravy nad řízeným vozem.
 
-S oběma mody a zdrojem `ue4ss` přebírají hráči na stejné mapě herní čas, mimořádné události (uzavřené stanice) a návěstidla od správce místnosti. Tím je první připojený hráč; když odejde, role přejde na nejdéle připojeného ze zbylých, čas běží dál bez skoku a mimořádné události zůstanou. Čas a mimořádné události v herním menu nastavuje jen správce, ostatním se tyto volby uzamknou a menu jim to vysvětlí. Změna událostí se projeví i v rozjeté hře; znovu otevřená stanice se načte, až když od ní hráč odjede. Dashboard ukazuje, kdo je správcem. Otevření a zavření vrat depa, protipovodňových (hermetických) vrat v tunelech, dveří a branek posílá do společného stavu kterýkoliv hráč. Výhybky se nesynchronizují, protože místní AI vlaky mají v každém světě vlastní jízdní cesty. Stav zůstává v relaci pro pozdější příchody; každý klient ho použije na načtené objekty dané mapy.
+S oběma mody a zdrojem `ue4ss` přebírají hráči na stejné mapě herní čas, mimořádné události (uzavřené stanice) a návěstidla od správce místnosti. Tím je první připojený hráč; když odejde, role přejde na nejdéle připojeného ze zbylých, čas běží dál bez skoku a mimořádné události zůstanou. Čas a mimořádné události v herním menu nastavuje jen správce, ostatním se tyto volby uzamknou a menu jim to vysvětlí. Nadpis výběru lokace zní „Start multiplayer jako správce“, nebo „Start multiplayer jako hráč“. Změna událostí se projeví i v rozjeté hře; znovu otevřená stanice se načte, až když od ní hráč odjede. Dashboard ukazuje, kdo je správcem. Otevření a zavření vrat depa, protipovodňových (hermetických) vrat v tunelech, dveří a branek posílá do společného stavu kterýkoliv hráč. Výhybky se nesynchronizují, protože místní AI vlaky mají v každém světě vlastní jízdní cesty. Stav zůstává v relaci pro pozdější příchody; každý klient ho použije na načtené objekty dané mapy.
 
 ## Ověření
 

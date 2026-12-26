@@ -735,6 +735,8 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return False
         def world_state(self) -> None:
             return None
+        def notices(self) -> list:
+            return []
         def admin(self) -> None:
             return None
         def world_epoch(self) -> int:

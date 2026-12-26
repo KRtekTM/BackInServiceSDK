@@ -376,6 +376,7 @@ class TelemetrySnapshot:
     events: list[str] | None = None
     crash: dict[str, Any] | None = None
     ride: dict[str, Any] | None = None
+    messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     gates: dict[str, bool] = field(default_factory=dict)
     gate_changes: dict[str, list[int | bool]] = field(default_factory=dict)
@@ -405,6 +406,8 @@ class TelemetrySnapshot:
             events=[str(item) for item in payload["events"]] if isinstance(payload.get("events"), list) else None,
             crash=dict(payload["crash"]) if isinstance(payload.get("crash"), dict) else None,
             ride=dict(payload["ride"]) if isinstance(payload.get("ride"), dict) else None,
+            messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
+            if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
             gates=dict(payload["gates"]) if isinstance(payload.get("gates"), dict) else {},
             gate_changes=dict(payload["gate_changes"]) if isinstance(payload.get("gate_changes"), dict) else {},

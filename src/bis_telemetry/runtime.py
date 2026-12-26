@@ -4,6 +4,7 @@ import json
 import socket
 import urllib.error
 import urllib.request
+from collections.abc import Collection
 from typing import Any
 
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, MP_SCHEMA
@@ -11,6 +12,7 @@ from .install import inspect_install
 from .live import find_shipping_pid
 from .mp import MpRelay, MpSession, StatusFeed, mark_admin
 from .nickname import default_player_name
+from .notices import DEFAULT_NOTICES
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, Ue4ssSource
 from .wire import with_map_coordinates
@@ -168,6 +170,7 @@ class BridgeRuntime:
         *,
         disable_ai_trains: bool = False,
         train_collisions: bool = False,
+        notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         if self.relay is not None:
             raise RuntimeError("Relay už běží.")
@@ -176,6 +179,7 @@ class BridgeRuntime:
             port,
             disable_ai_trains=disable_ai_trains,
             train_collisions=train_collisions,
+            notices=notices,
         )
         try:
             relay.start()

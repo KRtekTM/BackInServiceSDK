@@ -10,6 +10,8 @@ import socket
 import threading
 import time
 import uuid
+from collections import deque
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Callable
 
@@ -17,6 +19,7 @@ from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
 from .ipc import RemotePipeServer
+from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
 
@@ -732,7 +735,7 @@ class GhostFeed:
         """Whether another SDK process is feeding multiplayer into this file."""
         try:
             with open(self.path, "rb") as file:
-                header = file.read(4096).split(b"\n", 1)[0]
+                header = file.read(16384).split(b"\n", 1)[0]
             payload = json.loads(header.removesuffix(b',"peers":[').removesuffix(b',"world":') + b"}")
         except (OSError, ValueError):
             return False
@@ -755,6 +758,7 @@ class GhostFeed:
         config: dict[str, bool] | None = None,
         room: dict[str, Any] | None = None,
         own_id: str | None = None,
+        notices: list[dict[str, Any]] | None = None,
     ) -> None:
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
                                  peer.get("received_ms"), peer.get("connected")) for peer in peers)
@@ -767,6 +771,7 @@ class GhostFeed:
             mode_payload,
             config_payload,
             room,
+            [item["id"] for item in notices or []],
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -808,6 +813,7 @@ class GhostFeed:
             "config": config_payload,
             "room": room,
             "player_id": own_id,
+            "notices": notices or [],
         }
         try:
             if self.pipe:
@@ -869,6 +875,7 @@ class StatusFeed:
                     modes={"telemetry": self._telemetry(), "multiplayer": True},
                     config=relay.config(),
                     room=room_info(relay.admin()),
+                    notices=relay.notices(),
                 )
             else:
                 self._feed.publish([], modes={"telemetry": self._telemetry(), "multiplayer": False})
@@ -917,11 +924,14 @@ class MpRelay:
         *,
         disable_ai_trains: bool = False,
         train_collisions: bool = False,
+        notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         self.host = host
         self.port = port
         self.disable_ai_trains = bool(disable_ai_trains)
         self.train_collisions = bool(train_collisions)
+        self._board = NoticeBoard(notices)
+        self._notices = NoticeLog()
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -938,6 +948,23 @@ class MpRelay:
         self._world_full_revision = 0
         self._world_frames: dict[int, bytes] = {}
         self._state_no = 0
+
+    def set_notices(self, kinds: Collection[str]) -> None:
+        """What the room is told about; it can change while the room is open."""
+        with self._lock:
+            self._board.enabled = frozenset(kinds) & set(NOTICE_KINDS)
+
+    def notices(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._notices.latest(time.monotonic())
+
+    def _announce_locked(self, notice: dict[str, Any] | None, exclude: socket.socket | None = None) -> None:
+        if notice:
+            self._notices.add(notice, time.monotonic(), now_ms())
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "notice", **notice}, exclude=exclude)
+
+    def _connected_locked(self, player_id: str, exclude: socket.socket | None = None) -> bool:
+        return any(info.get("player_id") == player_id for client, info in self._clients.items() if client is not exclude)
 
     def start(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -998,6 +1025,9 @@ class MpRelay:
                 next_flush = now + MP_RELAY_FLUSH_S
                 with self._lock:
                     self._queue_updates_locked(now)
+                    for notice in self._board.due(now, {str(info["player_id"]): info["name"]
+                                                        for info in self._clients.values() if info.get("player_id")}):
+                        self._announce_locked(notice)
             if now >= next_stale:
                 next_stale = now + 0.3
                 self._drop_stale()
@@ -1140,6 +1170,8 @@ class MpRelay:
             info["seen"] = time.time()
             if kind == "hello":
                 player_id = _as_str(message.get("player_id")) or uuid.uuid4().hex
+                # The old connection of a returning player may still be open.
+                known = info.get("player_id") == player_id or self._connected_locked(player_id, exclude=client)
                 info["player_id"] = player_id
                 info["name"] = _as_str(message.get("name")) or player_id[:8]
                 info["wire"] = message.get("wire") == WIRE_VERSION
@@ -1165,6 +1197,14 @@ class MpRelay:
                     exclude=client,
                 )
                 self._broadcast_roster_locked()
+                if not known:
+                    self._announce_locked(self._board.joined(info["name"]), exclude=client)
+                return
+            if kind == "notice":
+                if info.get("player_id"):
+                    # The sender has read it on the screen already.
+                    self._announce_locked(self._board.reported(
+                        info["player_id"], info["name"], message, time.monotonic()), exclude=client)
                 return
             if kind == "world_state":
                 self._handle_world_locked(client, info, message)
@@ -1426,6 +1466,11 @@ class MpRelay:
                         self._gate_sent_revisions.clear()
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "leave", "player_id": player_id})
                 self._broadcast_roster_locked()
+                if not self._connected_locked(player_id):
+                    self._announce_locked(self._board.left(player_id, info["name"]))
+                    if player_id == previous_host and selected_host:
+                        self._announce_locked(self._board.new_admin(next(
+                            other["name"] for other in self._clients.values() if other.get("player_id") == selected_host)))
         try:
             client.close()
         except OSError:
@@ -1478,6 +1523,8 @@ class MpClient:
         self._world_seq = 0
         self._pending_world: dict[str, Any] | None = None
         self._pending_gates: dict[str, Any] | None = None
+        self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
+        self._notices = NoticeLog()
         self.connected = False
         self.last_error: str | None = None
 
@@ -1563,6 +1610,16 @@ class MpClient:
             self._pending_gates = {"schema": MP_SCHEMA, "type": "gate_changes", "world_id": world_id,
                                    "epoch": epoch, "changes": {**queued, **changes}}
 
+    def publish_notice(self, notice: dict[str, Any]) -> None:
+        """Tell the room what happened to this player."""
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "notice", **notice})
+
+    def notices(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._notices.latest(time.monotonic())
+
     def publish(self, state: dict[str, Any]) -> None:
         # Never let slow network writes block the telemetry reader. Keep only
         # the newest state; the socket-owning thread sends it when writable.
@@ -1610,8 +1667,10 @@ class MpClient:
         with self._state_lock:
             if self._pending_world is not None:
                 state, self._pending_world = self._pending_world, None
-            else:
+            elif self._pending_gates is not None:
                 state, self._pending_gates = self._pending_gates, None
+            else:
+                state = self._pending_notices.popleft() if self._pending_notices else None
             return state
 
     def _loop(self) -> None:
@@ -1754,6 +1813,7 @@ class MpClient:
                 self._pending_state = None
                 self._pending_world = None
                 self._pending_gates = None
+                self._pending_notices.clear()
                 # Force a full keyframe after reconnect so receivers can
                 # rebuild the consist shape for this peer.
                 self._last_static_sig = None
@@ -1805,6 +1865,8 @@ class MpClient:
                         self._peers[player_id] = stored
                         changed = True
                 self._store_players_locked(message.get("players") or [])
+            elif kind == "notice":
+                self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "world_host":
                 self._world_selected_host_id = _as_str(message.get("selected_host_id"))
                 epoch = int(message.get("world_epoch") or 0)
@@ -1909,6 +1971,7 @@ class MpSession:
         self._last_world_publish = 0.0
         self._sent_gate_versions: dict[str, int] = {}
         self._gate_map: str | None = None
+        self._watcher = NoticeWatcher()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._ghost_thread = threading.Thread(target=self._publish_ghosts, daemon=True)
@@ -1953,6 +2016,7 @@ class MpSession:
                 config=config,
                 room=room_info(self._client.admin() if self._client else None, self.player_id),
                 own_id=self.player_id,
+                notices=self._client.notices() if self._client else None,
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2067,6 +2131,8 @@ class MpSession:
             if self._client:
                 self._client.publish(local)
                 self._publish_world(snapshot, started)
+                for notice in self._watcher.update(snapshot, started):
+                    self._client.publish_notice(notice)
             self._stop.wait(max(0, MP_STATE_INTERVAL_S - (time.monotonic() - started)))
 
     def _publish_world(self, snapshot: TelemetrySnapshot, now: float) -> None:

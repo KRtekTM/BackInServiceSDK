@@ -11,6 +11,7 @@ local avatars = require("ghost_avatar")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local own = require("ghost_own")
+local notices = require("ghost_notices")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -148,6 +149,7 @@ local function reset_world()
     train.reset()
     world_sync.reset()
     overlay.reset()
+    notices.reset()
     menu.reset()
     ai.reset()
     crash.reset()
@@ -464,6 +466,7 @@ local function tick()
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
     overlay.tick(current_world, payload, now)
+    notices.tick(current_world, context, payload, now)
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     if next(ghosts) == nil then return end

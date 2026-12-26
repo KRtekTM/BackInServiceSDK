@@ -60,15 +60,22 @@ local list = minute.ComboBoxString
 actors.WBP_LevelSelectionMenu_BIS_C = {object("menu", {WBP_ComboBox_mu = choice, ["Aktivni Mimoradnosti"] = chosen, WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
     MenuCanvasPanel = canvas, WidgetTree = object("tree")})}
 
+local title = object("title", {text = "START"})
+function title:GetText() return {ToString = function() return self.text end} end
+function title:SetText(text) self.text = text end
+actors.WBP_LevelSelectionMenu_BIS_C[1].MenuTitle = title
+
 local menu = require("ghost_menu")
 local now = 0
 local function open_menu(room) now = now + 300; menu.tick("StartMenu", {room = room, world = {events = {"9", "5", "77"}}}, now) end
 open_menu(nil)
 assert(hour.enabled and minute.enabled and choice.enabled and not label, "outside a room the menu stays as it is")
+assert(title.text == "START")
 open_menu({admin = false, admin_name = "Karel"})
 assert(not hour.enabled and not minute.enabled and not choice.enabled)
 assert(chosen_names() == "5,9", "the level takes the known events of the room")
 assert(hour.visibility == 3 and minute.visibility == 3 and not list.enabled and list.opacity == 0.5)
+assert(title.text == "Start multiplayer jako hráč")
 minute:SetIsEnabled(true)
 open_menu({admin = false, admin_name = "Karel"})
 assert(not minute.enabled, "the menu must not unlock the minutes by itself")
@@ -79,11 +86,12 @@ open_menu({admin = true})
 assert(chosen_names() == "", "the administrator's own choice stays")
 assert(hour.enabled and minute.enabled and choice.enabled and label.text:find("Jste správce místnosti", 1, true) == 1)
 assert(hour.visibility == 0 and minute.visibility == 0 and list.enabled and list.opacity == 1)
+assert(title.text == "Start multiplayer jako správce")
 open_menu(nil)
-assert(hour.enabled and label.visibility == 1)
+assert(hour.enabled and label.visibility == 1 and title.text == "START")
 open_menu({admin = false})
 menu.release()
-assert(hour.enabled and minute.enabled and label.removed, "unloading must unlock the menu")
+assert(hour.enabled and minute.enabled and label.removed and title.text == "START", "unloading must unlock the menu")
 
 -- AI trains ------------------------------------------------------------------
 local world = object("world")
