@@ -68,6 +68,8 @@
   figure img { border-radius: 10px; border: 1px solid var(--line); }
   figcaption { margin-top: 10px; font-size: .93rem; color: var(--muted); }
   .shot { padding-top: 40px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
+  .gallery img { width: 100%; }
 
   section { padding-top: 96px; }
   .intro { color: var(--muted); margin-top: 14px; }
@@ -117,7 +119,7 @@
     .top nav a:not(.keep) { display: none; }
     .hero { padding-top: 32px; }
     section { padding-top: 72px; }
-    .facts, .split { grid-template-columns: 1fr; gap: 28px; }
+    .facts, .split, .gallery { grid-template-columns: 1fr; gap: 28px; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
@@ -155,8 +157,8 @@
     <h2>Jezděte v jednom metru spolu</h2>
     <p class="intro">SDK přidává do hry multiplayer. Každý řídí vlastní soupravu ve své hře a ostatní hráče vidí přímo na trati, ve stanicích i na mapě v prohlížeči.</p>
     <figure class="shot">
-      <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="2200" height="1000" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Staroměstská a Želivského"></a>
-      <figcaption>Tři hráči na lince A. Snímek ukazuje simulovaná data.</figcaption>
+      <a href="img/hra-depo.webp"><img src="img/hra-depo.webp" width="1920" height="1080" alt="Depo ve hře: souprava hráče Jarda_80 s rozsvícenými světly a cílem Skalka, před ní strojvedoucí se jmenovkou Metrák Karel"></a>
+      <figcaption>Vlak a postava jiných hráčů v depu Hostivař. Snímky z multiplayeru jsou přímo ze hry, ostatní hráči na nich jsou simulovaní.</figcaption>
     </figure>
     <div class="facts">
       <div>
@@ -196,6 +198,38 @@
         <p>Hostitel může všem vypnout AI vlaky a nechat trať jen hráčům, nebo zapnout kolize souprav.</p>
       </div>
     </div>
+
+    <div class="gallery">
+      <figure>
+        <a href="img/hra-stanice.webp"><img src="img/hra-stanice.webp" width="1600" height="900" loading="lazy" alt="Dva hráči se jmenovkami na nástupišti stanice Dejvická vedle soupravy s otevřenými dveřmi"></a>
+        <figcaption>Stanice Dejvická: hráči na nástupišti u vlaku s otevřenými dveřmi.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/hra-tunel.webp"><img src="img/hra-tunel.webp" width="1600" height="900" loading="lazy" alt="Souprava hráče Jarda_80 v tunelu s rozsvícenými světly, cílem Skalka a pořadím 12"></a>
+        <figcaption>Tunel: souprava jiného hráče se světly, cílem a pořadím.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/hra-jizda.webp"><img src="img/hra-jizda.webp" width="1600" height="900" loading="lazy" alt="Dva hráči stojí uvnitř jedoucího vozu metra"></a>
+        <figcaption>Jízda v cizí soupravě: ostatní cestující vidíte na jejich místě ve voze.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/hra-zpravy.webp"><img src="img/hra-zpravy.webp" width="720" height="405" loading="lazy" alt="Výřez obrazovky se zprávami: Hráč Bára se připojil. Hráč Jarda_80 přijel do stanice Dejvická. Novým správcem místnosti je hráč Metrák Karel."></a>
+        <figcaption>Zprávy z místnosti v levém horním rohu hry.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/hra-menu-spravce.webp"><img src="img/hra-menu-spravce.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako správce a volbami času a mimořádných událostí"></a>
+        <figcaption>Správce místnosti nastavuje čas a mimořádné události.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/hra-menu-hrac.webp"><img src="img/hra-menu-hrac.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako hráč a zamčenými volbami času a mimořádných událostí"></a>
+        <figcaption>Ostatní hráči mají stejné volby zamčené.</figcaption>
+      </figure>
+    </div>
+
+    <figure class="shot">
+      <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="2200" height="1000" loading="lazy" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Staroměstská a Želivského"></a>
+      <figcaption>Ostatní hráče najdete i na mapě v prohlížeči. Snímek ukazuje simulovaná data.</figcaption>
+    </figure>
   </section>
 
   <section class="wrap split" id="pripojeni">
