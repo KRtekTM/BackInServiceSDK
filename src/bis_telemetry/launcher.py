@@ -31,6 +31,7 @@ from .nickname import default_player_name, read_save_nickname
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
 from .preferences import load_launcher_settings, save_launcher_settings
 from .runtime import BridgeRuntime, fetch_json, port_open
+from .tkkeys import fix_typing
 
 
 def _windows_uses_dark_mode() -> bool | None:
@@ -135,6 +136,7 @@ class LauncherApp(tk.Tk):
         self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
         self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
         self._build()
+        fix_typing(self)
         for variable in self._preference_variables():
             variable.trace_add("write", self._schedule_preferences_save)
         self._sync_controls()

@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.36
+# Back in Service neoficiální komunitní SDK 25714832.0.2.37
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.36`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.37`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -42,6 +42,8 @@ V okně jde:
 - spustit nebo vypnout multiplayer relay a nastavit, na jaké adrese a portu poslouchá
 - připojit multiplayer klienta k relay, včetně adresy, portu a přezdívky
 - načíst hráčskou přezdívku ze hry nebo z uložené pozice
+
+Přezdívka se píše s háčky a čárkami i na české klávesnici, kterou má Windows vedenou pod jiným jazykem.
 
 Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče přes HTTP. Stejné tlačítko webserver, relay i klienta podle stavu spustí nebo vypne. Tlačítko instalace UE4SS také doinstaluje chybějící vybrané skripty; pokud se instalovaná Lua telemetrie nebo multiplayer ghost liší od aktuální verze SDK, zobrazí přesně zastaralou část a přepne se na cílenou aktualizaci. **Odinstalovat** jde jen když je UE4SS nainstalované. Multiplayer relay poslouchá na zadané adrese a portu. Klient se připojuje k zadané adrese relay, portu a přezdívce. Hostitel spustí relay i klienta. Druhý počítač relay nespouští a do adresy klienta dá IP hostitele. Hodnoty, které se čtou jen při spuštění, jsou za běhu zamčené: u webserveru zdroj, port a demo vlak, u relay adresa, port, AI vlaky a kolize, u připojeného klienta adresa, port a přezdívka. Pro změnu danou část nejdřív vypněte nebo odpojte. Výběr zpráv pro hráče jde měnit i za běhu relay.
 
