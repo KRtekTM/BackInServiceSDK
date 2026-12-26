@@ -112,6 +112,7 @@ def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) ->
     # Keep the faster on-foot stream and its timestamp independent of the
     # consist. A newer Lua packet is not a new sample of the memory-read cars.
     snapshot.avatar_timestamp_ms = snapshot.timestamp_ms if snapshot.player_avatar.position.x is not None else None
+    snapshot.player_stats = snapshot.player_stats or live.player_stats
     if (not live.connected or live.train.class_name is None
             or (snapshot.train.name and live.train.name and snapshot.train.name != live.train.name)):
         fallback_consist(snapshot)

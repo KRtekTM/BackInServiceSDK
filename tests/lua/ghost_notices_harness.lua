@@ -68,7 +68,7 @@ time = time + 30
 local waiting = {admin = false, needs_cab = true}
 local function reminder()
     for index = #labels, 1, -1 do
-        if labels[index].text:match("^Ostatní hráči uvidí vaši soupravu, až usednete do její kabiny") then return labels[index], index end
+        if labels[index].text:match("^Vítejte v multiplayeru%.\nOstatní hráči uvidí vaši soupravu, až usednete do její kabiny") then return labels[index], index end
     end
 end
 tick({room = waiting})

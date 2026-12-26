@@ -17,7 +17,7 @@ from typing import Any, Callable
 
 from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
-from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
+from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
 from .ipc import RemotePipeServer
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
@@ -233,6 +233,8 @@ def extract_local_state(
         "connected": snapshot.connected,
         "source": snapshot.source,
         "clock": snapshot.clock.current_time,
+        # The main menu has not loaded the profile yet.
+        "stats": {} if snapshot.world_id in MENU_WORLDS else player_stats(snapshot.player_stats),
         "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride},
         "train": {
             "consist_id": consist_id,
@@ -304,6 +306,7 @@ def state_static_signature(state: dict[str, Any]) -> str:
         "consist": [_pick(car, _CAR_STATIC_KEYS) for car in (state.get("consist") or [])],
         "player_avatar": _pick(state.get("player_avatar"), _PLAYER_STATIC_KEYS),
         "world_id": state.get("world_id"),
+        "stats": state.get("stats"),
     }
     return json.dumps(static, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -588,6 +591,7 @@ def player_record(
         "connected": payload.get("connected"),
         "clock": payload.get("clock"),
         "address": address,
+        "stats": player_stats(payload.get("stats")),
         "consist_count": len(consist) if consist else wagon_count,
         "train": {
             "evc": train.get("evc"),
@@ -2037,7 +2041,7 @@ class MpClient:
                     current = dict(self._players.get(player_id) or {})
                     state = None
                     if current.get("has_state"):
-                        state = {"name": current.get("name"), "train": current.get("train") or {}, "connected": current.get("connected"), "clock": current.get("clock")}
+                        state = {"name": current.get("name"), "train": current.get("train") or {}, "connected": current.get("connected"), "clock": current.get("clock"), "stats": current.get("stats")}
                     self._players[player_id] = player_record(
                         player_id=player_id,
                         name=_as_str(message.get("name")) or current.get("name"),

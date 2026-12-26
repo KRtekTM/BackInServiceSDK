@@ -659,6 +659,11 @@ local function snapshot()
     local timetable = find_first("timetable_C")
     local clock = find_first("GLOBAL_TIME_C")
     local player_name = valid(controller) and as_text(read_prop(controller, "player_name")) or nil
+    local player_stats = valid(controller) and {
+        level = as_number(read_prop(controller, "Level")),
+        experience = as_number(read_prop(controller, "experience")),
+        money = as_number(read_prop(controller, "money")),
+    } or nil
     local player_avatar = read_player_avatar(pawn)
     local connected = valid(train) or valid(timetable) or valid(clock)
     if slow_ticks == 0 then
@@ -690,6 +695,7 @@ local function snapshot()
         timetable = valid(timetable) and cached_timetable or {},
         clock = read_clock(clock),
         player_name = player_name,
+        player_stats = player_stats,
         player_avatar = player_avatar,
         notes = notes,
     }

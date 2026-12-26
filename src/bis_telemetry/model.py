@@ -355,6 +355,14 @@ class ClockTelemetry:
         )
 
 
+def player_stats(values: Any) -> dict[str, int]:
+    if not isinstance(values, dict):
+        return {}
+    numbers = {key: values.get(key) for key in ("level", "experience", "money")}
+    return {key: int(value) for key, value in numbers.items()
+            if type(value) in (int, float) and abs(value) < 2**31}
+
+
 @dataclass
 class TelemetrySnapshot:
     schema: str
@@ -368,6 +376,8 @@ class TelemetrySnapshot:
     timetable: TimetableTelemetry = field(default_factory=TimetableTelemetry)
     clock: ClockTelemetry = field(default_factory=ClockTelemetry)
     player_name: str | None = None
+    # Level, experience and money of the player, as the game keeps them.
+    player_stats: dict[str, int] = field(default_factory=dict)
     player_avatar: PlayerAvatarTelemetry = field(default_factory=PlayerAvatarTelemetry)
     notes: list[str] = field(default_factory=list)
     multiplayer_train_owned: bool | None = None
@@ -406,6 +416,7 @@ class TelemetrySnapshot:
             timetable=TimetableTelemetry.from_dict(payload.get("timetable") or {}),
             clock=ClockTelemetry.from_dict(payload.get("clock") or {}),
             player_name=_as_str(payload.get("player_name")),
+            player_stats=player_stats(payload.get("player_stats")),
             player_avatar=PlayerAvatarTelemetry.from_dict(payload.get("player_avatar")),
             notes=[str(n) for n in (payload.get("notes") or [])],
             multiplayer_train_owned=_as_bool(payload.get("multiplayer_train_owned")),

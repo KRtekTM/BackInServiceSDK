@@ -21,10 +21,13 @@ from bis_telemetry.mp import (
     is_dynamic_state,
     make_dynamic_state,
     merge_peer_state,
+    player_record,
+    state_static_signature,
     write_remote_file,
 )
 from bis_telemetry.runtime import BridgeRuntime
 from bis_telemetry.server import TelemetryStore, serve
+from bis_telemetry.wire import StatePacker, expand_state
 
 
 def test_lonlat_roundtrip() -> None:
@@ -63,6 +66,26 @@ def test_extract_local_state_includes_player_avatar() -> None:
     assert avatar["is_in_train"] is False
     assert avatar["world_position"]["x"] is not None
     assert avatar["rotation"]["y"] == 90.0
+
+
+def test_player_stats_reach_the_player_list_and_older_players_have_none() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    snapshot.world_id, snapshot.player_stats = "Metromap_03_23", {"level": 0, "experience": 71946, "money": 3677}
+    state = extract_local_state(snapshot, "a", "Adam")
+    record = player_record(player_id="a", state=expand_state(json.loads(json.dumps(StatePacker().pack(state)))))
+    assert record["stats"] == {"level": 0, "experience": 71946, "money": 3677}
+    # They travel only with a full state, which a new value causes.
+    before = state_static_signature(state)
+    snapshot.player_stats["money"] += 10
+    assert state_static_signature(extract_local_state(snapshot, "a", "Adam")) != before
+    packer = StatePacker()
+    packer.pack(state)
+    assert "stats" not in packer.pack(make_dynamic_state({**state, "seq": 2}))
+    snapshot.world_id = "StartMenu"
+    assert extract_local_state(snapshot, "a", "Adam")["stats"] == {}
+    old = {key: value for key, value in state.items() if key != "stats"}
+    assert player_record(player_id="a", state=old)["stats"] == {}
+    assert player_record(player_id="a", state={"stats": {"money": "<b>", "level": True, "experience": float("nan")}})["stats"] == {}
 
 
 def test_game_is_told_when_the_others_do_not_see_the_train_yet() -> None:

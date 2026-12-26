@@ -266,6 +266,7 @@ class BridgeRuntime:
                 record["has_state"] = True
                 record["connected"] = overlay.get("connected")
                 record["clock"] = overlay.get("clock")
+                record["stats"] = overlay.get("stats")
                 record["name"] = overlay.get("name") or record.get("name")
             record["self"] = bool(self_id and record.get("player_id") == self_id)
             players.append(record)

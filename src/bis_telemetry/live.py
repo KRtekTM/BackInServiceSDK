@@ -20,6 +20,7 @@ from .model import (
     TrainTelemetry,
     Vec3,
     cm_s_to_km_h,
+    player_stats,
 )
 
 PROCESS_VM_READ = 0x0010
@@ -466,6 +467,7 @@ class LiveReader:
                 timetable=timetable,
                 clock=clock,
                 player_name=player_name,
+                player_stats=self._read_player_stats(),
                 player_avatar=player_avatar,
                 notes=notes,
             )
@@ -790,6 +792,16 @@ class LiveReader:
         if "player_name" not in props:
             return None
         return usable_text(self._fname_value(self.player_controller + props["player_name"][0]))
+
+    def _read_player_stats(self) -> dict[str, int]:
+        parsed = self._uobj(self.player_controller) if self.player_controller else None
+        if not parsed or parsed.get("class_name") != "playerController_C":
+            return {}
+        props = self._class_props(parsed["class_ptr"])
+        return player_stats({
+            field: self.i32(self.player_controller + props[name][0])
+            for field, name in (("level", "Level"), ("experience", "experience"), ("money", "money")) if name in props
+        })
 
     def _possessed_pawn(self) -> int:
         if not self.player_controller:
