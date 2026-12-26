@@ -930,7 +930,11 @@ class LineBuffer:
 
 class MpRelay:
     def config(self) -> dict[str, bool]:
-        return {"disable_ai_trains": self.disable_ai_trains, "train_collisions": self.train_collisions}
+        return {
+            "disable_ai_trains": self.disable_ai_trains,
+            "train_collisions": self.train_collisions,
+            "tunnel_lights": self.tunnel_lights,
+        }
 
     @staticmethod
     def normalized_config(value: object) -> dict[str, bool]:
@@ -938,6 +942,7 @@ class MpRelay:
         return {
             "disable_ai_trains": bool(data.get("disable_ai_trains")),
             "train_collisions": bool(data.get("train_collisions")),
+            "tunnel_lights": bool(data.get("tunnel_lights")),
         }
 
     def __init__(
@@ -947,12 +952,14 @@ class MpRelay:
         *,
         disable_ai_trains: bool = False,
         train_collisions: bool = False,
+        tunnel_lights: bool = False,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         self.host = host
         self.port = port
         self.disable_ai_trains = bool(disable_ai_trains)
         self.train_collisions = bool(train_collisions)
+        self.tunnel_lights = bool(tunnel_lights)
         self._board = NoticeBoard(notices)
         self._notices = NoticeLog()
         self._sock: socket.socket | None = None
@@ -980,6 +987,13 @@ class MpRelay:
         """What the room is told about; it can change while the room is open."""
         with self._lock:
             self._board.enabled = frozenset(kinds) & set(NOTICE_KINDS)
+
+    def set_tunnel_lights(self, enabled: bool) -> None:
+        """Lights the tunnels of every player; it can change while the room is open."""
+        with self._lock:
+            if self.tunnel_lights != bool(enabled):
+                self.tunnel_lights = bool(enabled)
+                self._broadcast_locked({"schema": MP_SCHEMA, "type": "config", "server_config": self.config()})
 
     def notices(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -1605,7 +1619,7 @@ class MpClient:
         self._last_queued_ms = 0.0
         self._world: dict[str, Any] | None = None
         self._packer: StatePacker | None = None
-        self._server_config: dict[str, bool] = {"disable_ai_trains": False, "train_collisions": False}
+        self._server_config = MpRelay.normalized_config(None)
         self._world_selected_host_id: str | None = None
         self._world_epoch = 0
         self._world_seq = 0
@@ -1949,11 +1963,7 @@ class MpClient:
         with self._lock:
             if kind == "welcome":
                 if isinstance(message.get("server_config"), dict):
-                    config = message["server_config"]
-                    self._server_config = {
-                        "disable_ai_trains": bool(config.get("disable_ai_trains")),
-                        "train_collisions": bool(config.get("train_collisions")),
-                    }
+                    self._server_config = MpRelay.normalized_config(message["server_config"])
                 # This connection is new (or re-established): the relay has
                 # no base state for us yet, so force a full keyframe next.
                 with self._state_lock:
@@ -1977,6 +1987,9 @@ class MpClient:
                 self._store_players_locked(message.get("players") or [])
             elif kind == "notice":
                 self._notices.add(message, time.monotonic(), now_ms())
+            elif kind == "config":
+                if isinstance(message.get("server_config"), dict):
+                    self._server_config = MpRelay.normalized_config(message["server_config"])
             elif kind == "world_host":
                 self._world_selected_host_id = _as_str(message.get("selected_host_id"))
                 epoch = int(message.get("world_epoch") or 0)

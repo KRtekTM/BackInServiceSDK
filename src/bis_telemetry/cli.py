@@ -98,6 +98,7 @@ def cmd_mp_relay(args: argparse.Namespace) -> int:
         args.port,
         disable_ai_trains=args.disable_ai_trains,
         train_collisions=args.train_collisions,
+        tunnel_lights=args.tunnel_lights,
         notices=args.notices,
     )
     relay.start()
@@ -230,6 +231,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Tell MP clients to mirror only driven player trains")
     relay_p.add_argument("--train-collisions", action="store_true",
                          help="Give rendered MP trains collision with the game world")
+    relay_p.add_argument("--tunnel-lights", action="store_true",
+                         help="Light the lamps in the tunnels for every player")
     relay_p.add_argument("--notices", type=notice_kinds, default=DEFAULT_NOTICES, metavar="KINDS",
                          help="What players are told about on the screen: all, none, or a comma separated list of "
                               f"{', '.join(NOTICE_KINDS)} (default: all except arrivals)")

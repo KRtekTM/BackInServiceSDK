@@ -26,6 +26,7 @@ LAUNCHER_BOOLEAN_SETTINGS = (
     "demo_enabled",
     "disable_ai_trains_enabled",
     "train_collisions_enabled",
+    "tunnel_lights_enabled",
 )
 LAUNCHER_SOURCES = frozenset({"auto", "live", "ue4ss", "mock"})
 

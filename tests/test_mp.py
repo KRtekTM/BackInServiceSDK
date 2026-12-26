@@ -776,7 +776,20 @@ def test_relay_sends_ai_and_collision_config_to_client() -> None:
         while time.monotonic() < deadline and not client.connected:
             time.sleep(0.02)
         assert client.connected
-        assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True}
+        assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True, "tunnel_lights": False}
+
+        # Tunnel lights follow the relay while the room is open, both ways.
+        for lit in (True, False):
+            relay.set_tunnel_lights(lit)
+            assert _wait_for(lambda: client.server_config()["tunnel_lights"] is lit)
+            assert client.server_config()["disable_ai_trains"] and client.server_config()["train_collisions"]
+        relay.set_tunnel_lights(True)
+        late = MpClient("127.0.0.1", relay.port, "late", "Late")
+        late.start()
+        try:
+            assert _wait_for(lambda: late.server_config()["tunnel_lights"] is True)
+        finally:
+            late.stop()
     finally:
         client.stop()
         relay.stop()

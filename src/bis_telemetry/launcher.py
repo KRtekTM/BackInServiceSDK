@@ -115,6 +115,7 @@ class LauncherApp(tk.Tk):
         self.demo_var = tk.BooleanVar(value=preferences.get("demo_enabled", False))
         self.disable_ai_trains_var = tk.BooleanVar(value=preferences.get("disable_ai_trains_enabled", False))
         self.train_collisions_var = tk.BooleanVar(value=preferences.get("train_collisions_enabled", False))
+        self.tunnel_lights_var = tk.BooleanVar(value=preferences.get("tunnel_lights_enabled", False))
         self.notice_vars = {
             kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
             for kind in NOTICE_KINDS
@@ -330,7 +331,14 @@ class LauncherApp(tk.Tk):
             text="Zapnout kolize souprav",
             variable=self.train_collisions_var,
         )
-        self.train_collisions_check.pack(side="left")
+        self.train_collisions_check.pack(side="left", padx=(0, 16))
+        self.tunnel_lights_check = ttk.Checkbutton(
+            world_row,
+            text="Rozsvítit tunely",
+            variable=self.tunnel_lights_var,
+            command=self._apply_tunnel_lights,
+        )
+        self.tunnel_lights_check.pack(side="left")
         self.demo_check = ttk.Checkbutton(
             self.relay_group,
             text="Zobrazit demo připojeného vzdáleného vlaku",
@@ -579,6 +587,7 @@ class LauncherApp(tk.Tk):
             self.demo_var,
             self.disable_ai_trains_var,
             self.train_collisions_var,
+            self.tunnel_lights_var,
             *self.notice_vars.values(),
             self.source_var,
             self.name_var,
@@ -613,6 +622,7 @@ class LauncherApp(tk.Tk):
                     "demo_enabled": self.demo_var.get(),
                     "disable_ai_trains_enabled": self.disable_ai_trains_var.get(),
                     "train_collisions_enabled": self.train_collisions_var.get(),
+                    "tunnel_lights_enabled": self.tunnel_lights_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
@@ -1028,6 +1038,10 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_notices(self._selected_notices())
 
+    def _apply_tunnel_lights(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_tunnel_lights(self.tunnel_lights_var.get())
+
     def _start_relay(self) -> None:
         try:
             host = parse_host(self.relay_bind_var.get(), "Adresa relay")
@@ -1037,6 +1051,7 @@ class LauncherApp(tk.Tk):
                 port,
                 disable_ai_trains=self.disable_ai_trains_var.get(),
                 train_collisions=self.train_collisions_var.get(),
+                tunnel_lights=self.tunnel_lights_var.get(),
                 notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001
