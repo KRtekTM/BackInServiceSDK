@@ -28,10 +28,15 @@ def test_map_contains_vltava_river() -> None:
     segments = river["segments"]
     assert segments
     coords = [coord for segment in segments for coord in segment]
-    assert len(coords) >= 20
+    # The river extends far beyond the metro bbox (Prague boards).
+    assert len(coords) >= 400
     for lon, lat in coords:
-        assert 14.25 <= lon <= 14.62, (lon, lat)
-        assert 50.0 <= lat <= 50.15, (lon, lat)
+        assert 13.85 <= lon <= 14.95, (lon, lat)
+        assert 49.65 <= lat <= 50.45, (lon, lat)
+    lons = [coord[0] for coord in coords]
+    lats = [coord[1] for coord in coords]
+    assert min(lats) < 50.0, "Vltava must extend south of Prague"
+    assert max(lats) > 50.15, "Vltava must extend north of Prague"
     label_lon, label_lat = river["label"]
     assert 14.25 <= label_lon <= 14.62
     assert 50.0 <= label_lat <= 50.15
@@ -88,7 +93,7 @@ globalThis.__draw = draw;
 `, context);
 context.__draw();
 assert(strokes.length === 1, JSON.stringify(strokes));
-assert(strokes[0].color === "#4aa3df", JSON.stringify(strokes));
+assert(strokes[0].color === "#2e86c1", JSON.stringify(strokes));
 assert.deepStrictEqual(strokes[0].coords, [[14.44, 50.07], [14.46, 50.09]]);
 assert(texts.includes("Vltava"), JSON.stringify(texts));
 '''

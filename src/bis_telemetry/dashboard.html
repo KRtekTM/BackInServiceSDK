@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.20</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.21</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -135,7 +135,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.20</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.21</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -1280,7 +1280,7 @@
       for (const river of mapData.rivers || []) {
         const riverWidth = Math.max(3, Math.min(30, 160 * view.scale / 1000));
         for (const segment of river.segments || []) {
-          drawLine(segment, "#4aa3df", riverWidth);
+          drawLine(segment, "#2e86c1", riverWidth);
         }
       }
       for (const line of mapData.metro_lines || []) {

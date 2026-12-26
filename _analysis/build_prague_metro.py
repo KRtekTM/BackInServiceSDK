@@ -10,9 +10,10 @@ RIVERS_URL = (
     "https://nominatim.openstreetmap.org/search"
     "?q=Vltava&format=json&polygon_geojson=1&limit=3&accept-language=cs"
 )
-# Map extent (metro bbox, slightly expanded) used to clip the river geometry.
-RIVER_LON_MIN, RIVER_LON_MAX = 14.285, 14.582
-RIVER_LAT_MIN, RIVER_LAT_MAX = 50.024, 50.132
+# Clip extent for the river geometry: far beyond the metro bbox, so the Vltava
+# flows well past Prague borders on the live map.
+RIVER_LON_MIN, RIVER_LON_MAX = 13.90, 14.90
+RIVER_LAT_MIN, RIVER_LAT_MAX = 49.70, 50.40
 RIVER_LABEL_TARGET = (14.415, 50.087)
 
 STATION_NAMES = {
