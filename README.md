@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.45
+# Back in Service neoficiální komunitní SDK 25714832.0.2.46
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.45`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.46`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -187,7 +187,7 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Přivolanou soupravu ostatní hráči uvidí, až když usednete do její kabiny. Do té doby na to v místnosti upozorňuje text ve hře; po usednutí zmizí. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane vaše, i když z kabiny odejdete.
+Přivolanou soupravu ostatní hráči uvidí, až když usednete do její kabiny. V místnosti na to po načtení světa upozorní text uprostřed obrazovky; zmizí za 15 sekund, nebo hned po usednutí. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane vaše, i když z kabiny odejdete.
 
 Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 30× za sekundu, mezi plnými snímky jen změněné hodnoty, a relay nahrazuje čekající pozice čerstvějšími. Vzdáleným hráčům posílá polohu méně často, takže i plná místnost s 35 hráči zůstává plynulá. `BisGhost` používá krátkou rezervu podle intervalu vzorků a zpoždění sítě (35–170 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
 

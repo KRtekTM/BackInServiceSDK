@@ -16,11 +16,13 @@ local labels, root = {}, nil
 StaticConstructObject = function(kind)
     local item = object("widget", {Font = {OutlineSettings = {}}})
     function item:SetFont() end
+    function item:SetJustification(value) self.centered = value end
+    function item:SetAnchorsInViewport(value) self.anchors = value end
     function item:SetText(text) self.text = text; labels[#labels + 1] = self end
     function item:AddToViewport() self.shown = true; root = self end
     function item:SetVisibility(value) self.visibility = value end
     function item:SetAlignmentInViewport() end
-    function item:SetPositionInViewport(point) self.point = point end
+    function item:SetPositionInViewport(point) self.point, self.anchors = point, nil end
     function item:RemoveFromParent() self.dead = true end
     return item
 end
@@ -64,18 +66,32 @@ assert(labels[#labels].text:match("po načtení$"))
 notices.reset()
 time = time + 30
 local waiting = {admin = false, needs_cab = true}
+local function reminder()
+    for index = #labels, 1, -1 do
+        if labels[index].text:match("^Ostatní hráči uvidí vaši soupravu, až usednete do její kabiny") then return labels[index], index end
+    end
+end
 tick({room = waiting})
-assert(root.dead or root.visibility == 2 or not root.text, "not while the world is still settling")
+assert(not reminder(), "not while the world is still settling")
 for _ = 1, 12 do tick({room = waiting}) end
-assert(labels[#labels].text:match("^Ostatní hráči uvidí vaši soupravu, až usednete do její kabiny"))
-time = time + 60
+local text, position = reminder()
+local middle = root
+assert(text and text.centered == 1 and middle.anchors.Minimum.X == 0.5 and middle.anchors.Maximum.Y > 0.3)
 tick({room = waiting, notices = {{id = 50, text = "Hráč Eva se připojil."}}})
-assert(labels[#labels].text:match("^Ostatní.*\nHráč Eva se připojil%.$"), "it stays, with the messages under it")
+assert(labels[#labels].text == "Hráč Eva se připojil.", "the messages of the room stay on their own")
+assert(not middle.dead)
+for _ = 1, 50 do tick({room = waiting}) end
+assert(middle.dead, "it must not cover the view for long")
+for _ = 1, 50 do tick({room = waiting}) end
+assert(select(2, reminder()) == position, "only once in a world")
+notices.reset()
+for _ = 1, 12 do tick({room = waiting}) end
+middle = root
+assert(select(2, reminder()) ~= position and not middle.dead)
 tick({room = room})
-assert(labels[#labels].text == "Hráč Eva se připojil.", "gone once the train is shared")
+assert(middle.dead, "gone as soon as the train is shared")
 time = time + 9
 tick({room = room})
-assert(root.visibility == 2)
 tick({})
 
 -- From the game --------------------------------------------------------------

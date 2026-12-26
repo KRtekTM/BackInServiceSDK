@@ -10,7 +10,9 @@ local POLL_MS = 250
 local MAX_SAID = 8
 local NEEDS_CAB = "Ostatní hráči uvidí vaši soupravu, až usednete do její kabiny.\nAktivní soupravu poznáte na dashboardu."
 local NEEDS_CAB_AFTER_MS = 3000 -- the game may seat the player right after loading
-local item, retry_at, next_poll, on_screen, waiting_since
+local NEEDS_CAB_SHOW_MS = 15000
+local item, retry_at, next_poll, on_screen
+local cab_item, cab_since, cab_ends
 local lines, last_id = {}, 0
 local said, counter = {}, os.time() * 1000
 
@@ -20,7 +22,27 @@ local function clock() return os.clock() * 1000 end
 function notices.reset()
     widget.remove(item)
     -- The lines stay: one that came during a loading screen is shown after it.
-    item, retry_at, next_poll, on_screen, waiting_since = nil, 0, 0, nil, nil
+    item, retry_at, next_poll, on_screen = nil, 0, 0, nil
+    widget.remove(cab_item)
+    cab_item, cab_since, cab_ends = nil, nil, nil
+end
+
+-- A large text in the middle of the screen, once after the world has loaded.
+local function remind(world, room, now)
+    if type(room) ~= "table" or room.needs_cab ~= true then
+        widget.remove(cab_item)
+        cab_item, cab_since, cab_ends = nil, nil, nil
+        return
+    end
+    cab_since = cab_since or now
+    if cab_ends and now >= cab_ends then
+        widget.remove(cab_item)
+        cab_item = nil
+    elseif not cab_ends and now - cab_since >= NEEDS_CAB_AFTER_MS then
+        cab_item = widget.create(world, NEEDS_CAB, {size = 28, order = 100, centered = true,
+            anchor = {X = 0.5, Y = 0.42}, alignment = {X = 0.5, Y = 0.5}})
+        if cab_item then cab_ends = now + NEEDS_CAB_SHOW_MS end
+    end
 end
 
 local function hud(context)
@@ -64,16 +86,14 @@ function notices.export()
     return #parts > 0 and ',"messages":[' .. table.concat(parts, ",") .. "]" or ""
 end
 
-local function show(world, room, now)
+local function show(world, now)
     local time, kept, texts = clock(), {}, {}
-    waiting_since = type(room) == "table" and room.needs_cab == true and (waiting_since or now) or nil
-    if waiting_since and now - waiting_since >= NEEDS_CAB_AFTER_MS then texts[1] = NEEDS_CAB end
     for _, line in ipairs(lines) do
         if not line.ends or time < line.ends then kept[#kept + 1], texts[#texts + 1] = line, line.text end
     end
     lines = kept
     if item and not widget.valid(item) then item = nil end
-    if #texts == 0 then
+    if #lines == 0 then
         if item then widget.show(item, false) end
         return
     end
@@ -99,7 +119,8 @@ function notices.tick(world, context, payload, now)
     if now >= next_poll then
         next_poll = now + POLL_MS
         if type(payload.room) == "table" then listen(context) else on_screen = nil end
-        show(world, payload.room, now)
+        remind(world, payload.room, now)
+        show(world, now)
     end
 end
 

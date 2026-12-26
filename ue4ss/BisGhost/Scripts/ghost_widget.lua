@@ -39,6 +39,7 @@ function widget.create(world, text, options)
         font.OutlineSettings.OutlineSize = 2
         font.OutlineSettings.OutlineColor = {R = 0, G = 0, B = 0, A = 0.8}
         label:SetFont(font)
+        if options.centered then label:SetJustification(1) end
     end)
     local item = {root = root, label = label, visible = true}
     if not widget.set_text(item, text) or not ue.call(root, "AddToViewport", options.order or 0) then
@@ -48,6 +49,8 @@ function widget.create(world, text, options)
     ue.call(root, "SetVisibility", HIT_TEST_INVISIBLE)
     ue.call(root, "SetAlignmentInViewport", options.alignment or {X = 0, Y = 0})
     ue.call(root, "SetPositionInViewport", options.position or {X = 0, Y = 0}, false)
+    -- Setting the position puts the anchors back to the corner.
+    if options.anchor then ue.call(root, "SetAnchorsInViewport", {Minimum = options.anchor, Maximum = options.anchor}) end
     if options.opacity then
         ue.call(root, "SetRenderOpacity", options.opacity)
         item.opacity = options.opacity
