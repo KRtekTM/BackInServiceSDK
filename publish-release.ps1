@@ -20,7 +20,7 @@ $releasePath = [System.IO.Path]::GetFullPath($requestedOutput)
 $releaseComparison = $releasePath.TrimEnd([char[]]@("\", "/"))
 
 if ($releaseComparison.Equals($repoComparison, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Výstup nesmí být kořen repozitáře. Použijte složku release."
+    throw "Výstup nesmí být kořen repozitáře. Použij složku release."
 }
 
 $repoPrefix = $repoComparison + $separator
@@ -46,7 +46,7 @@ if ($existingOutput) {
         throw "Cílová složka je odkaz (reparse point); odmítám ji nahradit: $releasePath"
     }
     if (-not $Force -and -not $isDefaultOutput) {
-        throw "Cílová složka už existuje: $releasePath. Výchozí složka release se aktualizuje automaticky; pro přepsání vlastní cesty použijte -Force."
+        throw "Cílová složka už existuje: $releasePath. Výchozí složka release se aktualizuje automaticky; pro přepsání vlastní cesty použij -Force."
     }
 }
 
@@ -166,7 +166,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.48
+# Back in Service neoficiální komunitní SDK 25714832.0.2.49
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 
@@ -180,12 +180,12 @@ SDK nepoužívá žádné externí Python balíčky. Python ani samotné binárn
 
 ## Instalace a spuštění
 
-1. Rozbalte celou složku `release` na zvolené místo.
-2. Zavřete hru Back in Service a spusťte `launcher.bat`.
-3. Vyberte telemetrii a/nebo multiplayer ghost a stiskněte **Nainstalovat UE4SS**. Pokud jsou některé instalované skripty starší, launcher zobrazí které (telemetrie, multiplayer nebo oboje) a stejné tlačítko je aktualizuje.
-4. Při první instalaci aplikace stáhne oficiální UE4SS v4.0.0 a ověří jeho SHA-256. Potom spusťte hru přes launcher.
+1. Rozbal celou složku `release` na zvolené místo.
+2. Zavři hru Back in Service a spusť `launcher.bat`.
+3. Vyber telemetrii a/nebo multiplayer ghost a stiskni **Nainstalovat UE4SS**. Pokud jsou některé instalované skripty starší, launcher zobrazí které (telemetrie, multiplayer nebo oboje) a stejné tlačítko je aktualizuje.
+4. Při první instalaci aplikace stáhne oficiální UE4SS v4.0.0 a ověří jeho SHA-256. Potom spusť hru přes launcher.
 
-Hru je nutné před instalací, aktualizací i odinstalací ukončit. Po instalaci můžete v launcheru spustit telemetrický webserver, dashboard a multiplayer relay/klienta.
+Hru je nutné před instalací, aktualizací i odinstalací ukončit. Po instalaci můžeš v launcheru spustit telemetrický webserver, dashboard a multiplayer relay/klienta.
 
 Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Nastavení je mimo release složku a její přepsání je nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
 

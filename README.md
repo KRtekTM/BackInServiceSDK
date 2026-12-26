@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.48
+# Back in Service neoficiální komunitní SDK 25714832.0.2.49
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.48`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.49`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -45,7 +45,7 @@ V okně jde:
 
 Přezdívka se píše s háčky a čárkami i na české klávesnici, kterou má Windows vedenou pod jiným jazykem.
 
-Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče přes HTTP. Stejné tlačítko webserver, relay i klienta podle stavu spustí nebo vypne. Tlačítko instalace UE4SS také doinstaluje chybějící vybrané skripty; pokud se instalovaná Lua telemetrie nebo multiplayer ghost liší od aktuální verze SDK, zobrazí přesně zastaralou část a přepne se na cílenou aktualizaci. **Odinstalovat** jde jen když je UE4SS nainstalované. Multiplayer relay poslouchá na zadané adrese a portu. Klient se připojuje k zadané adrese relay, portu a přezdívce. Hostitel spustí relay i klienta. Druhý počítač relay nespouští a do adresy klienta dá IP hostitele. Hodnoty, které se čtou jen při spuštění, jsou za běhu zamčené: u webserveru zdroj, port a demo vlak, u relay adresa, port, AI vlaky a kolize, u připojeného klienta adresa, port a přezdívka. Pro změnu danou část nejdřív vypněte nebo odpojte. Výběr zpráv pro hráče jde měnit i za běhu relay.
+Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče přes HTTP. Stejné tlačítko webserver, relay i klienta podle stavu spustí nebo vypne. Tlačítko instalace UE4SS také doinstaluje chybějící vybrané skripty; pokud se instalovaná Lua telemetrie nebo multiplayer ghost liší od aktuální verze SDK, zobrazí přesně zastaralou část a přepne se na cílenou aktualizaci. **Odinstalovat** jde jen když je UE4SS nainstalované. Multiplayer relay poslouchá na zadané adrese a portu. Klient se připojuje k zadané adrese relay, portu a přezdívce. Hostitel spustí relay i klienta. Druhý počítač relay nespouští a do adresy klienta dá IP hostitele. Hodnoty, které se čtou jen při spuštění, jsou za běhu zamčené: u webserveru zdroj, port a demo vlak, u relay adresa, port, AI vlaky a kolize, u připojeného klienta adresa, port a přezdívka. Pro změnu danou část nejdřív vypni nebo odpoj. Výběr zpráv pro hráče jde měnit i za běhu relay.
 
 Telemetrie se na disk neukládá. Live zdroj čte paměť hry, UE4SS posílá snímky named pipe a webserver drží poslední stav v RAM.
 
@@ -55,7 +55,7 @@ Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPD
 
 ### Distribuční složka
 
-Čistý balíček pro uživatele vytvoříte v kořeni repozitáře:
+Čistý balíček pro uživatele vytvoříš v kořeni repozitáře:
 
 ```powershell
 .\publish-release.ps1
@@ -73,7 +73,7 @@ $env:PYTHONPATH = "src"
 python -m bis_telemetry --source mock serve
 ```
 
-Pak otevřete `http://127.0.0.1:27100/` nebo:
+Pak otevři `http://127.0.0.1:27100/` nebo:
 
 ```powershell
 python -m bis_telemetry --source mock dump
@@ -86,8 +86,8 @@ Hardware může volat HTTP, například `examples/poll_http.py`.
 
 Nejjednodušší cesta bez instalace do složky hry:
 
-1. Spusťte Back in Service a nastupte do kabiny
-2. V tomto repozitáři spusťte most:
+1. Spusť Back in Service a nastup do kabiny
+2. V tomto repozitáři spusť most:
 
 ```powershell
 cd H:\_projects\BackInServiceSDK
@@ -95,10 +95,10 @@ $env:PYTHONPATH = "src"
 python -m bis_telemetry --source live serve
 ```
 
-3. Otevřete dashboard `http://127.0.0.1:27100/`
+3. Otevři dashboard `http://127.0.0.1:27100/`
 4. JSON je na `http://127.0.0.1:27100/telemetry`
 
-První snímek může trvat několik sekund, protože se v procesu hledá ovladač hráče, kabina a herní hodiny. Potom se hodnoty obnovují průběžně. Čtení potřebuje oprávnění otevřít proces hry; když Windows přístup odmítne, spusťte terminál stejně jako hru, ne jako správce proti běžné hře.
+První snímek může trvat několik sekund, protože se v procesu hledá ovladač hráče, kabina a herní hodiny. Potom se hodnoty obnovují průběžně. Čtení potřebuje oprávnění otevřít proces hry; když Windows přístup odmítne, spusť terminál stejně jako hru, ne jako správce proti běžné hře.
 
 Další příkazy se stejným zdrojem:
 
@@ -109,9 +109,9 @@ python -m bis_telemetry --source live watch
 
 ### Volitelně přes UE4SS
 
-1. V ovládacím okně zvolte telemetrii a stiskněte **Nainstalovat UE4SS**; pokud launcher označí zastaralé skripty, stejným tlačítkem aktualizujte uvedenou část.
-2. Spusťte hru a nastupte do kabiny
-3. Spusťte telemetrický webserver, zdroj `ue4ss` nebo `auto`
+1. V ovládacím okně zvol telemetrii a stiskni **Nainstalovat UE4SS**; pokud launcher označí zastaralé skripty, stejným tlačítkem aktualizuj uvedenou část.
+2. Spusť hru a nastup do kabiny
+3. Spusť telemetrický webserver, zdroj `ue4ss` nebo `auto`
 
 Lua mod posílá snímky do `\\.\pipe\BackInServiceSDK.telemetry`. Cestu pipe lze změnit proměnnou `BIS_TELEMETRY_PIPE`.
 
@@ -135,7 +135,7 @@ Přepínač `--source mock|ue4ss|udp|live` volí zdroj. Výchozí je `live`. V o
 
 ## Prototyp multiplayeru
 
-Hra zůstává single-player. SDK posílá stav vaší soupravy a hráče přes vlastní relay. Vzdálené hráče ukazuje dashboard a s nainstalovaným UE4SS modem `BisGhost` i přímo hra.
+Hra zůstává single-player. SDK posílá stav tvojí soupravy a hráče přes vlastní relay. Vzdálené hráče ukazuje dashboard a s nainstalovaným UE4SS modem `BisGhost` i přímo hra.
 
 Bez druhého počítače:
 
@@ -159,7 +159,7 @@ python -m bis_telemetry mp-relay
 python -m bis_telemetry --source ue4ss serve --mp --name strojvedouci
 ```
 
-Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json`; soubor přepisuje na místě a číslo snímku na začátku i na konci hlídá, že hra nečte rozepsaná data (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použijte u všech hráčů stejnou verzi SDK i obou modů.
+Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json`; soubor přepisuje na místě a číslo snímku na začátku i na konci hlídá, že hra nečte rozepsaná data (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použij u všech hráčů stejnou verzi SDK i obou modů.
 
 Relay lze spustit s volbami `--disable-ai-trains`, `--train-collisions` a `--tunnel-lights`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky**, **Zapnout kolize souprav** a **Rozsvítit tunely**. První možnost u všech hráčů pozastaví výjezdy AI vlaků a už jedoucí AI vlaky odstraní (kromě toho, ve kterém hráč právě jede); po vypnutí volby se provoz obnoví. Druhá zapne kolize vzdálených souprav do 80 m od kamery: hráč jimi neprojde, otevřenými dveřmi může nastoupit a jet jako cestující a ostatní ho vidí na jeho místě ve voze. Srážka dvou souprav vyvolá herní náraz jen u hráčů, jejichž soupravy se srazily; ostatních se netýká, stejně jako překročení rychlosti a další události cizí jízdy. Třetí rozsvítí všem hráčům zářivky v tunelech a jejich světlo dopadá na stěny i trať; skutečné světlo má 64 zářivek nejblíž ke kameře, nejdál 200 m. V launcheru ji lze přepínat i za běhu relay a po vypnutí se tunely vrátí do původního stavu. V levém horním rohu hry zobrazuje `BisGhost` malý průsvitný text `SDK běží: telemetrie + multiplayer`; vypisuje jen právě běžící části, takže funguje i se samotnou telemetrií. Jména hráčů se kreslí nad postavou nebo soupravou do vzdálenosti 400 m a podporují českou diakritiku.
 
@@ -176,9 +176,9 @@ Pod tímto textem se hráčům na 8 sekund objevují zprávy o dění v místnos
 
 Zprávy jsou jen informativní, v cizí hře nic nespouštějí. Osobní nápovědy hry (například „nelze“ nebo „chybí vám“) se neposílají.
 
-Instalace `BisGhost`: v ovládacím okně zaškrtněte multiplayer ghost a nainstalujte UE4SS. Pak spusťte hru, relay a webserver s připojeným klientem.
+Instalace `BisGhost`: v ovládacím okně zaškrtni multiplayer ghost a nainstaluj UE4SS. Pak spusť hru, relay a webserver s připojeným klientem.
 
-Značku lze otestovat i bez druhého klienta: spusťte hru a nastupte do kabiny, potom v repozitáři spusťte:
+Značku lze otestovat i bez druhého klienta: spusť hru a nastup do kabiny, potom v repozitáři spusť:
 
 ```powershell
 $env:PYTHONPATH = "src"
@@ -187,7 +187,7 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Přivolanou soupravu ostatní hráči uvidí, až když usednete do její kabiny. V místnosti na to po načtení světa upozorní text uprostřed obrazovky; zmizí za 15 sekund, nebo hned po usednutí. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane vaše, i když z kabiny odejdete.
+Přivolanou soupravu ostatní hráči uvidí, až když usedneš do její kabiny. V místnosti na to po načtení světa upozorní text uprostřed obrazovky; zmizí za 15 sekund, nebo hned po usednutí. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane tvoje, i když z kabiny odejdeš.
 
 Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 30× za sekundu, mezi plnými snímky jen změněné hodnoty, a relay nahrazuje čekající pozice čerstvějšími. Vzdáleným hráčům posílá polohu méně často, takže i plná místnost s 35 hráči zůstává plynulá. `BisGhost` používá krátkou rezervu podle intervalu vzorků a zpoždění sítě (35–170 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
 
