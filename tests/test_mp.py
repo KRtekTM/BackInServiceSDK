@@ -17,6 +17,7 @@ from bis_telemetry.mp import (
     demo_peer_state,
     encode_message,
     extract_local_state,
+    room_info,
     is_dynamic_state,
     make_dynamic_state,
     merge_peer_state,
@@ -62,6 +63,20 @@ def test_extract_local_state_includes_player_avatar() -> None:
     assert avatar["is_in_train"] is False
     assert avatar["world_position"]["x"] is not None
     assert avatar["rotation"]["y"] == 90.0
+
+
+def test_game_is_told_when_the_others_do_not_see_the_train_yet() -> None:
+    admin = {"player_id": "a", "name": "Eva"}
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    snapshot.connected, snapshot.world_id, snapshot.multiplayer_train_owned = True, "Metromap_03_23", False
+    assert extract_local_state(snapshot, "b", "B")["consist"] == []
+    assert room_info(admin, "b", snapshot) == {"admin": False, "admin_name": "Eva", "needs_cab": True}
+    snapshot.world_id = "StartMenu"
+    assert "needs_cab" not in room_info(admin, "b", snapshot)
+    snapshot.world_id, snapshot.multiplayer_train_owned = "Metromap_03_23", True
+    assert extract_local_state(snapshot, "b", "B")["consist"]
+    assert "needs_cab" not in room_info(admin, "b", snapshot)
+    assert room_info(None, "b", snapshot) is None
 
 
 def test_on_foot_player_does_not_replicate_nearby_ai_train() -> None:

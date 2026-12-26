@@ -648,11 +648,21 @@ def mark_admin(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def room_info(admin: dict[str, Any] | None, own_id: str | None = None) -> dict[str, Any] | None:
-    """Who runs the room, for the in-game menu. ``None`` outside a room."""
+def room_info(
+    admin: dict[str, Any] | None, own_id: str | None = None, snapshot: TelemetrySnapshot | None = None
+) -> dict[str, Any] | None:
+    """What the game tells its player about the room. ``None`` outside a room.
+
+    ``needs_cab`` says that the others do not see a train of this player yet:
+    it becomes theirs, and is sent, when they first sit in its cab.
+    """
     if not admin:
         return None
-    return {"admin": admin["player_id"] == own_id, "admin_name": admin.get("name")}
+    info = {"admin": admin["player_id"] == own_id, "admin_name": admin.get("name")}
+    if (snapshot is not None and snapshot.connected and snapshot.multiplayer_train_owned is False
+            and snapshot.world_id and snapshot.world_id not in MENU_WORLDS):
+        info["needs_cab"] = True
+    return info
 
 
 class GhostFeed:
@@ -2146,13 +2156,15 @@ class MpSession:
             authority = bool(self._client and self._client.is_world_authority())
             world = self._client.world_state() if self._client else None
             config = self._client.server_config() if self._client else {}
+            with self._lock:
+                snapshot = self._snapshot
             self._ghost_feed.publish(
                 self._remote_peers(),
                 world,
                 authority,
                 modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
                 config=config,
-                room=room_info(self._client.admin() if self._client else None, self.player_id),
+                room=room_info(self._client.admin() if self._client else None, self.player_id, snapshot),
                 own_id=self.player_id,
                 notices=self._client.notices() if self._client else None,
             )

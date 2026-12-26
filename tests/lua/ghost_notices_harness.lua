@@ -60,6 +60,24 @@ notices.reset()
 tick({room = room, notices = {{id = 40, text = "po načtení"}}})
 assert(labels[#labels].text:match("po načtení$"))
 
+-- Until the player sits in a cab, nobody else sees the train ----------------
+notices.reset()
+time = time + 30
+local waiting = {admin = false, needs_cab = true}
+tick({room = waiting})
+assert(root.dead or root.visibility == 2 or not root.text, "not while the world is still settling")
+for _ = 1, 12 do tick({room = waiting}) end
+assert(labels[#labels].text:match("^Ostatní hráči uvidí vaši soupravu, až usednete do její kabiny"))
+time = time + 60
+tick({room = waiting, notices = {{id = 50, text = "Hráč Eva se připojil."}}})
+assert(labels[#labels].text:match("^Ostatní.*\nHráč Eva se připojil%.$"), "it stays, with the messages under it")
+tick({room = room})
+assert(labels[#labels].text == "Hráč Eva se připojil.", "gone once the train is shared")
+time = time + 9
+tick({room = room})
+assert(root.visibility == 2)
+tick({})
+
 -- From the game --------------------------------------------------------------
 assert(notices.export() == "")
 rows = {object("profile"), row("starší hláška")}
