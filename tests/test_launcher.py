@@ -335,6 +335,49 @@ def test_running_controls_update_their_icons_with_their_labels(monkeypatch) -> N
         app.destroy()
 
 
+def test_running_parts_lock_the_settings_they_read_at_start(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        errors = []
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *args, **_kw: errors.append(args))
+        status = SimpleNamespace(game_found=True, game_running=False, ue4ss_installed=True, ghost_mod=True)
+        server = {app.source_box, app.port_entry, app.demo_check}
+        relay = {app.relay_bind_entry, app.relay_port_entry, app.disable_ai_check, app.train_collisions_check}
+        client = {app.client_host_entry, app.client_port_entry, app.name_entry, app.reload_name_btn}
+
+        def locked() -> set:
+            app._sync_controls(status)
+            return {widget for widget in server | relay | client if "disabled" in widget.state()}
+
+        assert locked() == set()
+        app.runtime.httpd = object()
+        assert locked() == server
+        app.runtime.relay = object()
+        assert locked() == server | relay
+        app.mp_var.set(True)
+        assert locked() == server | relay | client
+        assert "disabled" not in app.relay_btn.state() and "disabled" not in app.client_btn.state()
+
+        # Work in the background disables everything and gives back the same locks.
+        app.busy = True
+        app._sync_controls(status)
+        app.busy = False
+        assert locked() == server | relay | client
+
+        app.runtime.httpd = app.runtime.relay = None
+        app.mp_var.set(False)
+        assert locked() == set()
+        assert str(app.source_box.cget("state")) == "readonly" or "readonly" in app.source_box.state()
+
+        # A wrong address must stay open for a correction.
+        app.client_port_var.set("chyba")
+        app._connect_client()
+        assert errors and app.mp_var.get() is False and locked() == set()
+    finally:
+        app.destroy()
+
+
 def test_button_icons_switch_between_light_and_dark_palettes(monkeypatch) -> None:
     theme = {"dark": False}
     monkeypatch.setattr(

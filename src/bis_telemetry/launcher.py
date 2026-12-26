@@ -269,8 +269,10 @@ class LauncherApp(tk.Tk):
             width=10,
         )
         source.pack(side="left", padx=8)
+        self.source_box = source
         ttk.Label(source_row, text="Port").pack(side="left", padx=(8, 0))
-        ttk.Entry(source_row, textvariable=self.port_var, width=8).pack(side="left", padx=8)
+        self.port_entry = ttk.Entry(source_row, textvariable=self.port_var, width=8)
+        self.port_entry.pack(side="left", padx=8)
         ttk.Label(source_row, text="auto = UE4SS / live / mock").pack(side="left")
         server_btns = ttk.Frame(server)
         server_btns.grid(row=3, column=0, sticky="sew", padx=10, pady=8)
@@ -306,9 +308,11 @@ class LauncherApp(tk.Tk):
         relay_row = ttk.Frame(self.relay_group)
         relay_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
         ttk.Label(relay_row, text="Poslouchá na").pack(side="left")
-        ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14).pack(side="left", padx=8)
+        self.relay_bind_entry = ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14)
+        self.relay_bind_entry.pack(side="left", padx=8)
         ttk.Label(relay_row, text="Port").pack(side="left")
-        ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8).pack(side="left", padx=8)
+        self.relay_port_entry = ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8)
+        self.relay_port_entry.pack(side="left", padx=8)
         ttk.Label(relay_row, text="0.0.0.0 = i z jiného počítače").pack(side="left")
         world_row = ttk.Frame(self.relay_group)
         world_row.grid(row=4, column=0, sticky="w", padx=10, pady=2)
@@ -357,15 +361,14 @@ class LauncherApp(tk.Tk):
         client_row = ttk.Frame(self.client_group)
         client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=(4, 8))
         ttk.Label(client_row, text="Adresa relay").pack(side="left")
-        ttk.Entry(client_row, textvariable=self.client_host_var, width=14).pack(
-            side="left", fill="x", expand=True, padx=8
-        )
+        self.client_host_entry = ttk.Entry(client_row, textvariable=self.client_host_var, width=14)
+        self.client_host_entry.pack(side="left", fill="x", expand=True, padx=8)
         ttk.Label(client_row, text="Port").pack(side="left")
-        ttk.Entry(client_row, textvariable=self.client_port_var, width=8).pack(side="left", padx=8)
+        self.client_port_entry = ttk.Entry(client_row, textvariable=self.client_port_var, width=8)
+        self.client_port_entry.pack(side="left", padx=8)
         ttk.Label(client_row, text="Přezdívka").pack(side="left", padx=(8, 0))
-        ttk.Entry(client_row, textvariable=self.name_var, width=18).pack(
-            side="left", fill="x", expand=True, padx=8
-        )
+        self.name_entry = ttk.Entry(client_row, textvariable=self.name_var, width=18)
+        self.name_entry.pack(side="left", fill="x", expand=True, padx=8)
         self.reload_name_btn = self._make_icon_button(
             client_row,
             "Načíst ze hry",
@@ -696,6 +699,7 @@ class LauncherApp(tk.Tk):
         self.install_btn.configure(text=install_button_text)
         self._set_button_icon(self.install_btn, install_button_icon)
         self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
+        self._lock_running_settings(multiplayer_enabled=ghost_installed and not self.busy)
         if self.busy:
             for button in (
                 self.install_btn,
@@ -792,6 +796,33 @@ class LauncherApp(tk.Tk):
 
         update_tree(self.relay_group)
         update_tree(self.client_group)
+
+    def _lock_running_settings(self, *, multiplayer_enabled: bool) -> None:
+        """Values read only at the start cannot be changed until it is stopped."""
+
+        def lock(locked: bool, *widgets: ttk.Widget) -> None:
+            for widget in widgets:
+                widget.state(["disabled" if locked else "!disabled"])
+
+        lock(self.runtime.running, self.source_box, self.port_entry)
+        if not multiplayer_enabled:
+            return  # both groups are disabled as a whole
+        lock(
+            self.runtime.relay_running,
+            self.relay_bind_entry,
+            self.relay_port_entry,
+            self.disable_ai_check,
+            self.train_collisions_check,
+        )
+        # The demo train is made by the webserver, not by the relay.
+        lock(self.runtime.running, self.demo_check)
+        lock(
+            self.mp_var.get(),
+            self.client_host_entry,
+            self.client_port_entry,
+            self.name_entry,
+            self.reload_name_btn,
+        )
 
     def _selected_port(self) -> int:
         return parse_http_port(self.port_var.get())
@@ -1017,18 +1048,13 @@ class LauncherApp(tk.Tk):
 
     def _connect_client(self) -> None:
         self.mp_var.set(True)
-        if self.runtime.running:
-            self._reload_server()
-            if self.runtime.running:
-                self.status_var.set(
-                    f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
-                )
+        started = self._reload_server() if self.runtime.running else self._start_server()
+        if not started:
+            self.mp_var.set(False)  # leaves the address open for a correction
             return
-        self._start_server()
-        if self.runtime.running:
-            self.status_var.set(
-                f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
-            )
+        self.status_var.set(
+            f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
+        )
 
     def _disconnect_client(self) -> None:
         if not self.mp_var.get():
@@ -1049,22 +1075,23 @@ class LauncherApp(tk.Tk):
             self._start_server()
         self._sync_controls()
 
-    def _start_server(self) -> None:
+    def _start_server(self) -> bool:
         try:
             kind = self.runtime.start(**self._server_kwargs())
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
             self.status_var.set(str(exc))
-            return
+            return False
         self.status_var.set(f"Telemetrický webserver běží na {self.runtime.dashboard_url}, zdroj {kind}.")
+        return True
 
-    def _reload_server(self) -> None:
+    def _reload_server(self) -> bool:
         try:
             kwargs = self._server_kwargs()
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
             self.status_var.set(str(exc))
-            return
+            return False
         if self.runtime.running:
             self.runtime.stop()
             time.sleep(0.15)
@@ -1075,12 +1102,14 @@ class LauncherApp(tk.Tk):
                 self.status_var.set(
                     f"Telemetrický webserver znovu načten na {self.runtime.dashboard_url}, zdroj {kind}."
                 )
-                return
+                return True
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 time.sleep(0.1)
         messagebox.showerror("Telemetrický webserver", str(last_error), parent=self)
         self.status_var.set(str(last_error))
+        self.mp_var.set(False)  # the client ran inside the webserver
+        return False
 
     def _stop_server(self) -> None:
         if not self.runtime.running:
@@ -1100,6 +1129,7 @@ class LauncherApp(tk.Tk):
             return
         if not self.runtime.running and not port_open(DEFAULT_HTTP_HOST, port):
             self._start_server()
+            self._sync_controls()
             if not self.runtime.running:
                 return
             url = self.runtime.dashboard_url
