@@ -1,11 +1,15 @@
+import math
 import struct
 
 from bis_telemetry.live import (
     align_consist_position,
     annotate_consist,
+    car_center,
     decode_fname_entry,
     format_timespan,
     LiveReader,
+    point_on_curve,
+    spline_curve,
     usable_text,
 )
 from bis_telemetry.model import ConsistVehicle
@@ -174,3 +178,30 @@ def test_usable_text_rejects_icon_garbage() -> None:
     assert usable_text("SKALKA") == "SKALKA"
     assert usable_text("\uf640⟨") is None
     assert usable_text("9") == "9"
+
+
+def test_track_curve_follows_a_bend_and_its_length() -> None:
+    # A quarter of a circle with a radius of 300 m, as two points and tangents.
+    radius = 30000.0
+    tangent = radius * 4 * (math.sqrt(2) - 1)
+    keys = [
+        ((radius, 0.0, 0.0), (0.0, tangent, 0.0), (0.0, tangent, 0.0), 1),
+        ((0.0, radius, 0.0), (-tangent, 0.0, 0.0), (0.0, 0.0, 0.0), 0),  # a straight line follows
+        ((-50000.0, radius, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), 0),
+    ]
+    curve = spline_curve(keys)
+    distances = [0.0]
+    for start, end in zip(curve, curve[1:]):
+        distances.append(distances[-1] + math.dist(start, end))
+    middle = point_on_curve(curve, distances, radius * math.pi / 4)
+    assert math.dist(middle, (radius / math.sqrt(2), radius / math.sqrt(2), 0.0)) < 100
+    assert point_on_curve(curve, distances, -5.0) == curve[0]
+    assert point_on_curve(curve, distances, 1e9) == (-50000.0, radius, 0.0)
+
+
+def test_map_draws_a_car_at_its_centre_unless_the_body_was_left_behind() -> None:
+    track, body = Vec3(x=100000.0, y=0.0, z=0.0), Vec3(x=100660.0, y=0.0, z=0.0)
+    assert car_center(track, body) is body
+    assert car_center(track, Vec3(x=108000.0, y=0.0, z=0.0)) is track
+    assert car_center(track, Vec3()) is track
+    assert car_center(Vec3(), body) is body

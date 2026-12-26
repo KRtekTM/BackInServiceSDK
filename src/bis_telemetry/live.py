@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import ctypes
 import ctypes.wintypes as w
 import math
@@ -111,6 +112,57 @@ TRAIN_NAMES = {
     "Konecna2": "terminal_2",
     "evidencni_cislo": "evc",
 }
+
+
+Point = tuple[float, float, float]
+SplineKey = tuple[Point, Point, Point, int]  # place, arriving and leaving tangent, interpolation
+
+
+def spline_curve(keys: list[SplineKey], steps: int = 16) -> list[Point]:
+    """The curve the game leads through the points of a track.
+
+    Straight lines between the points would cut the bends by tens of metres.
+    """
+    curve = [keys[0][0]]
+    for (start, _, leave, mode), (end, arrive, _, _) in zip(keys, keys[1:]):
+        if mode == 0:  # CIM_Linear
+            curve.append(end)
+            continue
+        for step in range(1, steps + 1):
+            t = step / steps
+            t2, t3 = t * t, t * t * t
+            curve.append(tuple(
+                (2 * t3 - 3 * t2 + 1) * start[i] + (t3 - 2 * t2 + t) * leave[i]
+                + (t3 - t2) * arrive[i] + (3 * t2 - 2 * t3) * end[i]
+                for i in range(3)
+            ))
+    return curve
+
+
+def car_center(on_track: Vec3, body: Vec3) -> Vec3:
+    """Where the map draws a car.
+
+    The place on the track belongs to its front bogie, nearly 7 m from the
+    centre, on either side of it. The body of a train far from the player can
+    be left behind by the game; then the track is right.
+    """
+    if on_track.x is None or on_track.y is None:
+        return body
+    if body.x is None or body.y is None or math.hypot(body.x - on_track.x, body.y - on_track.y) > 1500:
+        return on_track
+    return body
+
+
+def point_on_curve(points: list[Point], distances: list[float], distance: float) -> Point:
+    if distance <= 0:
+        return points[0]
+    index = bisect.bisect_left(distances, distance)
+    if index >= len(points):
+        return points[-1]
+    start, end = points[index - 1], points[index]
+    length = distances[index] - distances[index - 1]
+    t = (distance - distances[index - 1]) / length if length else 0.0
+    return tuple(start[i] + (end[i] - start[i]) * t for i in range(3))
 
 
 class PROCESSENTRY32W(ctypes.Structure):
@@ -1084,6 +1136,8 @@ class LiveReader:
             if "train_location" in props:
                 vehicle.position = self._aligned_location(addr, props)
             vehicle.world_position = self._train_world_position(addr, props)
+            center = car_center(vehicle.world_position, vehicle.render_position)
+            vehicle.map_lon, vehicle.map_lat = world_to_lonlat(center.x, center.y) or (None, None)
             for rotation_name in ("Move_Train_rotator", "edited_Train_rotator", "New Rotation"):
                 if rotation_name in props and props[rotation_name][1] >= 24:
                     vehicle.rotation = self._vec3(addr + props[rotation_name][0])
@@ -1208,19 +1262,31 @@ class LiveReader:
         if len(curves) < 16:
             return None
         ptr, num, _maximum = struct.unpack_from("<Qii", curves, 0)
-        points: list[tuple[float, float, float]] = []
+        keys: list[SplineKey] = []
         if ptr and 0 < num < 800:
             for index in range(num):
-                chunk = self.read(ptr + index * 88, 32)
-                if len(chunk) < 32:
+                chunk = self.read(ptr + index * 88, 88)
+                if len(chunk) < 88:
                     break
-                points.append(struct.unpack_from("<ddd", chunk, 8))
+                keys.append((
+                    struct.unpack_from("<ddd", chunk, 8), struct.unpack_from("<ddd", chunk, 32),
+                    struct.unpack_from("<ddd", chunk, 56), chunk[80],
+                ))
+        points = [key[0] for key in keys]
         if len(points) < 2 or loc.x is None or loc.y is None or rot.y is None:
             return None
         max_abs = max(max(abs(pt[0]), abs(pt[1])) for pt in points)
         use_local = not (math.hypot(loc.x, loc.y) < 1000 and max_abs > 50000)
+        # Some tracks are placed mirrored: with a negative scale.
+        scale = self._vec3(root + rprops["RelativeScale3D"][0]) if "RelativeScale3D" in rprops else Vec3()
+        curve = [tuple(value * (factor or 1.0) for value, factor in zip(point, (scale.x, scale.y, scale.z)))
+                 for point in spline_curve(keys)]
+        distances = [0.0]
+        for start, end in zip(curve, curve[1:]):
+            distances.append(distances[-1] + math.dist(start, end))
         geom = {
-            "points": points,
+            "points": curve,
+            "distances": distances,
             "root": loc,
             "yaw": rot.y,
             "use_local": use_local,
@@ -1228,30 +1294,11 @@ class LiveReader:
         self.spline_cache[actor] = geom
         return geom
 
-    def _point_at_distance(
-        self, points: list[tuple[float, float, float]], distance: float
-    ) -> tuple[float, float, float] | None:
-        if not points:
-            return None
-        if distance <= 0:
-            return points[0]
-        travelled = 0.0
-        for start, end in zip(points, points[1:]):
-            segment = math.dist(start, end)
-            if travelled + segment >= distance:
-                t = 0.0 if segment == 0 else (distance - travelled) / segment
-                return tuple(start[i] + (end[i] - start[i]) * t for i in range(3))
-            travelled += segment
-        return points[-1]
-
     def _world_at_spline_distance(self, spline_actor: int, distance: float) -> Vec3:
         geom = self._spline_geom(spline_actor) if spline_actor else None
         if not geom:
             return Vec3()
-        point = self._point_at_distance(geom["points"], float(distance or 0.0))
-        if point is None:
-            return Vec3()
-        lx, ly, lz = point
+        lx, ly, lz = point_on_curve(geom["points"], geom["distances"], float(distance or 0.0))
         if geom["use_local"]:
             yaw = math.radians(float(geom["yaw"]))
             root = geom["root"]

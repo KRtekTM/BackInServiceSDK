@@ -22,7 +22,7 @@ def test_http_telemetry_and_dashboard() -> None:
         with urllib.request.urlopen(f"http://{host}:{port}/health", timeout=2) as response:
             health = json.loads(response.read().decode("utf-8"))
         assert health["ok"] is True
-        assert health["sdk_version"] == "25714832.0.2.39"
+        assert health["sdk_version"] == "25714832.0.2.40"
         assert health["game_steam_build"] == 25714832
 
         with urllib.request.urlopen(f"http://{host}:{port}/", timeout=2) as response:
@@ -47,7 +47,7 @@ def test_http_telemetry_and_dashboard() -> None:
         assert mp_payload["schema"] == "bis.mp.v2"
         assert mp_payload["peers"] == []
         assert "Upravit rozložení" in html
-        assert "SDK 25714832.0.2.39" in html
+        assert "SDK 25714832.0.2.40" in html
         assert "hra 25714832" in html
 
         with urllib.request.urlopen(f"http://{host}:{port}/static/trains/81-71.svg", timeout=2) as response:

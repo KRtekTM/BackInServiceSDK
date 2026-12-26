@@ -1,3 +1,4 @@
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -245,6 +246,29 @@ def test_map_knows_every_signal_of_the_game() -> None:
     assert len(keys) == len(set(keys)) == 114
     # A number used twice in the game has a key by its place, as in telemetry.
     assert all(item["key"] == str(item["id"]) or item["key"].startswith("signal:") for item in signals)
+
+
+def test_map_tracks_follow_the_curves_of_the_game() -> None:
+    # Signals stand by the track. Straight lines between the points of a track
+    # and mirrored tracks left them up to 27 m away.
+    data = load_map()
+    scale = data["transform"]
+
+    def metres(lon: float, lat: float) -> tuple[float, float]:
+        return lon * scale["mx"], lat * scale["my"]
+
+    def distance(p, a, b) -> float:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy or 1)
+        t = max(0.0, min(1.0, t))
+        return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
+    tracks = [[metres(*point) for point in track["coordinates"]] for track in data["game_tracks"]]
+    for signal in data["game_signals"]:
+        if signal["id"] == 808080:  # out of the way in the game itself
+            continue
+        place = metres(*world_to_lonlat(signal["world_x"], signal["world_y"]))
+        assert min(distance(place, a, b) for track in tracks for a, b in zip(track, track[1:])) < 8, signal["id"]
 
 
 def test_dashboard_shows_signals_and_their_aspects_when_zoomed_in() -> None:
