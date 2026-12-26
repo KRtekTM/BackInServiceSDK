@@ -59,6 +59,19 @@ function ue.world(actor)
     return ue.result(actor, "GetWorld")
 end
 
+-- The streamed parts of the map by package name.
+function ue.sublevels(world)
+    local found = {}
+    pcall(function()
+        local list = world.StreamingLevels
+        for index = 1, #list do
+            local sublevel = list[index]
+            found[sublevel:GetWorldAssetPackageFName():ToString()] = sublevel
+        end
+    end)
+    return found
+end
+
 function ue.find_first(class)
     local ok, actor = pcall(FindFirstOf, class)
     return ok and ue.valid(actor) and actor or nil
@@ -129,17 +142,29 @@ end
 
 local identity = { pitch = 0, yaw = 0, roll = 0 }
 
-function ue.attach(actor, parent, pose)
+-- ``parent`` is an actor, or a component when ``to_component`` is set.
+function ue.attach(actor, parent, pose, to_component)
     local name_ok, socket = pcall(function() return FName("None") end)
     if not name_ok or socket == nil then return false end
     local root = ue.get(actor, "RootComponent") or ue.get(actor, "StaticMeshComponent")
     if not ue.valid(root) then return false end
     ue.call(root, "SetMobility", 2)
-    local ok, attached = ue.call(actor, "K2_AttachToActor", parent, socket, 2, 2, 0, false)
+    local ok, attached = ue.call(actor, to_component and "K2_AttachToComponent" or "K2_AttachToActor", parent, socket, 2, 2, 0, false)
     if not ok or attached ~= true then return false end
     -- Set the component's relative transform using the complete reflected
     -- signature. No manual component construction or FTransform marshalling.
     return ue.call(root, "K2_SetRelativeLocationAndRotation", ue.xyz(pose.point), ue.pyr(pose.rotation or identity), false, {}, true)
+end
+
+-- Moves an attached actor within what it is attached to.
+function ue.move_inside(item, pose)
+    local old = item.pose
+    if old and old.inside and motion.distance_squared(old.point, pose.point) < 0.01
+        and math.abs(motion.angle_delta(pose.rotation.yaw, old.rotation.yaw)) < 0.05 then return end
+    if ue.call(item.actor, "K2_SetActorRelativeLocation", ue.xyz(pose.point), false, {}, true)
+        and ue.call(item.actor, "K2_SetActorRelativeRotation", ue.pyr(pose.rotation), false, {}, true) then
+        item.pose = {point = pose.point, rotation = pose.rotation, inside = true}
+    end
 end
 
 local function multiply(a, b)

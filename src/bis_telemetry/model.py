@@ -373,6 +373,9 @@ class TelemetrySnapshot:
     multiplayer_train_owned: bool | None = None
     avatar_timestamp_ms: int | None = None
     world_id: str | None = None
+    events: list[str] | None = None
+    crash: dict[str, Any] | None = None
+    ride: dict[str, Any] | None = None
     signals: dict[str, int] = field(default_factory=dict)
     gates: dict[str, bool] = field(default_factory=dict)
     gate_changes: dict[str, list[int | bool]] = field(default_factory=dict)
@@ -399,6 +402,9 @@ class TelemetrySnapshot:
             multiplayer_train_owned=_as_bool(payload.get("multiplayer_train_owned")),
             avatar_timestamp_ms=_as_int(payload.get("avatar_timestamp_ms")),
             world_id=_as_str(payload.get("world_id")),
+            events=[str(item) for item in payload["events"]] if isinstance(payload.get("events"), list) else None,
+            crash=dict(payload["crash"]) if isinstance(payload.get("crash"), dict) else None,
+            ride=dict(payload["ride"]) if isinstance(payload.get("ride"), dict) else None,
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
             gates=dict(payload["gates"]) if isinstance(payload.get("gates"), dict) else {},
             gate_changes=dict(payload["gate_changes"]) if isinstance(payload.get("gate_changes"), dict) else {},

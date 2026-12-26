@@ -101,7 +101,7 @@ function motion.consist(peer)
         end
         cars[index] = { id = id, point = point, rotation = rotation }
         metadata[id] = {
-            index = index, class = class, role = role, possessed = raw_car.possessed == true,
+            index = index, name = raw_name, class = class, role = role, possessed = raw_car.possessed == true,
             -- The lamps every car really shows. A sender without them only
             -- knows that the driven cab has its headlights on.
             low_beam = beam >= 1, high_beam = beam >= 2,

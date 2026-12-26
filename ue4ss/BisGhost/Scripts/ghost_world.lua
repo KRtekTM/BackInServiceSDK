@@ -1,5 +1,8 @@
 local ue = require("ghost_unreal")
 local motion = require("ghost_motion")
+local events = require("ghost_events")
+local crash = require("ghost_crash")
+local ride = require("ghost_ride")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
 local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
@@ -18,7 +21,7 @@ local CONTROLS = {
 }
 local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
-local signals, gates, signal_values, gate_values, changes, scan_index
+local signals, gates, signal_values, gate_values, changes, scan_index, sublevels
 local event_version = os.time() * 1000
 local last_export
 
@@ -33,6 +36,8 @@ function sync.reset()
     clock, level, world_key = nil, nil, nil
     next_discovery, next_controls, next_signals, next_export, scan_index = 0, 0, 0, 0, 1
     signals, gates, signal_values, gate_values, changes = {}, {}, {}, {}, {}
+    sublevels = {}
+    events.reset()
     share("")
 end
 
@@ -49,7 +54,34 @@ local function location_id(actor, kind)
         math.floor(point.y / 10 + 0.5), math.floor(point.z / 10 + 0.5))
 end
 
+-- Parts of the map come and go. The engine frees their actors right after
+-- hiding them, and touching a freed actor crashes the game, so forget them in
+-- the very frame in which their part disappears.
+local function forget_hidden()
+    for package, sublevel in pairs(sublevels) do
+        if not ue.valid(sublevel) or ue.result(sublevel, "IsLevelVisible") ~= true then
+            sublevels[package] = nil
+            local kept = {}
+            for _, item in ipairs(signals) do if item.package ~= package then kept[#kept + 1] = item end end
+            signals, scan_index = kept, 1
+            for id, item in pairs(gates) do if item.package == package then gates[id] = nil end end
+        end
+    end
+end
+
+-- Whether the actor can be kept, and the part of the map it belongs to.
+local function residence(actor, levels)
+    local package = (ue.result(actor, "GetFullName") or ""):match("^%S+ ([^.]+)%.")
+    local sublevel = package and levels[package]
+    if not sublevel then return true end
+    if ue.result(sublevel, "IsLevelVisible") ~= true then return false end
+    sublevels[package] = sublevel
+    return true, package
+end
+
 local function discover(world)
+    local levels = ue.sublevels(world)
+    sublevels = {}
     local statics = ue.object("/Script/Engine.Default__GameplayStatics")
     local name = ue.result(statics, "GetCurrentLevelName", world, true)
     name = type(name) == "string" and name or ue.result(name, "ToString") or ue.name(world)
@@ -58,10 +90,12 @@ local function discover(world)
     local signal_ids, placements = {}, {}
     signals, signal_values, scan_index = {}, {}, 1
     for _, actor in ipairs(ue.find_all(SIGNAL_CLASS)) do
-        if belongs(actor) then
+        local usable, package = false, nil
+        if belongs(actor) then usable, package = residence(actor, levels) end
+        if usable then
             local id = ue.get(actor, "ID")
             if type(id) == "number" and id > 0 then signal_ids[id] = (signal_ids[id] or 0) + 1 end
-            placements[#placements + 1] = {id = id, actor = actor}
+            placements[#placements + 1] = {id = id, actor = actor, package = package}
         end
     end
     local seen = {}
@@ -74,7 +108,9 @@ local function discover(world)
     local found, gate_ids = {}, {}
     for _, definition in ipairs(CONTROLS) do
         for _, actor in ipairs(ue.find_all(definition.class)) do
-            local id = belongs(actor) and location_id(actor, definition.kind)
+            local usable, package = false, nil
+            if belongs(actor) then usable, package = residence(actor, levels) end
+            local id = usable and location_id(actor, definition.kind)
             if id then
                 if gate_ids[id] then found[id] = nil -- ambiguous placement
                 else
@@ -82,6 +118,7 @@ local function discover(world)
                     local previous = gates[id]
                     found[id] = previous and ue.key(previous.actor) == ue.key(actor) and previous
                         or {actor = actor, control = definition}
+                    found[id].package = package
                 end
             end
         end
@@ -189,7 +226,7 @@ local function fields(values, format)
     return "{" .. table.concat(parts, ",") .. "}"
 end
 
-function sync.tick(world, payload, now, now_wall)
+function sync.tick(world, payload, now, now_wall, context, viewer)
     local key = ue.key(world)
     if key ~= world_key then sync.reset(); world_key = key end
     local authority = payload.world_authority == true
@@ -198,6 +235,7 @@ function sync.tick(world, payload, now, now_wall)
         if next_discovery ~= 0 then sync.reset(); world_key = key end
         return
     end
+    forget_hidden()
     if now >= next_discovery then discover(world); next_discovery = now + 4000 end
     if not level then return end
     local matching = state.world_id == level
@@ -215,9 +253,13 @@ function sync.tick(world, payload, now, now_wall)
         for id, item in pairs(gates) do update_gate(id, item, desired[id], revisions[id], now, authority or matching) end
         if not authority and matching then update_clock(state, now_wall) end
     end
+    if not authority and matching then events.tick(world, context, state, viewer, now) end
     if now >= next_export then
-        next_export = now + 125
-        share('"world_id":"' .. level .. '","signals":' .. fields(signal_values, tostring)
+        local seat = ride.export()
+        next_export = now + (seat ~= "" and 50 or 125)
+        local active = events.read(world)
+        local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
+        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. seat .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))
     end

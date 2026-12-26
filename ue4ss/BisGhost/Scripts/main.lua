@@ -8,6 +8,9 @@ local widget = require("ghost_widget")
 local menu = require("ghost_menu")
 local ai = require("ghost_ai")
 local avatars = require("ghost_avatar")
+local crash = require("ghost_crash")
+local ride = require("ghost_ride")
+local own = require("ghost_own")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -147,6 +150,9 @@ local function reset_world()
     overlay.reset()
     menu.reset()
     ai.reset()
+    crash.reset()
+    ride.reset()
+    own.reset()
 end
 
 local function get_world()
@@ -196,6 +202,8 @@ local function remember(ghost, peer, payload, now)
     local poses, metadata = motion.consist(peer)
     motion.push(ghost.motion, poses, peer.timestamp_ms, arrival, 5500)
     ghost.metadata = metadata
+    local told = type(peer.train) == "table" and peer.train.crash
+    ghost.crash = type(told) == "table" and type(told.count) == "number" and told or nil
     local avatar = type(peer.player_avatar) == "table" and peer.player_avatar or {}
     local avatar_pos, avatar_rotation = motion.unpack(peer.motion, 0)
     if not peer.motion then
@@ -204,7 +212,14 @@ local function remember(ghost, peer, payload, now)
     end
     ghost.in_cab = avatar.mode == "cab"
     ghost.sitting, ghost.in_train = avatar.is_sitting == true, avatar.is_in_train == true
-    if avatar.mode == "onfoot" and avatar_pos then
+    local seat = avatar.mode == "onfoot" and ride.read(avatar.ride) or nil
+    local before = ghost.ride
+    if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
+    ghost.ride, ghost.world_place = seat, avatar_pos and {point = avatar_pos, rotation = avatar_rotation}
+    if seat then
+        motion.push(ghost.walk, {body = seat.place}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        ghost.on_foot = true
+    elseif avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
             yaw = avatar_rotation and avatar_rotation.yaw or 0, pitch = 0, roll = 0,
         }}}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
@@ -242,9 +257,15 @@ local function update_label(ghost, point, anchor, now)
     widget.place(ghost.label, camera, anchor, 1 - 0.45 * far, 1 - 0.5 * far)
 end
 
-local function update_player(ghost, point, anchor, cab_slot, now, dt, budget)
+local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt, budget)
     local walk = ghost.on_foot and motion.at(ghost.walk, now)
     local pose = walk and walk.body
+    local car, body, step
+    if pose and ghost.ride then
+        car, body = ride.car(ghost.ride, ghosts, player_id, context, now)
+        -- Without that car in sight only the place in the world is known.
+        if not car then pose = ghost.world_place and ghost.world_place.rotation and ghost.world_place or nil end
+    end
     if pose then
         -- The shipped driver skeleton's authored forward axis is aside from the
         -- player's movement heading. Rotating the clone by -90 degrees makes
@@ -253,10 +274,15 @@ local function update_player(ghost, point, anchor, cab_slot, now, dt, budget)
             yaw = ((pose.rotation.yaw - 90 + 180) % 360) - 180, roll = pose.rotation.roll or 0}}
     end
     local seat = ghost.in_cab and cab_slot and cab_slot.lod > 0 and cab_slot.model.driver_pose
-    local parent = seat and cab_slot.actor or nil
-    if ghost.avatar and (ghost.avatar.parent ~= parent or (not pose and not seat)) then
+    local parent = body or seat and cab_slot.actor or nil
+    if ghost.avatar and (ghost.avatar.parent ~= (parent and ue.key(parent)) or (not pose and not seat)) then
         ue.destroy(ghost.avatar.actor)
         ghost.avatar = nil
+    end
+    if car then
+        -- The figure hangs on the car, so it needs only its place inside.
+        step = {point = {x = pose.point.x, y = pose.point.y, z = pose.point.z - 84}, rotation = pose.rotation}
+        pose = ride.compose(car, pose)
     end
     local avatar_point = pose and pose.point or (anchor and anchor.point)
     if not avatar_point or motion.distance_squared(point, avatar_point) > KEEP_DISTANCE_CM ^ 2 then
@@ -269,13 +295,15 @@ local function update_player(ghost, point, anchor, cab_slot, now, dt, budget)
     end
     if (pose or seat) and not ghost.avatar and budget > 0 and now >= (ghost.avatar_retry or 0) then
         ghost.avatar_retry = now + 1000
-        ghost.avatar = avatars.create(world, pose or cab_slot.pose, parent, seat, now)
+        ghost.avatar = avatars.create(world, pose or cab_slot.pose, parent, step or seat, now, step ~= nil)
         budget = budget - 1
+    elseif step and ghost.avatar then
+        ue.move_inside(ghost.avatar, step)
     elseif pose and ghost.avatar then
         ue.move(ghost.avatar, pose)
     end
     if ghost.avatar then
-        avatars.animate(ghost.avatar, (pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
+        avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)
@@ -411,7 +439,8 @@ local function tick()
     if not payload or wall - payload.generated_ms > 2500 then payload = {} end
     local collisions = type(payload.config) == "table" and payload.config.train_collisions == true
     train_collisions = collisions
-    world_sync.tick(current_world, payload, now, wall)
+    local point = get_camera()
+    world_sync.tick(current_world, payload, now, wall, context, point)
     for _, peer in ipairs(type(payload.peers) == "table" and payload.peers or {}) do
         local id = peer.player_id
         if type(id) == "string" and id ~= "" and (not level_name or not peer.world_id or peer.world_id == level_name) then
@@ -434,15 +463,17 @@ local function tick()
         end
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
-    local point = get_camera()
     overlay.tick(current_world, payload, now)
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     if next(ghosts) == nil then return end
     train.build_template(now)
-    local budget = draw_cars(candidate_cars(point, now), now, dt, MAX_SPAWNS_PER_FRAME)
+    ride.tick(context, ghosts, train_collisions)
+    local cars = candidate_cars(point, now)
+    local budget = draw_cars(cars, now, dt, MAX_SPAWNS_PER_FRAME)
+    crash.tick(context, cars, ghosts, payload.player_id, train_collisions, now)
     for _, ghost in pairs(ghosts) do
-        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, now, dt, budget)
+        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, payload.player_id, now, dt, budget)
     end
 end
 

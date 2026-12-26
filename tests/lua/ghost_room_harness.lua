@@ -14,7 +14,10 @@ end
 local actors = {}
 FindAllOf = function(name) return actors[name] or {} end
 FindFirstOf = function(name) return (actors[name] or {})[1] end
-StaticFindObject = function(path) return object(path) end
+local events_table = object("events")
+function events_table:GetRowNames() return {"5", "9", "12"} end
+StaticFindObject = function(path) return path:find("DT_Mimoradnosti", 1, true) and events_table or object(path) end
+FName = function(name) return {ToString = function() return name end} end
 FText = function(text) return text end
 
 -- Menu -----------------------------------------------------------------------
@@ -44,26 +47,37 @@ function canvas:AddChildToCanvas()
     for _, name in ipairs({"SetAnchors", "SetAlignment", "SetPosition", "SetSize"}) do slot[name] = function() end end
     return slot
 end
-local hour, minute = control(), control()
+local hour, minute, choice = control(), control(), control()
+local chosen = {FName("12")}
+function chosen:Empty() for index = #self, 1, -1 do self[index] = nil end end
+local function chosen_names()
+    local names = {}
+    for index = 1, #chosen do names[index] = chosen[index]:ToString() end
+    return table.concat(names, ",")
+end
 minute.ComboBoxString = control()
 local list = minute.ComboBoxString
-actors.WBP_LevelSelectionMenu_BIS_C = {object("menu", {WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
+actors.WBP_LevelSelectionMenu_BIS_C = {object("menu", {WBP_ComboBox_mu = choice, ["Aktivni Mimoradnosti"] = chosen, WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
     MenuCanvasPanel = canvas, WidgetTree = object("tree")})}
 
 local menu = require("ghost_menu")
 local now = 0
-local function open_menu(room) now = now + 300; menu.tick("StartMenu", {room = room}, now) end
+local function open_menu(room) now = now + 300; menu.tick("StartMenu", {room = room, world = {events = {"9", "5", "77"}}}, now) end
 open_menu(nil)
-assert(hour.enabled and minute.enabled and not label, "outside a room the menu stays as it is")
+assert(hour.enabled and minute.enabled and choice.enabled and not label, "outside a room the menu stays as it is")
 open_menu({admin = false, admin_name = "Karel"})
-assert(not hour.enabled and not minute.enabled)
+assert(not hour.enabled and not minute.enabled and not choice.enabled)
+assert(chosen_names() == "5,9", "the level takes the known events of the room")
 assert(hour.visibility == 3 and minute.visibility == 3 and not list.enabled and list.opacity == 0.5)
 minute:SetIsEnabled(true)
 open_menu({admin = false, admin_name = "Karel"})
 assert(not minute.enabled, "the menu must not unlock the minutes by itself")
-assert(label.text == "Čas určuje správce místnosti, proto ho zde nelze změnit." and label.visibility == 3)
+assert(label.text == "Čas a mimořádné události určuje správce místnosti, proto je zde nelze změnit." and label.visibility == 3)
 open_menu({admin = true})
-assert(hour.enabled and minute.enabled and label.text:find("Jste správce místnosti", 1, true) == 1)
+chosen:Empty()
+open_menu({admin = true})
+assert(chosen_names() == "", "the administrator's own choice stays")
+assert(hour.enabled and minute.enabled and choice.enabled and label.text:find("Jste správce místnosti", 1, true) == 1)
 assert(hour.visibility == 0 and minute.visibility == 0 and list.enabled and list.opacity == 1)
 open_menu(nil)
 assert(hour.enabled and label.visibility == 1)

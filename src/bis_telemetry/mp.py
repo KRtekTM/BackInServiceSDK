@@ -4,6 +4,7 @@ import copy
 import json
 import math
 import os
+import re
 import select
 import socket
 import threading
@@ -154,9 +155,17 @@ def world_state_payload(snapshot: TelemetrySnapshot, player_id: str, sequence: i
         "game_time_sec": game_time,
         "metro_open": snapshot.clock.metro_open,
         "world_id": snapshot.world_id,
+        "events": snapshot.events,
         "signals": snapshot.signals,
         "gates": snapshot.gates,
     }
+
+
+def world_events(values: Any) -> list[str] | None:
+    """The closed stations of a game; ``None`` when its SDK does not report them."""
+    if not isinstance(values, list) or len(values) > 32:
+        return None
+    return sorted({value for value in values if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_]{1,64}", value)})
 
 
 def world_values(values: Any, value_type: type) -> dict[str, Any]:
@@ -199,7 +208,7 @@ def extract_local_state(
         "connected": snapshot.connected,
         "source": snapshot.source,
         "clock": snapshot.clock.current_time,
-        "player_avatar": player_avatar_state(snapshot.player_avatar),
+        "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride},
         "train": {
             "consist_id": consist_id,
             "name": train.name,
@@ -228,6 +237,7 @@ def extract_local_state(
             "rotation": vec_dict(train.rotation),
             "map_lon": lon,
             "map_lat": lat,
+            "crash": snapshot.crash,
         },
         "consist": [consist_vehicle_state(item) for item in snapshot.consist] if has_train else [],
     }
@@ -239,7 +249,7 @@ def extract_local_state(
 # with many peers in the room. Receivers (relay + MpClient) keep the latest
 # full state per peer and merge dynamics into it before exposing peers.
 
-_TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "route_code", "wagon_count")
+_TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "route_code", "wagon_count", "crash")
 _TRAIN_DYNAMIC_KEYS = (
     "speed", "speed_cm_s", "speed_limit", "door_open", "left_door_open", "right_door_open",
     "headlights_on", "headlight_state", "direction_smer1", "station_id", "spline_name", "spline_length_front",
@@ -252,7 +262,7 @@ _CAR_DYNAMIC_KEYS = (
     "cab_light_on",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
-_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation")
+_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride")
 
 
 def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -744,6 +754,7 @@ class GhostFeed:
         modes: dict[str, bool] | None = None,
         config: dict[str, bool] | None = None,
         room: dict[str, Any] | None = None,
+        own_id: str | None = None,
     ) -> None:
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
                                  peer.get("received_ms"), peer.get("connected")) for peer in peers)
@@ -774,6 +785,7 @@ class GhostFeed:
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
                 "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",
+                "crash",
             ))
             render_peer["consist"] = [
                 self._pose(car, ("class_name", "name", "role", "possessed",
@@ -781,7 +793,7 @@ class GhostFeed:
                             "saloon_light_on", "cab_light_on", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:
@@ -795,6 +807,7 @@ class GhostFeed:
             "modes": mode_payload,
             "config": config_payload,
             "room": room,
+            "player_id": own_id,
         }
         try:
             if self.pipe:
@@ -1244,6 +1257,7 @@ class MpRelay:
             "sequence": sequence, "received_ms": now_ms(),
             "game_time_sec": game_time if game_time is not None and 0 <= game_time < 86400 else None,
             "metro_open": message.get("metro_open") if type(message.get("metro_open")) is bool else None,
+            "events": world_events(message.get("events")),
             "signals": world_values(message.get("signals"), int),
         }
         # New clients with a world identifier need the accepted gate state even
@@ -1938,6 +1952,7 @@ class MpSession:
                 modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
                 config=config,
                 room=room_info(self._client.admin() if self._client else None, self.player_id),
+                own_id=self.player_id,
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2063,6 +2078,7 @@ class MpSession:
             epoch = client.world_epoch()
             previous = self._local_world or {}
             controls_changed = (snapshot.signals != previous.get("signals") or snapshot.gates != previous.get("gates")
+                                or snapshot.events != previous.get("events")
                                 or snapshot.world_id != previous.get("world_id") or epoch != previous.get("epoch")
                                 or snapshot.clock.metro_open != previous.get("metro_open"))
             if controls_changed or now - self._last_world_publish >= 0.5 or observed is None:

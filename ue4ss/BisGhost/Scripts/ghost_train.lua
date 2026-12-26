@@ -155,6 +155,11 @@ local function mesh_part(component, relative, scale, component_name, door)
     local part = {mesh = mesh, name = name, pose = relative, scale = scale, score = score, source = component,
         switches = switches}
     if door and (component_name:find("doorleft", 1, true) or component_name:find("doorright", 1, true)) then
+        -- Both leaves share the origin in the middle of the doorway, so only
+        -- the shape tells on which side of it a leaf hangs.
+        local center, yaw = ue.get(bounds, "Origin"), math.rad(relative.rotation.yaw or 0)
+        part.middle = relative.point.x + ((tonumber(ue.get(center, "X")) or 0) * scale.x * math.cos(yaw)
+            - (tonumber(ue.get(center, "Y")) or 0) * scale.y * math.sin(yaw))
         door.leaves[#door.leaves + 1] = part
     end
     return part
@@ -171,7 +176,7 @@ end
 local function finish_door(group)
     if not group or #group.leaves ~= 2 then return end
     local first, last = group.leaves[1], group.leaves[2]
-    if first.pose.point.x > last.pose.point.x then first, last = last, first end
+    if first.middle > last.middle then first, last = last, first end
     local y = first.pose.point.y + last.pose.point.y
     for _, part in ipairs(group.leaves) do
         part.door = (group.name:find("prave", 1, true) or (not group.name:find("leve", 1, true) and y > 0))

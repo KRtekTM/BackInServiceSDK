@@ -33,19 +33,19 @@ local function play(item, name, now)
     if name == "sit" then ue.call(item.component, "SetPosition", math.random() * 2.5, false) end
 end
 
-function avatar.create(world, pose, parent, seat, now)
+function avatar.create(world, pose, parent, seat, now, to_component)
     local mesh = asset(MESH, now)
     if not mesh then return nil end
     local actor = ue.spawn(world, "SkeletalMeshActor", pose)
     if not actor then return nil end
     local component = ue.get(actor, "SkeletalMeshComponent")
     local assigned = ue.valid(component) and ue.call(component, "SetSkeletalMeshAsset", mesh)
-    if not assigned or (parent and not ue.attach(actor, parent, seat)) then
+    if not assigned or (parent and not ue.attach(actor, parent, seat, to_component)) then
         ue.destroy(actor)
         return nil
     end
     ue.call(component, "SetCollisionEnabled", 0)
-    return {actor = actor, component = component, pose = pose, parent = parent, speed = 0}
+    return {actor = actor, component = component, pose = pose, parent = parent and ue.key(parent), speed = 0}
 end
 
 -- ``point`` is where the player is drawn in this frame, so the feet follow

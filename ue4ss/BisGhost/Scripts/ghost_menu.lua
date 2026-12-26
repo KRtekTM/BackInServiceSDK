@@ -1,13 +1,15 @@
 local ue = require("ghost_unreal")
+local events = require("ghost_events")
 local menu = {}
 
 -- The level selection of the main menu. In a multiplayer room only the
--- administrator picks the time; everybody else gets it from the room.
+-- administrator picks the time and the events; everybody else gets them from
+-- the room.
 local MENU_CLASS = "WBP_LevelSelectionMenu_BIS_C"
-local TIME_CONTROLS = {"WBP_Slider_hour", "WBP_ComboBox_min"}
+local ROOM_CONTROLS = {"WBP_ComboBox_mu", "WBP_Slider_hour", "WBP_ComboBox_min"}
 local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
-local ADMIN_TEXT = "Jste správce místnosti. Čas, který zde nastavíte, se použije pro všechny hráče v místnosti."
-local GUEST_TEXT = "Čas určuje správce místnosti, proto ho zde nelze změnit."
+local ADMIN_TEXT = "Jste správce místnosti. Čas a mimořádné události, které zde nastavíte, se použijí pro všechny hráče v místnosti."
+local GUEST_TEXT = "Čas a mimořádné události určuje správce místnosti, proto je zde nelze změnit."
 local screen, note, locked, shown, next_poll
 local visibility = {}
 
@@ -67,14 +69,14 @@ end
 -- Checked on every poll: the menu may enable its controls again by itself.
 local function set_locked(owner, value)
     if not value and not locked then return end
-    for _, name in ipairs(TIME_CONTROLS) do
+    for _, name in ipairs(ROOM_CONTROLS) do
         local control = ue.get(owner, name)
         if value and visibility[name] == nil then visibility[name] = ue.result(control, "GetVisibility") or 0 end
         if locked ~= value or ue.result(control, "GetIsEnabled") == value then
             ue.call(control, "SetIsEnabled", not value)
             -- Neither the mouse nor an already open list reaches a locked control.
             ue.call(control, "SetVisibility", value and 3 or visibility[name] or 0)
-            -- The list of minutes stays white when disabled, as if it worked.
+            -- A list stays white when disabled, as if it worked.
             local list = ue.get(control, "ComboBoxString")
             if ue.valid(list) then
                 ue.call(list, "SetIsEnabled", not value)
@@ -92,7 +94,11 @@ function menu.tick(level, payload, now)
     local owner = find_screen()
     if not owner then return end
     local room = type(payload.room) == "table" and payload.room or nil
-    set_locked(owner, room ~= nil and room.admin ~= true)
+    local guest = room ~= nil and room.admin ~= true
+    set_locked(owner, guest)
+    -- The level takes this list along when it starts.
+    local list = guest and events.wanted(payload.world)
+    if list then events.write(owner, "Aktivni Mimoradnosti", list) end
     set_note(owner, room and (room.admin == true and ADMIN_TEXT or GUEST_TEXT) or nil)
 end
 

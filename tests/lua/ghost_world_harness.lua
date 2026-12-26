@@ -37,8 +37,28 @@ function signal:set_state_to_lights() self.lamps = self.State end
 local actors = {BP_vrata_C = {depot}, BP_hermetic_gate_Blueprint1_C = {flood}, BP_svetelna_navestidlo_A_Navestidlo_C = {signal}}
 FindAllOf = function(name) return actors[name] or {} end
 FindFirstOf = function(name) return (actors[name] or {})[1] end
-StaticFindObject = function()
-    return object("GameplayStatics", {GetCurrentLevelName = function() return "Metromap" end})
+-- Closed stations: the game instance holds their row names.
+FName = function(name) return {ToString = function() return name end} end
+local closed_list = {FName("12")}
+function closed_list:Empty() for index = #self, 1, -1 do self[index] = nil end end
+local game = object("GameInstance", {aktivni_mimoradnosti = closed_list})
+local events_table = object("events", {GetRowNames = function() return {"5", "9", "12"} end})
+local function station(name, id, speed)
+    local item = placed(name, 0, {["Station ID"] = FName(id), NAIspeed = speed})
+    function item:mimoradnosti_update() self.NAIspeed = 1600 end
+    return item
+end
+local flora, hradcanska, other = station("flora", "5", 0), station("hrad", "12", 1600), station("other", "33", 1600)
+actors.Rint_NAI_station_C = {flora, hradcanska, other}
+-- One station that is loaded now and streamed out later.
+local part = object("streamed", {visible = true})
+function part:GetWorldAssetPackageFName() return FName("/Game/MAP/FLORA_LevelInstance_1") end
+function part:IsLevelVisible() return self.visible end
+world.StreamingLevels = {part}
+StaticFindObject = function(path)
+    if path:find("DT_Mimoradnosti", 1, true) then return events_table end
+    return object("GameplayStatics", {GetCurrentLevelName = function() return "Metromap" end,
+        GetGameInstance = function() return game end})
 end
 local exported = ""
 ModRef = {SetSharedVariable = function(_, _, text) exported = text end}
@@ -66,4 +86,18 @@ timeline:Reverse()
 run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = false, [FLOOD] = false}, gate_revisions = {[DEPOT] = 2}}, false)
 assert(exported:match('"gate_changes":{"depot:10:2:3":%[%d+,false%]}'), exported)
 assert(timeline.reversing)
+
+-- The events of the room replace the local ones in a running level.
+assert(exported:find('"events":["12"]', 1, true), exported)
+run({world_id = "Metromap", events = {"9", "5", "unknown"}}, false)
+assert(exported:find('"events":["5","9"]', 1, true), exported)
+assert(flora.NAIspeed == 1600 and hradcanska.NAIspeed == 0 and other.NAIspeed == 1600, "only listed stations change")
+run({world_id = "Metromap"}, false)
+assert(exported:find('"events":["5","9"]', 1, true), "an older administrator leaves the events alone")
+run({world_id = "Metromap", events = {}}, true)
+assert(exported:find('"events":["5","9"]', 1, true), "the administrator keeps their own events")
+run({world_id = "Other", events = {}}, false)
+assert(exported:find('"events":["5","9"]', 1, true), "another map has its own events")
+run({world_id = "Metromap", events = {}}, false)
+assert(exported:find('"events":[]', 1, true) and flora.NAIspeed == 0, exported)
 io.write("BisGhost world harness passed\n")

@@ -838,7 +838,7 @@ def test_administrator_role_passes_to_longest_connected_player_without_a_time_ju
         time.sleep(0.2)
         assert third.world_state() is None  # the menu is not a place to synchronise
         first.publish_world({"epoch": first.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57600.0,
-                             "signals": {"1": 3}, "gates": {}})
+                             "signals": {"1": 3}, "gates": {}, "events": ["9", "5", "5", "ne platné", 7]})
         wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57600.0)
 
         first.stop()
@@ -848,10 +848,12 @@ def test_administrator_role_passes_to_longest_connected_player_without_a_time_ju
         assert not third.is_world_authority()
         # Every clock keeps running until the new administrator reports a time.
         assert (third.world_state() or {}).get("game_time_sec") in (None, 57600.0)
+        assert third.world_state()["events"] == ["5", "9"]
         second.publish_world({"epoch": second.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57610.0,
-                              "signals": {"1": 4}, "gates": {}})
+                              "signals": {"1": 4}, "gates": {}, "events": ["12"]})
         wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57610.0)
         assert third.world_state()["signals"] == {"1": 4}
+        assert third.world_state()["events"] == ["12"]
     finally:
         for client in clients:
             client.stop()
@@ -879,6 +881,38 @@ def test_packed_updates_rebuild_the_state_even_when_some_are_lost() -> None:
     assert merged["consist"][0]["world_position"]["x"] == -299997.0
     assert merged["consist"][0]["headlight_state"] == 1
     assert merged["consist"][0]["class_name"] == full["consist"][0]["class_name"]
+
+
+def test_crash_and_ride_reach_the_game_of_the_other_player(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed, make_dynamic_state
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    crash = {"with": "driver", "count": 3}
+    ride = {"with": "driver", "car": "BP_Train_C_6", "x": 300.0, "y": -20.5, "z": 105.0, "yaw": 90.0}
+    snapshot = TelemetrySnapshot.from_dict({**mock_snapshot(now=1_700_000_000.0).to_dict(), "crash": crash, "ride": ride})
+    packer = StatePacker()
+    peer = expand_state(json.loads(json.dumps(packer.pack(extract_local_state(snapshot, "guest", "Host")))))
+    path = tmp_path / "feed.json"
+    feed = GhostFeed(path)
+
+    def shown() -> dict:
+        peer["seq"] = peer.get("seq", 0) + 1
+        feed.publish([peer], own_id="driver")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        assert payload["player_id"] == "driver"
+        return payload["peers"][0]
+
+    assert shown()["train"]["crash"] == crash
+    assert shown()["player_avatar"]["ride"] == ride
+    # Leaving the train is a movement and must not wait for a full state.
+    snapshot.ride = None
+    update = make_dynamic_state(extract_local_state(snapshot, "guest", "Host"))
+    update["dynamic"] = True
+    peer = merge_peer_state(peer, expand_state(json.loads(json.dumps(packer.pack(update)))))
+    row = shown()
+    assert row["player_avatar"].get("ride") is None
+    assert row["train"]["crash"] == crash
+    feed.stop()
 
 
 def test_ghost_feed_is_complete_json_after_growing_and_shrinking(tmp_path: Path) -> None:
