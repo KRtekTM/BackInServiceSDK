@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.21
+# Back in Service neoficiální komunitní SDK 25714832.0.2.22
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.21`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.22`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -157,6 +157,8 @@ python -m bis_telemetry --source ue4ss serve --mp --name strojvedouci
 
 Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek atomicky přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json` (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použijte u všech hráčů stejnou verzi SDK i obou modů.
 
+Relay lze spustit s volbami `--disable-ai-trains` a `--train-collisions`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky** a **Zapnout kolize souprav**. První možnost odfiltruje z multiplayer dat nezatažené AI vlaky, druhá zapne kolize vykreslených vzdálených souprav s herním světem. V horním levém rohu hry zobrazuje `BisGhost` text `SDK připojeno | telemetrie, multiplayer`; zobrazuje jen právě běžící režimy.
+
 Instalace `BisGhost`: v ovládacím okně zaškrtněte multiplayer ghost a nainstalujte UE4SS. Pak spusťte hru, relay a webserver s připojeným klientem.
 
 Značku lze otestovat i bez druhého klienta: spusťte hru a nastupte do kabiny, potom v repozitáři spusťte:
@@ -168,7 +170,7 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 30× za sekundu a relay nahrazuje čekající pozice čerstvějšími, přitom zachovává potřebný plný snímek. `BisGhost` používá krátkou rezervu podle intervalu vzorků (35–85 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
+Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 50× za sekundu a relay nahrazuje čekající pozice čerstvějšími, přitom zachovává potřebný plný snímek. `BisGhost` používá krátkou rezervu podle intervalu vzorků (35–85 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
 
 Každý vůz používá skutečné herní modely vybrané podle třídy a role. Vzory se sestavují po částech a podle vzdálenosti se přidávají detailní díly, světla a čitelné cedule. Kopie nemá AI ani kolizi. Pokud vzor ještě není načtený, vůz počká na skutečný model. Postava má herní skeletální model a vlastní průběžně aktualizovanou polohu; v kabině využívá pozici strojvedoucího z herního vzoru, je-li k dispozici.
 

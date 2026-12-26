@@ -20,10 +20,10 @@ from .paths import mp_player_id_file, mp_remote_file, sdk_home
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
-# 30 Hz dynamic updates while moving; stationary peers only need a heartbeat.
+# 50 Hz dynamic updates while moving; stationary peers only need a heartbeat.
 # Receivers interpolate/extrapolate between these samples, so the rate does
 # not have to match the display refresh rate.
-MP_STATE_INTERVAL_S = 0.033
+MP_STATE_INTERVAL_S = 0.02
 MP_KEYFRAME_INTERVAL_S = 0.5
 MP_STATIONARY_HEARTBEAT_S = 0.25
 MP_CLIENT_IO_POLL_S = 0.005
@@ -573,13 +573,24 @@ class GhostFeed:
         if self.pipe:
             self.pipe.stop()
 
-    def publish(self, peers: list[dict[str, Any]], world: dict[str, Any] | None = None, authority: bool = False) -> None:
+    def publish(
+        self,
+        peers: list[dict[str, Any]],
+        world: dict[str, Any] | None = None,
+        authority: bool = False,
+        modes: dict[str, bool] | None = None,
+        config: dict[str, bool] | None = None,
+    ) -> None:
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
                                  peer.get("received_ms"), peer.get("connected")) for peer in peers)
+        mode_payload = {key: bool(value) for key, value in (modes or {}).items() if isinstance(value, bool)}
+        config_payload = {key: bool(value) for key, value in (config or {}).items() if isinstance(value, bool)}
         signature = (
             peer_signatures,
             None if world is None else (world.get("epoch"), world.get("revision"), world.get("sequence")),
             authority,
+            mode_payload,
+            config_payload,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -610,7 +621,14 @@ class GhostFeed:
             else:
                 rows[player_id] = (peer_signature, encode_message(render_peer).rstrip(b"\n"))
         self._peer_rows = rows
-        payload = {"schema": MP_SCHEMA, "generated_ms": now_ms(), "world": world, "world_authority": authority}
+        payload = {
+            "schema": MP_SCHEMA,
+            "generated_ms": now_ms(),
+            "world": world,
+            "world_authority": authority,
+            "modes": mode_payload,
+            "config": config_payload,
+        }
         try:
             if self.pipe:
                 self.pipe.publish({**payload, "peers": render_peers})
@@ -652,9 +670,29 @@ class LineBuffer:
 
 
 class MpRelay:
-    def __init__(self, host: str, port: int) -> None:
+    def config(self) -> dict[str, bool]:
+        return {"disable_ai_trains": self.disable_ai_trains, "train_collisions": self.train_collisions}
+
+    @staticmethod
+    def normalized_config(value: object) -> dict[str, bool]:
+        data = value if isinstance(value, dict) else {}
+        return {
+            "disable_ai_trains": bool(data.get("disable_ai_trains")),
+            "train_collisions": bool(data.get("train_collisions")),
+        }
+
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        *,
+        disable_ai_trains: bool = False,
+        train_collisions: bool = False,
+    ) -> None:
         self.host = host
         self.port = port
+        self.disable_ai_trains = bool(disable_ai_trains)
+        self.train_collisions = bool(train_collisions)
         self._sock: socket.socket | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -806,6 +844,7 @@ class MpRelay:
                     "world": self._world,
                     "selected_world_host_id": self._selected_world_host_locked(),
                     "world_epoch": self._world_epoch,
+                    "server_config": self.config(),
                 }
                 self._send_locked(client, welcome)
                 self._broadcast_locked(
@@ -1065,6 +1104,7 @@ class MpClient:
         self._last_full_ms = 0.0
         self._last_queued_ms = 0.0
         self._world: dict[str, Any] | None = None
+        self._server_config: dict[str, bool] = {"disable_ai_trains": False, "train_collisions": False}
         self._world_selected_host_id: str | None = None
         self._world_epoch = 0
         self._world_seq = 0
@@ -1121,6 +1161,10 @@ class MpClient:
     def world_epoch(self) -> int:
         with self._lock:
             return self._world_epoch
+
+    def server_config(self) -> dict[str, bool]:
+        with self._lock:
+            return dict(self._server_config)
 
     def publish_world(self, state: dict[str, Any]) -> None:
         with self._state_lock:
@@ -1349,6 +1393,12 @@ class MpClient:
         changed = False
         with self._lock:
             if kind == "welcome":
+                if isinstance(message.get("server_config"), dict):
+                    config = message["server_config"]
+                    self._server_config = {
+                        "disable_ai_trains": bool(config.get("disable_ai_trains")),
+                        "train_collisions": bool(config.get("train_collisions")),
+                    }
                 # This connection is new (or re-established): the relay has
                 # no base state for us yet, so force a full keyframe next.
                 with self._state_lock:
@@ -1500,7 +1550,14 @@ class MpSession:
             started = time.monotonic()
             authority = bool(self._client and self._client.is_world_authority())
             world = self._client.world_state() if self._client else None
-            self._ghost_feed.publish(self._remote_peers(), world, authority)
+            config = self._client.server_config() if self._client else {}
+            self._ghost_feed.publish(
+                self._remote_peers(),
+                world,
+                authority,
+                modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
+                config=config,
+            )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
     def mp_payload(self) -> dict[str, Any]:
@@ -1518,6 +1575,7 @@ class MpSession:
             "session_running": True,
             "connected": bool(self._client and self._client.connected) or self.demo,
             "relay_connected": bool(self._client and self._client.connected),
+            "server_config": self._client.server_config() if self._client else {},
             "relay_host": None if self._client is None else self._client.host,
             "relay_port": None if self._client is None else self._client.port,
             "demo": self.demo,
@@ -1592,6 +1650,12 @@ class MpSession:
         while not self._stop.is_set():
             started = time.monotonic()
             snapshot = self.reader()
+            config = self._client.server_config() if self._client else {}
+            if config.get("disable_ai_trains"):
+                # Keep the multiplayer world exclusive to driven player trains.
+                # Nearby unpossessed AI trains would otherwise be mirrored into
+                # the MP dashboard/player records by the local telemetry source.
+                snapshot.trains = [snapshot.train] if snapshot.train.class_name is not None else []
             live_name = snapshot.player_name
             if live_name:
                 self.name = live_name

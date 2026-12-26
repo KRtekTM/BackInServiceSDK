@@ -17,6 +17,7 @@ local LIGHTS = {
     {"svetlo_dopredu", "SpotLight", "lights"}, {"svetlo_dopredu1", "SpotLight", "lights"},
     {"doplnkova_shadowoff1", "PointLight", "saloon_light"},
 }
+local NAME_FONT_PATH = "/Game/GEN3/FONT/Fira/FiraSans-Regular_Font1.FiraSans-Regular_Font1"
 local primitive = {cube = true, sphere = true, cylinder = true, capsule = true, cone = true, plane = true}
 local origin = {x = 0, y = 0, z = 0}
 local unit_scale = {x = 1, y = 1, z = 1}
@@ -73,9 +74,16 @@ local function mesh_part(component, relative, scale, component_name, door)
     local score = radius * math.max(math.abs(scale.x), math.abs(scale.y), math.abs(scale.z))
     if component_name == "train" then
         score = score + 1000000
+    elseif door and door.priority then
+        -- The cab end and inter-car transition doors are functionally and
+        -- visually prominent, even though their collision bounds are smaller
+        -- than the open passenger-door wings. Without this Ečs templates spend
+        -- their 44 part budget on the wings before these doors.
+        score = score + 1500
     elseif name:find("kastle", 1, true) or name:find("body", 1, true) or name:find("karoser", 1, true) then
         if score >= 180 then score = score + 1000 end
     end
+    if name:find("svetla", 1, true) then score = score + 450 end
     local part = {mesh = mesh, name = name, pose = relative, scale = scale, score = score, source = component}
     if door and (component_name:find("doorleft", 1, true) or component_name:find("doorright", 1, true)) then
         door.leaves[#door.leaves + 1] = part
@@ -129,8 +137,16 @@ local function collect_parts(task, anchor)
                     local class = ue.name(ue.result(child, "GetClass")) or ""
                     if not known[class] and not class:lower():find("bp_train", 1, true) then
                         local name = (ue.name(child_component) or class):lower()
-                        local door = name:find("door_double", 1, true)
-                            and {name = name, leaves = {}, open = ue.get(child, "isOpen?") == true} or nil
+                        local door = nil
+                        if name:find("door_double", 1, true) then
+                            door = {name = name, leaves = {}, open = ue.get(child, "isOpen?") == true}
+                        elseif name:find("front", 1, true) or name:find("back", 1, true)
+                            or name:find("inner", 1, true) or name:find("interior", 1, true) then
+                            -- Cab/front-transition doors use their own actors, not the
+                            -- double-wing passenger doors. A priority marker makes
+                            -- mesh_part keep all of their real mesh components.
+                            door = {name = name, leaves = {}, open = false, priority = true}
+                        end
                         queue_actor(task, child, row.depth + 1, door)
                     end
                 end
@@ -252,7 +268,13 @@ local function collect_blueprint(task)
                 local child = ue.get(component, "ChildActorClass")
                 local script = ue.get(child, "SimpleConstructionScript")
                 if ue.valid(script) then
-                    local door = row.key:find("door_double", 1, true) and {name = row.key, leaves = {}} or nil
+                    local door = nil
+                    if row.key:find("door_double", 1, true) then
+                        door = {name = row.key, leaves = {}}
+                    elseif row.key:find("front", 1, true) or row.key:find("back", 1, true)
+                        or row.key:find("inner", 1, true) or row.key:find("interior", 1, true) then
+                        door = {name = row.key, leaves = {}, priority = true}
+                    end
                     if door then task.doors[#task.doors + 1] = door end
                     blueprint_rows(task, ue.get(script, "RootNodes"), frame, row.depth + 1, door)
                 end
@@ -362,7 +384,24 @@ function train.create(world, pose, model)
         ue.destroy(actor)
         return nil
     end
-    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, mesh_count = 0}
+    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, mesh_count = 0, collision = false}
+end
+
+local function set_actor_collision(actor, enabled)
+    if not ue.valid(actor) then return end
+    ue.call(actor, "SetActorEnableCollision", enabled)
+    local component = ue.get(actor, "StaticMeshComponent")
+    if ue.valid(component) then
+        ue.call(component, "SetCollisionEnabled", enabled and 2 or 0)
+        ue.call(component, "SetGenerateOverlapEvents", false)
+    end
+end
+
+function train.set_collisions(slot, enabled)
+    if slot.collision == enabled then return end
+    slot.collision = enabled
+    set_actor_collision(slot.actor, enabled)
+    for _, mesh in pairs(slot.meshes) do set_actor_collision(mesh.actor, enabled) end
 end
 
 function train.destroy(slot)
@@ -394,7 +433,7 @@ function train.add_mesh(world, slot)
         ue.destroy(actor)
         return false
     end
-    ue.call(component, "SetCollisionEnabled", 0)
+    ue.call(component, "SetCollisionEnabled", slot.collision == true and 2 or 0)
     ue.call(component, "SetGenerateOverlapEvents", false)
     local ok, assigned = ue.call(component, "SetStaticMesh", part.mesh)
     if not ok or assigned == false then
@@ -405,6 +444,7 @@ function train.add_mesh(world, slot)
     for _, item in ipairs(part.materials) do ue.call(component, "SetMaterial", item.slot, item.material) end
     slot.meshes[index] = {actor = actor, visible = true, door = part.door and part or nil}
     slot.mesh_count = index
+    if slot.collision == true then set_actor_collision(actor, true) end
     if part.door then slot.odds[#slot.odds + 1] = slot.meshes[index] end
     return true
 end
@@ -423,8 +463,12 @@ function train.label(world, pose, text, size)
         return nil
     end
     ue.call(component, "SetMobility", 2)
-    local font = ue.object("/Engine/Fonts/RobotoDistanceField.RobotoDistanceField")
+    -- The bundled RobotoDistanceField font has no Latin Extended glyphs, so
+    -- Czech player names and destination text become boxes. FiraSans Regular
+    -- is already shipped by the game and supports them.
+    local font = ue.object(NAME_FONT_PATH)
     if font then ue.call(component, "SetFont", font) end
+    ue.call(component, "SetTextRenderColor", {R = 1, G = 1, B = 1, A = 1})
     ue.call(component, "SetWorldSize", size)
     ue.call(component, "SetHorizontalAlignment", 1)
     ue.call(component, "SetVerticalAlignment", 1)

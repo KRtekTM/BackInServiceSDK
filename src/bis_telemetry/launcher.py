@@ -111,6 +111,8 @@ class LauncherApp(tk.Tk):
         self.ghost_var = tk.BooleanVar(value=preferences.get("ghost_enabled", True))
         self.mp_var = tk.BooleanVar(value=False)
         self.demo_var = tk.BooleanVar(value=preferences.get("demo_enabled", False))
+        self.disable_ai_trains_var = tk.BooleanVar(value=preferences.get("disable_ai_trains_enabled", False))
+        self.train_collisions_var = tk.BooleanVar(value=preferences.get("train_collisions_enabled", False))
         self.source_var = tk.StringVar(value=preferences.get("source", "auto"))
         self.name_var = tk.StringVar(value=preferences.get("player_name", default_player_name()))
         self.port_var = tk.StringVar(value=preferences.get("http_port", str(DEFAULT_HTTP_PORT)))
@@ -302,8 +304,20 @@ class LauncherApp(tk.Tk):
             variable=self.demo_var,
         )
         self.demo_check.grid(row=3, column=0, sticky="w", padx=10, pady=2)
+        self.disable_ai_check = ttk.Checkbutton(
+            self.relay_group,
+            text="Vypnout AI vlaky",
+            variable=self.disable_ai_trains_var,
+        )
+        self.disable_ai_check.grid(row=4, column=0, sticky="w", padx=10, pady=0)
+        self.train_collisions_check = ttk.Checkbutton(
+            self.relay_group,
+            text="Zapnout kolize souprav",
+            variable=self.train_collisions_var,
+        )
+        self.train_collisions_check.grid(row=5, column=0, sticky="w", padx=10, pady=0)
         relay_btns = ttk.Frame(self.relay_group)
-        relay_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
+        relay_btns.grid(row=6, column=0, sticky="ew", padx=10, pady=8)
         self.relay_btn = self._make_icon_button(
             relay_btns,
             "Spustit multiplayer relay",
@@ -536,6 +550,8 @@ class LauncherApp(tk.Tk):
             self.telemetry_var,
             self.ghost_var,
             self.demo_var,
+            self.disable_ai_trains_var,
+            self.train_collisions_var,
             self.source_var,
             self.name_var,
             self.port_var,
@@ -567,6 +583,8 @@ class LauncherApp(tk.Tk):
                     "telemetry_enabled": self.telemetry_var.get(),
                     "ghost_enabled": self.ghost_var.get(),
                     "demo_enabled": self.demo_var.get(),
+                    "disable_ai_trains_enabled": self.disable_ai_trains_var.get(),
+                    "train_collisions_enabled": self.train_collisions_var.get(),
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
                     "http_port": self.port_var.get(),
@@ -939,7 +957,12 @@ class LauncherApp(tk.Tk):
         try:
             host = parse_host(self.relay_bind_var.get(), "Adresa relay")
             port = parse_http_port(self.relay_port_var.get())
-            self.runtime.start_relay(host, port)
+            self.runtime.start_relay(
+                host,
+                port,
+                disable_ai_trains=self.disable_ai_trains_var.get(),
+                train_collisions=self.train_collisions_var.get(),
+            )
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Multiplayer relay", str(exc), parent=self)
             self.status_var.set(str(exc))

@@ -18,7 +18,13 @@ LAUNCHER_STRING_SETTINGS = (
     "client_host",
     "client_port",
 )
-LAUNCHER_BOOLEAN_SETTINGS = ("telemetry_enabled", "ghost_enabled", "demo_enabled")
+LAUNCHER_BOOLEAN_SETTINGS = (
+    "telemetry_enabled",
+    "ghost_enabled",
+    "demo_enabled",
+    "disable_ai_trains_enabled",
+    "train_collisions_enabled",
+)
 LAUNCHER_SOURCES = frozenset({"auto", "live", "ue4ss", "mock"})
 
 

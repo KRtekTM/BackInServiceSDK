@@ -231,7 +231,7 @@ class Ue4ssSource:
                         or (snapshot is not None and snapshot.consist)):
                     self._live_snapshot = snapshot
                     self._live_address = address
-            self._live_stop.wait(max(0.005, 0.05 - (time.monotonic() - started)))
+            self._live_stop.wait(max(0.005, 0.02 - (time.monotonic() - started)))
 
     def read(self) -> TelemetrySnapshot:
         payload, received_ms = self.hub.latest()

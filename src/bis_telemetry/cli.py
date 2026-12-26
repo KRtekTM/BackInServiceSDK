@@ -78,7 +78,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 def cmd_mp_relay(args: argparse.Namespace) -> int:
-    relay = MpRelay(args.host, args.port)
+    relay = MpRelay(
+        args.host,
+        args.port,
+        disable_ai_trains=args.disable_ai_trains,
+        train_collisions=args.train_collisions,
+    )
     relay.start()
     print(f"MP relay: tcp://{args.host}:{relay.port}", flush=True)
     try:
@@ -205,6 +210,10 @@ def build_parser() -> argparse.ArgumentParser:
     relay_p = sub.add_parser("mp-relay", help="Run the ghost-multiplayer relay")
     relay_p.add_argument("--host", default=DEFAULT_MP_HOST)
     relay_p.add_argument("--port", type=int, default=DEFAULT_MP_PORT)
+    relay_p.add_argument("--disable-ai-trains", action="store_true",
+                         help="Tell MP clients to mirror only driven player trains")
+    relay_p.add_argument("--train-collisions", action="store_true",
+                         help="Give rendered MP trains collision with the game world")
     relay_p.set_defaults(func=cmd_mp_relay)
 
     watch_p = sub.add_parser("watch", help="Print a compact telemetry line")

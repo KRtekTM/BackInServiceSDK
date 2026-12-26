@@ -29,7 +29,7 @@ local function component(name, location, fields)
     function item:K2_GetComponentScale() return vector(1, 1, 1) end
     function item:GetNumMaterials() return 0 end
     function item:SetMobility(value) assert(value == 2) end
-    function item:SetCollisionEnabled(value) assert(value == 0) end
+    function item:SetCollisionEnabled(value) assert(value == 0 or value == 2); self.collision = value end
     function item:SetStaticMesh(mesh) self.mesh = mesh; return true end
     function item:SetSkeletalMeshAsset(mesh) self.mesh = mesh end
     function item:SetText(text) self.text = assert(text.value) end
@@ -107,6 +107,8 @@ function world:SpawnActor(kind, point, angle)
     end
     function actor:K2_DestroyActor() self.alive = false end
     function actor:SetActorHiddenInGame(hidden) self.hidden = hidden end
+    function actor:SetActorEnableCollision(enabled) self.actor_collision = enabled end
+    function actor:SetActorTickEnabled() end
     spawned[#spawned + 1] = actor
     return actor
 end
@@ -157,7 +159,7 @@ local function feed(distance)
             car(wagon, "wagon", x - 2010, false), car(wagon, "wagon", x - 3770, false))
     end
     peers[#peers + 1] = '{"player_id":"walk","player_avatar":{"mode":"onfoot",' .. pose(20820 + distance) .. '}}'
-    payload = '{"generated_ms":' .. os.time() * 1000 .. ',"peers":[\n' .. table.concat(peers, ",\n") .. '\n]}\n'
+    payload = '{"generated_ms":' .. os.time() * 1000 .. ',"modes":{"telemetry":true,"multiplayer":true},"config":{"train_collisions":true},"peers":[\n' .. table.concat(peers, ",\n") .. '\n]}\n'
 end
 
 io.open = function(_, mode)
@@ -172,7 +174,7 @@ for frame = 1, 220 do
     now = now + 16
 end
 
-local body_count, class_counts, lit, sign, avatar = 0, {}, false, false, false
+local body_count, class_counts, lit, sign, avatar, overlay, collision = 0, {}, false, false, false, false, false
 for _, actor in ipairs(spawned) do
     if actor.kind == "StaticMeshActor" and actor.parent then
         assert(actor.alive and actor.parent.alive and actor.RootComponent.relative)
@@ -181,13 +183,18 @@ for _, actor in ipairs(spawned) do
         class_counts[name] = (class_counts[name] or 0) + 1
         assert(actor.parent.point.X > 27000, "carriers should have moved with the updated feed")
         body_count = body_count + 1
+        collision = collision or actor.RootComponent.collision == 2
     end
     lit = lit or (actor.kind == "SpotLight" and actor.alive and actor.parent ~= nil)
     sign = sign or (actor.kind == "TextRenderActor" and actor.alive and actor.parent and actor.RootComponent.text == "31")
+    if actor.kind == "TextRenderActor" and actor.alive and actor.parent then
+        local text = actor.RootComponent.text or ""
+        if text:find("SDK", 1, true) then overlay = true end
+    end
     avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == sources.SkeletalMesh[1])
 end
 assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
-assert(lit and sign and avatar)
+assert(lit and sign and avatar and overlay and collision)
 
 local saved_count = #spawned
 now = now + 300

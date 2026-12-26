@@ -673,3 +673,73 @@ def test_relay_continuously_drives_moving_consist_between_clients() -> None:
         publisher.stop()
         receiver.stop()
         relay.stop()
+
+
+def test_relay_sends_ai_and_collision_config_to_client() -> None:
+    relay = MpRelay("127.0.0.1", 0, disable_ai_trains=True, train_collisions=True)
+    relay.start()
+    client = MpClient("127.0.0.1", relay.port, "config", "Config")
+    client.start()
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not client.connected:
+            time.sleep(0.02)
+        assert client.connected
+        assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True}
+    finally:
+        client.stop()
+        relay.stop()
+
+
+def test_ghost_feed_publishes_modes_and_config(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed
+
+    path = tmp_path / "mp_remote.json"
+    feed = GhostFeed(path)
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    state = extract_local_state(snapshot, "config", "Config")
+    state["world_id"] = "Metromap_03_23"
+    feed.publish(
+        [state],
+        modes={"telemetry": True, "multiplayer": True},
+        config={"disable_ai_trains": True, "train_collisions": True},
+    )
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["modes"] == {"telemetry": True, "multiplayer": True}
+    assert payload["config"] == {"disable_ai_trains": True, "train_collisions": True}
+
+
+def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    driven = snapshot.train
+    ai = TrainTelemetry(name="AI", class_name="BP_Train_Master_TM_NewOVRDRW_V2_C")
+    snapshot.trains = [ai, driven]
+
+    class FakeClient:
+        connected = False
+        last_error = None
+
+        def start(self) -> None: ...
+        def stop(self) -> None: ...
+        def peers(self) -> dict[str, dict[str, object]]:
+            return {}
+        def publish(self, _state: dict) -> None: ...
+        def server_config(self) -> dict[str, bool]:
+            return {"disable_ai_trains": True, "train_collisions": False}
+        def is_world_authority(self) -> bool:
+            return False
+        def world_state(self) -> None:
+            return None
+        def world_epoch(self) -> int:
+            return 0
+
+    session = MpSession(lambda: snapshot, name="session-user", remote_path=tmp_path / "remote.json")
+    session._client = FakeClient()  # type: ignore[assignment]
+    session.start()
+    try:
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline and session.latest().trains != [driven]:
+            time.sleep(0.01)
+        assert session.latest().trains == [driven]
+    finally:
+        session.stop()

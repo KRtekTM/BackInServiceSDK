@@ -161,10 +161,22 @@ class BridgeRuntime:
             httpd.shutdown()
             httpd.server_close()
 
-    def start_relay(self, host: str = "0.0.0.0", port: int = DEFAULT_MP_PORT) -> None:
+    def start_relay(
+        self,
+        host: str = "0.0.0.0",
+        port: int = DEFAULT_MP_PORT,
+        *,
+        disable_ai_trains: bool = False,
+        train_collisions: bool = False,
+    ) -> None:
         if self.relay is not None:
             raise RuntimeError("Relay už běží.")
-        relay = MpRelay(host, port)
+        relay = MpRelay(
+            host,
+            port,
+            disable_ai_trains=disable_ai_trains,
+            train_collisions=train_collisions,
+        )
         try:
             relay.start()
         except OSError as exc:
@@ -210,7 +222,12 @@ class BridgeRuntime:
             relay, feed = self.relay, self._ghost_feed
             if relay is None or feed is None:
                 break
-            feed.publish(relay.peer_states(), relay.world_state())
+            feed.publish(
+                relay.peer_states(),
+                relay.world_state(),
+                modes={"telemetry": self.running, "multiplayer": True},
+                config=relay.config(),
+            )
             self._ghost_stop.wait(MP_GHOST_INTERVAL_S)
 
     @property
@@ -237,6 +254,8 @@ class BridgeRuntime:
                 ],
             }
         payload["relay_running"] = self.relay is not None
+        if self.relay is not None:
+            payload["server_config"] = self.relay.config()
         payload["relay_listen_host"] = None if self.relay is None else self.relay.host
         payload["relay_listen_port"] = None if self.relay is None else self.relay.port
         if self.relay is not None:

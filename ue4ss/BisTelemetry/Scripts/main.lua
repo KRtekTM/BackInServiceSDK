@@ -3,7 +3,7 @@
 -- Dump offsets from June 2025 must not be used here.
 
 local SCHEMA = "bis.telemetry.v1"
-local INTERVAL_MS = 50
+local INTERVAL_MS = 20
 local SHARED_WORLD = "BIS_SDK_MULTIPLAYER_WORLD"
 local telemetry_endpoint
 local cached_actors, cached_trains, cached_timetable, slow_ticks = {}, {}, {}, 0

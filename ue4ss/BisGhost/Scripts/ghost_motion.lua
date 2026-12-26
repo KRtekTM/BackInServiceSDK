@@ -83,7 +83,10 @@ function motion.consist(peer)
         cars[index] = { id = id, point = motion.point(raw_car.world_position), rotation = motion.rotation(raw_car.rotation) }
         metadata[id] = {
             class = class, role = role, possessed = raw_car.possessed == true,
-            lights = boolean(raw_car.headlights_on, raw_car.possessed == true and train.headlights_on),
+            -- The consist-level headlight flag is the train-wide state. Per-car
+            -- flags can be stale or reported only for driven cabs, so allow the
+            -- wider train state to illuminate an otherwise unlit car.
+            lights = raw_car.headlights_on == true or train.headlights_on == true,
             saloon_light = boolean(raw_car.saloon_light_on),
             left_door = boolean(raw_car.left_door_open, train.left_door_open),
             right_door = boolean(raw_car.right_door_open, train.right_door_open),

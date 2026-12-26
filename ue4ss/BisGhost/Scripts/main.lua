@@ -3,11 +3,12 @@ local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local train = require("ghost_train")
 local world_sync = require("ghost_world")
+local overlay = require("ghost_overlay")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
 local SLOT_GRACE_MS = 1000
-local MAX_SPAWNS_PER_FRAME = 8
+local MAX_SPAWNS_PER_FRAME = 4
 local BASE_PARTS = 6
 local DRAW_DISTANCE_CM = 120000
 local KEEP_DISTANCE_CM = 135000
@@ -16,6 +17,7 @@ local world, context, camera, level_name, last_tick, next_read, next_lookup
 local last_raw, last_payload
 local peer_rows = {}
 local avatar_asset, next_avatar_lookup = nil, 0
+local train_collisions = false
 
 local function env(name)
     local value = os.getenv(name)
@@ -78,8 +80,10 @@ local function reset_world()
     next_read, next_lookup = 0, 0
     ghosts, retired = {}, {}
     avatar_asset, next_avatar_lookup = nil, 0
+    train_collisions = false
     train.reset()
     world_sync.reset()
+    overlay.reset()
 end
 
 local function get_world()
@@ -183,6 +187,13 @@ end
 local function update_player(ghost, point, facing, anchor, cab_slot, now, budget)
     local walk = ghost.on_foot and motion.at(ghost.walk, now)
     local pose = walk and walk.body
+    if pose then
+        -- The shipped driver skeleton's authored forward axis is aside from the
+        -- player's movement heading. Rotating the clone by -90 degrees makes
+        -- the model's front match the reported view direction.
+        pose = {point = pose.point, rotation = {pitch = pose.rotation.pitch or 0,
+            yaw = ((pose.rotation.yaw - 90 + 180) % 360) - 180, roll = pose.rotation.roll or 0}}
+    end
     local seat = ghost.in_cab and cab_slot and cab_slot.lod > 0 and cab_slot.model.driver_pose
     local parent = seat and cab_slot.actor or nil
     if ghost.avatar and (ghost.avatar.parent ~= parent or (not pose and not seat)) then
@@ -288,6 +299,7 @@ local function draw_cars(cars, now, dt, budget)
             budget = budget - 1
             local slot = train.create(world, candidate.pose, candidate.model)
             if slot then
+                train.set_collisions(slot, train_collisions)
                 budget = budget - 1
                 if train.add_mesh(world, slot) then
                     slot.close, slot.last_seen = candidate.close, now
@@ -304,7 +316,7 @@ local function draw_cars(cars, now, dt, budget)
     for _, candidate in ipairs(cars) do
         local slot, details = candidate.slot, candidate.details
         if slot then
-            candidate.light = light_count < 12 and candidate.distance < 22000 ^ 2
+            candidate.light = light_count < 24 and candidate.distance < 35000 ^ 2
                 and (details.lights == true or details.saloon_light == true)
             if candidate.light then light_count = light_count + 1 end
             local remaining = can_spawn(1) and math.min(2, budget) or 0
@@ -340,6 +352,13 @@ local function tick()
         payload = read_feed(wall)
     end
     if not payload or wall - payload.generated_ms > 2500 then payload = {} end
+    local collisions = type(payload.config) == "table" and payload.config.train_collisions == true
+    if collisions ~= train_collisions then
+        train_collisions = collisions
+        for _, ghost in pairs(ghosts) do
+            for _, slot in pairs(ghost.slots) do train.set_collisions(slot, collisions) end
+        end
+    end
     world_sync.tick(current_world, payload, now, wall)
     for _, peer in ipairs(type(payload.peers) == "table" and payload.peers or {}) do
         local id = peer.player_id
@@ -363,8 +382,9 @@ local function tick()
         end
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
-    if next(ghosts) == nil then return end
     local point, facing = get_camera()
+    overlay.tick(current_world, camera, payload)
+    if next(ghosts) == nil then return end
     train.build_template(now)
     local budget = draw_cars(candidate_cars(point, now), now, dt, MAX_SPAWNS_PER_FRAME)
     for _, ghost in pairs(ghosts) do
