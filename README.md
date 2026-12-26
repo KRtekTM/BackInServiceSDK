@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.56
+# Back in Service neoficiální komunitní SDK 25714832.0.2.57
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.56`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.57`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -53,6 +53,8 @@ Telemetrie se na disk neukládá. Live zdroj čte paměť hry, UE4SS posílá sn
 Instalace, aktualizace i odinstalace vyžadují zavřenou hru. Aktualizace mění jen zastaralé Lua skripty a zachovává nastavení povolení modů. UE4SS v4.0.0 se při první instalaci stáhne z oficiálního GitHub release a rozbalí do `BackInService\Binaries\Win64\`: v Win64 zůstane jen `dwmapi.dll`, ostatní soubory jsou ve složce `ue4ss\`. Odinstalace smaže jen UE4SS a naše módy, herní soubory nechá.
 
 Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Soubor je mimo distribuční složku `release`, takže jeho přepsání nastavení nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
+
+Po spuštění se launcher jednou zeptá GitHubu na poslední release. Když je novější než tvoje SDK, ukáže nahoře tlačítko **Stáhnout novou verzi**, které otevře [web SDK](https://krtektm.github.io/BackInServiceSDK/). Sám nic nestahuje. Bez internetu funguje launcher dál jako obvykle.
 
 ### Windows Firewall
 
@@ -178,8 +180,8 @@ Pod tímto textem se hráčům na 8 sekund objevují zprávy o dění v místnos
 | `admin` | přezdívka nového správce místnosti | ano |
 | `crashes` | kteří hráči se srazili nebo kdo narazil | ano |
 | `violations` | zásah ARS, překročení rychlosti a jiné postihy | ano |
-| `arrivals` | příjezd hráče do konkrétní stanice | ne |
-| `messages` | ostatní hlášky, které hra hráči vypsala | ano |
+| `arrivals` | příjezd hráče do konkrétní stanice | ano |
+| `messages` | ostatní hlášky, které hra hráči vypsala | ne |
 
 Zprávy jsou jen informativní, v cizí hře nic nespouštějí. Osobní nápovědy hry (například „nelze“ nebo „chybí vám“) se neposílají.
 

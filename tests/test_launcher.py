@@ -1,5 +1,7 @@
-import pytest
+import time
 from types import SimpleNamespace
+
+import pytest
 
 from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
 from bis_telemetry.firewall import FirewallState
@@ -24,6 +26,12 @@ def _no_firewall_change(monkeypatch) -> None:
 
     monkeypatch.setattr("bis_telemetry.firewall._run_as_admin", refuse)
     monkeypatch.setattr("bis_telemetry.firewall.read_rules", dict)
+
+
+@pytest.fixture(autouse=True)
+def _no_version_check(monkeypatch) -> None:
+    """The tests must not depend on the internet and the latest release."""
+    monkeypatch.setattr("bis_telemetry.launcher.find_newer_version", lambda: None)
 
 
 def _button_image_names(button) -> tuple[str, ...]:
@@ -120,7 +128,7 @@ def test_launcher_window_builds() -> None:
         assert app.winfo_height() <= 600  # compact, fits a 768 pixel high screen
         for group in (app.relay_group, app.client_group):
             assert group.winfo_height() <= group.winfo_reqheight() + 16  # no empty space
-        assert app._selected_notices() == set(NOTICE_KINDS) - {"arrivals"}
+        assert app._selected_notices() == set(NOTICE_KINDS) - {"messages"}
     finally:
         app.destroy()
 
@@ -535,5 +543,40 @@ def test_install_buttons_fit_with_the_longest_texts() -> None:
         app.firewall_btn.configure(text="Upravit firewall")
         app.update_idletasks()
         assert app.winfo_reqwidth() <= 980
+    finally:
+        app.destroy()
+
+
+def test_new_version_is_offered_and_opens_the_website(monkeypatch) -> None:
+    opened = []
+    monkeypatch.setattr("bis_telemetry.launcher.webbrowser.open", opened.append)
+    monkeypatch.setattr("bis_telemetry.launcher.find_newer_version", lambda: "25714832.0.9.123")
+    app = LauncherApp()
+    try:
+        app.update()
+        size = app.winfo_width(), app.winfo_height()
+        deadline = time.monotonic() + 5
+        while app._newer_version is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        app._offer_new_version()
+        app._offer_new_version()
+        app.update_idletasks()
+        assert app.update_btn.winfo_ismapped()
+        assert app.update_btn.cget("text") == "Stáhnout novou verzi"
+        assert app.version_var.get().count("vyšla nová verze 25714832.0.9.123") == 1
+        assert app.winfo_reqwidth() <= size[0] and app.winfo_reqheight() <= size[1]
+        app.update_btn.invoke()
+        assert opened == ["https://krtektm.github.io/BackInServiceSDK/"]
+    finally:
+        app.destroy()
+
+
+def test_nothing_is_offered_without_a_new_version() -> None:
+    app = LauncherApp()
+    try:
+        app._offer_new_version()
+        app.update()
+        assert not app.update_btn.winfo_ismapped()
+        assert app.version_var.get() == f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}"
     finally:
         app.destroy()

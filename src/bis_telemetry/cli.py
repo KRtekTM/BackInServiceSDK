@@ -235,7 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Light the lamps in the tunnels for every player")
     relay_p.add_argument("--notices", type=notice_kinds, default=DEFAULT_NOTICES, metavar="KINDS",
                          help="What players are told about on the screen: all, none, or a comma separated list of "
-                              f"{', '.join(NOTICE_KINDS)} (default: all except arrivals)")
+                              f"{', '.join(NOTICE_KINDS)} (default: all except messages)")
     relay_p.set_defaults(func=cmd_mp_relay)
 
     watch_p = sub.add_parser("watch", help="Print a compact telemetry line")

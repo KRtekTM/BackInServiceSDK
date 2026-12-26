@@ -27,8 +27,8 @@ NOTICE_LABELS = {
     "messages": "Ostatní hlášky hry",
 }
 NOTICE_KINDS = tuple(NOTICE_LABELS)
-# With a full room the arrivals would never leave the screen.
-DEFAULT_NOTICES = frozenset(NOTICE_KINDS) - {"arrivals"}
+# The other messages of the game mostly matter only to the player who got them.
+DEFAULT_NOTICES = frozenset(NOTICE_KINDS) - {"messages"}
 
 MAX_TEXT = 120
 CRASH_WINDOW_S = 0.7

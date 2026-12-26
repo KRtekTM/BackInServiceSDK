@@ -123,7 +123,7 @@ def test_board_follows_the_choice_and_limits_a_noisy_player() -> None:
     told = [board.reported("a", "Adam", {"kind": "violations", "text": f"č. {i}"}, 1) for i in range(20)]
     assert sum(item is not None for item in told) == 7
     assert board.reported("a", "Adam", {"kind": "violations", "text": "x"}, 20) is not None
-    assert "arrivals" not in DEFAULT_NOTICES and len(DEFAULT_NOTICES) == len(NOTICE_KINDS) - 1
+    assert DEFAULT_NOTICES == set(NOTICE_KINDS) - {"messages"}
     assert parse_notices("all") == set(NOTICE_KINDS) and parse_notices("none") == frozenset()
     assert parse_notices("joins, crashes") == {"joins", "crashes"}
     with pytest.raises(ValueError):

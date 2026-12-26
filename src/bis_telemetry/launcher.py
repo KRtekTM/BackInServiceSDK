@@ -33,6 +33,7 @@ from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
 from .preferences import load_launcher_settings, save_launcher_settings
 from .runtime import BridgeRuntime, fetch_json, port_open
 from .tkkeys import fix_typing
+from .updates import WEBSITE_URL, find_newer_version
 
 
 def _windows_uses_dark_mode() -> bool | None:
@@ -138,6 +139,7 @@ class LauncherApp(tk.Tk):
         self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
         self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
         self._client_was_refused = False
+        self._newer_version: str | None = None
         self._build()
         fix_typing(self)
         for variable in self._preference_variables():
@@ -152,6 +154,7 @@ class LauncherApp(tk.Tk):
             variable.trace_add("write", lambda *_args: self.after_idle(self._fit_height))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(200, self.refresh_status)
+        threading.Thread(target=self._check_new_version, daemon=True).start()
         if sys.platform == "win32":
             self.after(1000, self._refresh_button_icon_theme)
 
@@ -210,6 +213,13 @@ class LauncherApp(tk.Tk):
             self._launch_game,
         )
         self.launch_btn.pack(side="right", padx=(12, 0))
+        # Shown by _offer_new_version, only when there is something to download.
+        self.update_btn = self._make_icon_button(
+            header,
+            "Stáhnout novou verzi",
+            "install",
+            self._open_website,
+        )
 
         status = ttk.LabelFrame(root, text="Stav")
         status.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
@@ -870,6 +880,7 @@ class LauncherApp(tk.Tk):
         return f"http://{DEFAULT_HTTP_HOST}:{port}/"
 
     def refresh_status(self) -> None:
+        self._offer_new_version()
         try:
             install_status = inspect_install()
             running = find_shipping_pid() is not None
@@ -955,6 +966,20 @@ class LauncherApp(tk.Tk):
         except Exception as exc:  # noqa: BLE001
             self.status_var.set(str(exc))
         self.after(1000, self.refresh_status)
+
+    def _check_new_version(self) -> None:
+        """Runs in its own thread, so it leaves the window to refresh_status."""
+        self._newer_version = find_newer_version()
+
+    def _offer_new_version(self) -> None:
+        if self._newer_version is None or self.update_btn.winfo_manager():
+            return
+        self.version_var.set(f"{self.version_var.get()} · vyšla nová verze {self._newer_version}")
+        self.update_btn.pack(side="right", padx=(12, 0))
+
+    def _open_website(self) -> None:
+        webbrowser.open(WEBSITE_URL)
+        self.status_var.set(f"Otevírám {WEBSITE_URL}")
 
     def _reload_name(self) -> None:
         nickname = None
