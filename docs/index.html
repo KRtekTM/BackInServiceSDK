@@ -70,6 +70,13 @@
   .shot { padding-top: 40px; }
   .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
   .gallery img { width: 100%; }
+  .swap { grid-column: 1 / -1; }
+  .swap div { display: grid; gap: 12px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .swap img { grid-area: 1 / 1; }
+    .swap img + img { animation: lights 10s ease-in-out infinite; }
+  }
+  @keyframes lights { 0%, 30% { opacity: 0; } 45%, 85% { opacity: 1; } 100% { opacity: 0; } }
 
   section { padding-top: 96px; }
   .intro { color: var(--muted); margin-top: 14px; }
@@ -224,13 +231,12 @@
         <a href="img/hra-zpravy.webp"><img src="img/hra-zpravy.webp" width="720" height="405" loading="lazy" alt="Výřez obrazovky se zprávami: Hráč Bára se připojil. Hráč Jarda_80 přijel do stanice Dejvická. Novým správcem místnosti je hráč Metrák Karel."></a>
         <figcaption>Zprávy z místnosti v levém horním rohu hry.</figcaption>
       </figure>
-      <figure>
-        <a href="img/hra-tunel-zhasnuty.webp"><img src="img/hra-tunel-zhasnuty.webp" width="1600" height="900" loading="lazy" alt="Tmavý tunel, na jehož konci svítí jen stanice a zelené návěstidlo"></a>
-        <figcaption>Tunel se zhasnutými světly, vidět je jen stanice na konci.</figcaption>
-      </figure>
-      <figure>
-        <a href="img/hra-tunel-rozsviceny.webp"><img src="img/hra-tunel-rozsviceny.webp" width="1600" height="900" loading="lazy" alt="Stejné místo v tunelu s rozsvícenými zářivkami, které osvětlují ostění, kabely i koleje"></a>
-        <figcaption>Stejné místo s volbou „Rozsvítit tunely“. Hostitel ji přepíná v launcheru i za jízdy a platí pro všechny hráče.</figcaption>
+      <figure class="swap">
+        <div>
+          <img src="img/hra-tunel-zhasnuty.webp" width="1600" height="900" loading="lazy" alt="Tmavý tunel, na jehož konci svítí jen stanice a zelené návěstidlo">
+          <img src="img/hra-tunel-rozsviceny.webp" width="1600" height="900" loading="lazy" alt="Stejné místo v tunelu s rozsvícenými zářivkami, které osvětlují ostění, kabely i koleje">
+        </div>
+        <figcaption>Stejné místo v tunelu bez světel a s volbou „Rozsvítit tunely“. Hostitel ji přepíná v launcheru i za jízdy a platí pro všechny hráče.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-menu-spravce.webp"><img src="img/hra-menu-spravce.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako správce a volbami času a mimořádných událostí"></a>
