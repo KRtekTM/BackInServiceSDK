@@ -19,6 +19,7 @@ from . import (
     PROJECT_NAME,
     __version__,
 )
+from .firewall import FirewallState, allow_multiplayer, inspect_firewall, remove_multiplayer
 from .install import (
     inspect_install,
     install_ue4ss,
@@ -176,6 +177,7 @@ class LauncherApp(tk.Tk):
             "profile",
             "select",
             "check",
+            "firewall",
         )
         self._icon_mode = "dark" if _windows_uses_dark_mode() is True else "light"
         self._button_icon_variants = {
@@ -254,6 +256,13 @@ class LauncherApp(tk.Tk):
             self._uninstall,
         )
         self.uninstall_btn.pack(side="left", padx=8)
+        self.firewall_btn = self._make_icon_button(
+            buttons,
+            "Povolit ve firewallu",
+            "firewall",
+            self._toggle_firewall,
+        )
+        self.firewall_btn.pack(side="left")
 
         server = ttk.LabelFrame(root, text="Telemetrický webserver a dashboard")
         server.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
@@ -548,6 +557,14 @@ class LauncherApp(tk.Tk):
         elif name == "check":
             line(3, 8, 6, 11)
             line(6, 11, 13, 4)
+        elif name == "firewall":
+            rectangle(2, 3, 13, 12)
+            line(2, 6, 13, 6)
+            line(2, 9, 13, 9)
+            line(7, 3, 7, 6)
+            line(4, 6, 4, 9)
+            line(10, 6, 10, 9)
+            line(7, 9, 7, 12)
         else:
             raise ValueError(f"Unknown launcher button icon: {name}")
 
@@ -679,7 +696,7 @@ class LauncherApp(tk.Tk):
             install_button_icon = "install"
             install_action_available = telemetry_selected or ghost_selected
         elif stale_telemetry or stale_ghost:
-            install_button_text = "Aktualizovat skripty: " + self._mod_names(stale_telemetry, stale_ghost)
+            install_button_text = "Aktualizovat: " + self._mod_names(stale_telemetry, stale_ghost)
             install_button_icon = "refresh"
             install_action_available = True
         elif not telemetry_selected and not ghost_selected:
@@ -713,10 +730,12 @@ class LauncherApp(tk.Tk):
         self._set_button_icon(self.install_btn, install_button_icon)
         self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
         self._lock_running_settings(multiplayer_enabled=ghost_installed and not self.busy)
+        self._sync_firewall_button()
         if self.busy:
             for button in (
                 self.install_btn,
                 self.uninstall_btn,
+                self.firewall_btn,
                 self.server_btn,
                 self.reload_btn,
                 self.open_btn,
@@ -727,6 +746,7 @@ class LauncherApp(tk.Tk):
         self.launch_btn.configure(state="disabled" if game_running else "normal")
         self.open_btn.configure(state="normal")
         self.server_btn.configure(state="normal")
+        self.firewall_btn.configure(state="normal")
         self.install_btn.configure(state="normal" if game_ready and install_action_available else "disabled")
         self.uninstall_btn.configure(state="normal" if game_ready and installed else "disabled")
         self.reload_btn.configure(state="normal" if self.runtime.running else "disabled")
@@ -997,6 +1017,71 @@ class LauncherApp(tk.Tk):
         if not messagebox.askyesno("Odinstalovat", "Odebrat UE4SS a naše módy ze složky hry?", parent=self):
             return
         self._run_bg(lambda: uninstall_ue4ss(), "Odinstalace hotová.")
+
+    def _firewall_state(self) -> FirewallState:
+        return inspect_firewall(
+            parse_http_port(self.relay_port_var.get()),
+            parse_http_port(self.client_port_var.get()),
+        )
+
+    def _sync_firewall_button(self) -> None:
+        try:
+            rules = self._firewall_state().rules
+        except RuntimeError:  # a port being typed
+            return
+        text, icon = {
+            "missing": ("Povolit ve firewallu", "firewall"),
+            "outdated": ("Upravit firewall", "refresh"),
+            "ready": ("Odebrat z firewallu", "uninstall"),
+        }[rules]
+        self.firewall_btn.configure(text=text)
+        self._set_button_icon(self.firewall_btn, icon)
+
+    def _toggle_firewall(self) -> None:
+        try:
+            state = self._firewall_state()
+            relay_port = parse_http_port(self.relay_port_var.get())
+            client_port = parse_http_port(self.client_port_var.get())
+        except RuntimeError as exc:
+            messagebox.showerror("Windows Firewall", str(exc), parent=self)
+            self.status_var.set(str(exc))
+            return
+        window = int(self.wm_frame(), 16)
+        if state.rules == "ready":
+            if messagebox.askokcancel(
+                "Windows Firewall",
+                "Odebrat pravidla SDK pro multiplayer relay a klienta? Windows si řekne o práva správce.",
+                parent=self,
+            ):
+                self._run_bg(lambda: remove_multiplayer(window=window), "Hotovo.")
+            return
+        if not messagebox.askokcancel(
+            "Windows Firewall",
+            "Vytvořit pravidla pro Python, ve kterém SDK běží?\n\n"
+            f"• Relay: příchozí spojení, TCP port {relay_port}\n"
+            f"• Klient: odchozí spojení, TCP port {client_port}\n\n"
+            "Platí v soukromé i veřejné síti. Dashboard pravidlo nepotřebuje, běží jen na tomhle počítači. "
+            "Windows si řekne o práva správce.",
+            parent=self,
+        ):
+            return
+        unblock: tuple[str, ...] = ()
+        if state.blocking:
+            answer = messagebox.askyesnocancel(
+                "Windows Firewall",
+                "Windows teď příchozí spojení pro Python blokuje jiným pravidlem a to má přednost. "
+                "Ostatní hráči se k tvojí relay nemusí připojit.\n\n"
+                "Vypnout i tohle blokování? Ostatní porty Pythonu tím SDK nepovolí.",
+                parent=self,
+            )
+            if answer is None:
+                return
+            if answer:
+                unblock = state.blocking
+        self._run_bg(
+            lambda: allow_multiplayer(relay_port, client_port, unblock=unblock, window=window),
+            "Hotovo.",
+        )
 
     def _launch_game(self) -> None:
         if find_shipping_pid() is not None:

@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.54
+# Back in Service neoficiální komunitní SDK 25714832.0.2.55
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.54`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.55`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -35,6 +35,7 @@ V okně jde:
 
 - nainstalovat UE4SS spolu s telemetrií, multiplayer ghostem, nebo obojím
 - UE4SS a naše módy zase odinstalovat
+- povolit multiplayer relay a klienta ve Windows Firewall na zvolených portech a pravidla zase odebrat
 - spustit, znovu načíst nebo vypnout telemetrický webserver
 - změnit port dashboardu
 - otevřít dashboard v prohlížeči
@@ -52,6 +53,12 @@ Telemetrie se na disk neukládá. Live zdroj čte paměť hry, UE4SS posílá sn
 Instalace, aktualizace i odinstalace vyžadují zavřenou hru. Aktualizace mění jen zastaralé Lua skripty a zachovává nastavení povolení modů. UE4SS v4.0.0 se při první instalaci stáhne z oficiálního GitHub release a rozbalí do `BackInService\Binaries\Win64\`: v Win64 zůstane jen `dwmapi.dll`, ostatní soubory jsou ve složce `ue4ss\`. Odinstalace smaže jen UE4SS a naše módy, herní soubory nechá.
 
 Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Soubor je mimo distribuční složku `release`, takže jeho přepsání nastavení nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
+
+### Windows Firewall
+
+Tlačítko **Povolit ve firewallu** vytvoří po potvrzení a schválení práv správce dvě pravidla pro Python, ve kterém SDK běží: příchozí TCP na portu relay a odchozí TCP na portu klienta. Platí ve všech typech sítí. Když změníš port nebo Python, tlačítko se přepne na **Upravit firewall** a pravidla nahradí, starý port otevřený nezůstane. **Odebrat z firewallu** obě pravidla smaže. Odinstalace UE4SS se firewallu netýká.
+
+Pokud Windows Python ve firewallu blokuje jiným pravidlem (vznikne třeba při odmítnutí dotazu Windows), má přednost před povolením. Launcher na to upozorní a nabídne ho vypnout. Telemetrický webserver pravidlo nepotřebuje, protože poslouchá jen na `127.0.0.1`. Pro hru přes internet je pořád potřeba přesměrovat port relay na routeru nebo použít VPN.
 
 ### Distribuční složka
 

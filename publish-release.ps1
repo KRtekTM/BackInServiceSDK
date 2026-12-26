@@ -166,7 +166,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.54
+# Back in Service neoficiální komunitní SDK 25714832.0.2.55
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 
@@ -186,6 +186,8 @@ SDK nepoužívá žádné externí Python balíčky. Python ani samotné binárn
 4. Při první instalaci aplikace stáhne oficiální UE4SS v4.0.0 a ověří jeho SHA-256. Potom spusť hru přes launcher.
 
 Hru je nutné před instalací, aktualizací i odinstalací ukončit. Po instalaci můžeš v launcheru spustit telemetrický webserver, dashboard a multiplayer relay/klienta.
+
+Pokud budeš hostitel multiplayeru, stiskni v launcheru **Povolit ve firewallu**. Vytvoří pravidla Windows Firewall pro zvolené porty relay a klienta a Windows si při tom řekne o práva správce. Stejným tlačítkem je zase odebereš.
 
 Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Nastavení je mimo release složku a její přepsání je nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
 

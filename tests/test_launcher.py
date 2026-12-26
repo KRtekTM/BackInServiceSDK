@@ -2,6 +2,7 @@ import pytest
 from types import SimpleNamespace
 
 from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
+from bis_telemetry.firewall import FirewallState
 from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
 from bis_telemetry.notices import NOTICE_KINDS
@@ -12,6 +13,17 @@ from bis_telemetry.preferences import load_launcher_settings, save_launcher_sett
 def _own_settings(monkeypatch, tmp_path) -> None:
     """Neither read nor change the settings of the person running the tests."""
     monkeypatch.setenv("BIS_TELEMETRY_HOME", str(tmp_path / "launcher-home"))
+
+
+@pytest.fixture(autouse=True)
+def _no_firewall_change(monkeypatch) -> None:
+    """The tests must never ask Windows for a change."""
+
+    def refuse(*_args) -> None:
+        raise AssertionError("firewall change in a test")
+
+    monkeypatch.setattr("bis_telemetry.firewall._run_as_admin", refuse)
+    monkeypatch.setattr("bis_telemetry.firewall.read_rules", dict)
 
 
 def _button_image_names(button) -> tuple[str, ...]:
@@ -71,7 +83,7 @@ def test_launcher_window_builds() -> None:
                 stale_names.append("telemetrie")
             if status.ghost_mod and status.ghost_mod_outdated is True:
                 stale_names.append("multiplayer")
-            install_text = "Aktualizovat skripty: " + " + ".join(stale_names)
+            install_text = "Aktualizovat: " + " + ".join(stale_names)
         elif not status.telemetry_mod or not status.ghost_mod:
             missing_names = []
             if not status.telemetry_mod:
@@ -222,7 +234,7 @@ def test_install_button_names_and_updates_only_stale_components(monkeypatch) -> 
         monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
 
         app._sync_controls(status)
-        assert app.install_btn.cget("text") == "Aktualizovat skripty: multiplayer"
+        assert app.install_btn.cget("text") == "Aktualizovat: multiplayer"
         assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert str(app.install_btn.cget("state")) == "normal"
         assert "Zastaralé skripty: multiplayer." in app.mod_scripts_var.get()
@@ -230,14 +242,14 @@ def test_install_button_names_and_updates_only_stale_components(monkeypatch) -> 
         status.telemetry_mod_outdated = True
         status.ghost_mod_outdated = False
         app._sync_controls(status)
-        assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie"
+        assert app.install_btn.cget("text") == "Aktualizovat: telemetrie"
         assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert "Zastaralé skripty: telemetrie." in app.mod_scripts_var.get()
 
         status.ghost_mod_outdated = True
         status.telemetry_mod_outdated = True
         app._sync_controls(status)
-        assert app.install_btn.cget("text") == "Aktualizovat skripty: telemetrie + multiplayer"
+        assert app.install_btn.cget("text") == "Aktualizovat: telemetrie + multiplayer"
         assert _button_image_names(app.install_btn) == (str(app._button_icons["refresh"]),)
         assert "Zastaralé skripty: telemetrie + multiplayer." in app.mod_scripts_var.get()
 
@@ -438,5 +450,90 @@ def test_button_icons_switch_between_light_and_dark_palettes(monkeypatch) -> Non
             assert _button_image_names(button) == (
                 str(app._button_icon_variants["light"][icon_name]),
             )
+    finally:
+        app.destroy()
+
+
+def test_firewall_button_follows_the_rules_and_ports(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        state = {"now": FirewallState("missing")}
+        ports = []
+
+        def inspect(relay_port, client_port):
+            ports.append((relay_port, client_port))
+            return state["now"]
+
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_firewall", inspect)
+        app.relay_port_var.set("27111")
+        app.client_port_var.set("27200")
+        for rules, text, icon in (
+            ("missing", "Povolit ve firewallu", "firewall"),
+            ("outdated", "Upravit firewall", "refresh"),
+            ("ready", "Odebrat z firewallu", "uninstall"),
+        ):
+            state["now"] = FirewallState(rules)
+            app._sync_controls()
+            assert app.firewall_btn.cget("text") == text
+            assert _button_image_names(app.firewall_btn) == (str(app._button_icons[icon]),)
+            assert str(app.firewall_btn.cget("state")) == "normal"
+        assert set(ports) == {(27111, 27200)}
+
+        app.busy = True
+        app._sync_controls()
+        assert str(app.firewall_btn.cget("state")) == "disabled"
+        app.busy = False
+        app.relay_port_var.set("")  # being typed
+        app._sync_controls()
+        assert app.firewall_btn.cget("text") == "Odebrat z firewallu"
+    finally:
+        app.destroy()
+
+
+def test_firewall_button_asks_before_every_change(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        state = {"now": FirewallState("missing", ("block",))}
+        answers = {"ok": False, "unblock": None}
+        calls = []
+        errors = []
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_firewall", lambda *_args: state["now"])
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.askokcancel", lambda *_a, **_k: answers["ok"])
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.askyesnocancel", lambda *_a, **_k: answers["unblock"])
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *args, **_k: errors.append(args))
+        monkeypatch.setattr(
+            "bis_telemetry.launcher.allow_multiplayer",
+            lambda relay, client, *, unblock, window: calls.append((relay, client, unblock)),
+        )
+        monkeypatch.setattr("bis_telemetry.launcher.remove_multiplayer", lambda *, window: calls.append("remove"))
+        monkeypatch.setattr(app, "_run_bg", lambda work, _message: work())
+
+        app._toggle_firewall()
+        answers["ok"] = True
+        app._toggle_firewall()  # cancelled in the second question
+        assert calls == []
+        answers["unblock"] = False
+        app._toggle_firewall()
+        answers["unblock"] = True
+        app._toggle_firewall()
+        state["now"] = FirewallState("ready")
+        app._toggle_firewall()
+        assert calls == [(27110, 27110, ()), (27110, 27110, ("block",)), "remove"]
+
+        app.relay_port_var.set("chyba")
+        app._toggle_firewall()
+        assert len(errors) == 1 and len(calls) == 3
+    finally:
+        app.destroy()
+
+
+def test_install_buttons_fit_with_the_longest_texts() -> None:
+    app = LauncherApp()
+    try:
+        app.update()
+        app.install_btn.configure(text="Aktualizovat: telemetrie + multiplayer")
+        app.firewall_btn.configure(text="Upravit firewall")
+        app.update_idletasks()
+        assert app.winfo_reqwidth() <= 980
     finally:
         app.destroy()
