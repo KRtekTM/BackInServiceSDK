@@ -166,7 +166,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.22
+# Back in Service neoficiální komunitní SDK 25714832.0.2.23
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 

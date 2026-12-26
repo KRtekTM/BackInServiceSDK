@@ -74,6 +74,11 @@ local function mesh_part(component, relative, scale, component_name, door)
     local score = radius * math.max(math.abs(scale.x), math.abs(scale.y), math.abs(scale.z))
     if component_name == "train" then
         score = score + 1000000
+    elseif component_name == "whelltop 1" or component_name == "whelltop 2"
+        or component_name:find("wheel", 1, true) == 1 or name:find("podvozek", 1, true) then
+        -- Bogies carry the train on the rails. They were frequently displaced
+        -- by the 44-part selection budget and their track geometry disappeared.
+        score = score + 2000
     elseif door and door.priority then
         -- The cab end and inter-car transition doors are functionally and
         -- visually prominent, even though their collision bounds are smaller
