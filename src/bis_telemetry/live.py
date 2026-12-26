@@ -329,6 +329,31 @@ def find_shipping_pid() -> int | None:
     return None
 
 
+def process_info(pid: int) -> tuple[str, float] | None:
+    """Path of the program and the time it started, in seconds since 1970."""
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = w.HANDLE
+    k32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    k32.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    k32.GetProcessTimes.argtypes = [w.HANDLE] + [ctypes.POINTER(w.FILETIME)] * 4
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        size = w.DWORD(32768)
+        name = ctypes.create_unicode_buffer(size.value)
+        created, *others = (w.FILETIME() for _ in range(4))
+        if not k32.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(size)):
+            return None
+        if not k32.GetProcessTimes(handle, ctypes.byref(created), *map(ctypes.byref, others)):
+            return None
+        ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        return name.value, ticks / 1e7 - 11644473600
+    finally:
+        k32.CloseHandle(handle)
+
+
 class LiveReader:
     def __init__(self) -> None:
         self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)

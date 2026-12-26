@@ -7,6 +7,7 @@ from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
 from bis_telemetry.firewall import FirewallState
 from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
+from bis_telemetry.loadcheck import NOT_LOADED, LoadCheck
 from bis_telemetry.notices import NOTICE_KINDS
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
@@ -152,6 +153,7 @@ def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -
     try:
         install_status = SimpleNamespace(
             game_found=True,
+            game_root=r"D:\Hry\Back in Service",
             game_running=False,
             ue4ss_installed=True,
             summary=lambda: "UE4SS je nainstalované.",
@@ -578,5 +580,60 @@ def test_nothing_is_offered_without_a_new_version() -> None:
         app.update()
         assert not app.update_btn.winfo_ismapped()
         assert app.version_var.get() == f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}"
+    finally:
+        app.destroy()
+
+
+def _shown_status(**changes) -> SimpleNamespace:
+    return SimpleNamespace(**{
+        "game_found": True, "game_root": r"F:\SteamLibrary\steamapps\common\Back in Service", "game_win64": "x",
+        "game_running": False, "ue4ss_installed": True, "telemetry_mod": True, "ghost_mod": True,
+        "telemetry_mod_outdated": False, "ghost_mod_outdated": False, "ue4ss_current": True, "ue4ss_version": "4.0.0",
+        "summary": lambda: "UE4SS je nainstalované, mody: telemetrie + multiplayer, hra běží.", **changes,
+    })
+
+
+def test_window_says_that_the_sdk_did_not_load(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        status = _shown_status(game_running=True)
+        check = LoadCheck(False, NOT_LOADED, "UE4SS se ve hře vůbec nespustilo.")
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: 1)
+        monkeypatch.setattr("bis_telemetry.launcher.check_loaded", lambda _status: check)
+        monkeypatch.setattr(app, "after", lambda *_args: None)
+        app.refresh_status()
+        assert app.game_var.get() == NOT_LOADED
+        assert app.mod_scripts_var.get() == check.reason
+        assert app.game_folder_var.get() == f"Složka hry: {status.game_root}"
+        check = LoadCheck(True)
+        app.refresh_status()
+        assert app.game_var.get() == "Hra: běží, SDK je v ní načtené"
+        assert app.mod_scripts_var.get().startswith("Skripty telemetrie i multiplayeru jsou aktuální.")
+        assert "zavři hru" in app.mod_scripts_var.get()
+    finally:
+        app.destroy()
+
+
+def test_another_ue4ss_is_replaced_only_after_a_question(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        status = _shown_status(ue4ss_current=False, ue4ss_version="3.0.1")
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        app._sync_controls(status)
+        assert app.install_btn.cget("text") == "Přeinstalovat UE4SS"
+        assert str(app.install_btn.cget("state")) == "normal"
+        assert "UE4SS 3.0.1" in app.mod_scripts_var.get()
+
+        calls = []
+        monkeypatch.setattr("bis_telemetry.launcher.install_ue4ss", lambda **kwargs: calls.append(kwargs))
+        monkeypatch.setattr(app, "_run_bg", lambda work, _message: work())
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.askokcancel", lambda *_args, **_kwargs: False)
+        app._install()
+        assert calls == []
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.askokcancel", lambda *_args, **_kwargs: True)
+        app._install()
+        assert calls == [{"telemetry": True, "ghost": True, "replace_ue4ss": True}]
     finally:
         app.destroy()

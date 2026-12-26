@@ -195,7 +195,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.58
+# Back in Service neoficiální komunitní SDK 25714832.0.2.59
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 
@@ -213,6 +213,8 @@ SDK nepoužívá žádné externí Python balíčky. Python ani samotné binárn
 2. Zavři hru Back in Service a spusť `launcher.bat`.
 3. Vyber telemetrii a/nebo multiplayer ghost a stiskni **Nainstalovat UE4SS**. Pokud jsou některé instalované skripty starší, launcher zobrazí které (telemetrie, multiplayer nebo oboje) a stejné tlačítko je aktualizuje.
 4. Při první instalaci aplikace stáhne oficiální UE4SS v4.0.0 a ověří jeho SHA-256. Potom spusť hru přes launcher.
+
+Launcher ukazuje složku hry, do které instaluje. Když najde ve hře jinou verzi UE4SS, nabídne její přeinstalaci. Když hra běží, ale SDK se v ní nenačetlo, napíše důvod a co s tím.
 
 Hru je nutné před instalací, aktualizací i odinstalací ukončit. Po instalaci můžeš v launcheru spustit telemetrický webserver, dashboard a multiplayer relay/klienta.
 

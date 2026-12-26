@@ -734,6 +734,7 @@ if RegisterLoadMapPreHook then RegisterLoadMapPreHook(function()
     cached_actors, cached_trains, cached_timetable, slow_ticks = {}, {}, {}, 0
     last_owned_train = nil
 end) end
-print("[BisTelemetry] streaming " .. telemetry_endpoint)
 -- LoopAsync + ExecuteInGameThread is unsafe around focus changes and GC.
 LoopInGameThreadWithDelay(INTERVAL_MS, tick)
+-- Last on purpose: the launcher takes this line as proof that the mod started.
+print("[BisTelemetry] streaming " .. telemetry_endpoint)

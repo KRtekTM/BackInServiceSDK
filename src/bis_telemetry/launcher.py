@@ -21,6 +21,7 @@ from . import (
 )
 from .firewall import FirewallState, allow_multiplayer, inspect_firewall, remove_multiplayer
 from .install import (
+    UE4SS_VERSION,
     inspect_install,
     install_ue4ss,
     launch_game,
@@ -28,6 +29,7 @@ from .install import (
     update_installed_mods,
 )
 from .live import find_shipping_pid
+from .loadcheck import UNKNOWN, check_loaded
 from .nickname import default_player_name, read_save_nickname
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
 from .preferences import load_launcher_settings, save_launcher_settings
@@ -108,6 +110,7 @@ class LauncherApp(tk.Tk):
         self.resizable(True, False)
         self.runtime = BridgeRuntime()
         self.busy = False
+        self._load_check = UNKNOWN
         self._multiplayer_widget_states: dict[ttk.Widget, bool] = {}
         preferences = load_launcher_settings()
         self._preferences_save_after_id: str | None = None
@@ -131,6 +134,7 @@ class LauncherApp(tk.Tk):
         self.client_port_var = tk.StringVar(value=preferences.get("client_port", str(DEFAULT_MP_PORT)))
         self.status_var = tk.StringVar(value="Načítám stav…")
         self.game_var = tk.StringVar(value="Hra: …")
+        self.game_folder_var = tk.StringVar(value="Složka hry: …")
         self.ue4ss_var = tk.StringVar(value="UE4SS: …")
         self.version_var = tk.StringVar(value=f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}")
         self.mod_scripts_var = tk.StringVar(value="Kontroluji instalované skripty…")
@@ -235,10 +239,7 @@ class LauncherApp(tk.Tk):
         install = ttk.LabelFrame(root, text="Instalace do hry")
         install.grid(row=2, column=0, sticky="nsew", padx=(14, 7), pady=6)
         install.columnconfigure(0, weight=1)
-        ttk.Label(
-            install,
-            text="Instalace, aktualizace i odinstalace vyžadují zavřenou hru.",
-        ).grid(
+        ttk.Label(install, textvariable=self.game_folder_var, wraplength=440).grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         components = ttk.Frame(install)
@@ -728,6 +729,10 @@ class LauncherApp(tk.Tk):
             install_button_text = "Upravit výběr skriptů"
             install_button_icon = "select"
             install_action_available = True
+        elif getattr(status, "ue4ss_current", None) is False:
+            install_button_text = "Přeinstalovat UE4SS"
+            install_button_icon = "refresh"
+            install_action_available = True
         elif unknown_selected:
             install_button_text = "Přeinstalovat vybrané skripty"
             install_button_icon = "refresh"
@@ -803,6 +808,9 @@ class LauncherApp(tk.Tk):
             ghost_installed and getattr(status, "ghost_mod_outdated", None) is None,
         )
         messages = []
+        if self._load_check.loaded is False:
+            self.mod_scripts_var.set(self._load_check.reason)
+            return
         if stale:
             messages.append(f"Zastaralé skripty: {stale}.")
             messages.append("Tlačítko aktualizuje pouze uvedené části.")
@@ -810,8 +818,16 @@ class LauncherApp(tk.Tk):
             messages.append(f"Chybí: {missing}.")
         if unknown:
             messages.append(f"Aktuálnost nelze ověřit: {unknown}.")
+        if getattr(status, "ue4ss_current", None) is False:
+            version = getattr(status, "ue4ss_version", None)
+            messages.append(
+                f"Ve hře je {f'UE4SS {version}' if version else 'jiná verze UE4SS'}, SDK potřebuje {UE4SS_VERSION}. "
+                "Když ve hře SDK nevidíš, přeinstaluj ho."
+            )
         if not messages:
             messages.append("Skripty telemetrie i multiplayeru jsou aktuální.")
+        if getattr(status, "game_running", False):
+            messages.append("Pro instalaci a odinstalaci zavři hru.")
         self.mod_scripts_var.set(" ".join(messages))
 
     def _set_multiplayer_groups_enabled(self, enabled: bool) -> None:
@@ -884,10 +900,17 @@ class LauncherApp(tk.Tk):
         try:
             install_status = inspect_install()
             running = find_shipping_pid() is not None
+            self._load_check = check_loaded(install_status)
             if install_status.game_found:
-                game = "běží" if running else "nalezena, teď neběží"
-                self.game_var.set(f"Hra: {game}")
+                if self._load_check.loaded is False:
+                    self.game_var.set(self._load_check.headline)
+                elif self._load_check.loaded:
+                    self.game_var.set("Hra: běží, SDK je v ní načtené")
+                else:
+                    self.game_var.set("Hra: běží" if running else "Hra: nalezena, teď neběží")
+                self.game_folder_var.set(f"Složka hry: {install_status.game_root}")
             else:
+                self.game_folder_var.set("Složka hry: nenašla se. Spusť hru přes Steam a SDK ji pozná.")
                 self.game_var.set("Hra: složka Back in Service se nenašla")
             self.ue4ss_var.set(install_status.summary())
             try:
@@ -1033,6 +1056,20 @@ class LauncherApp(tk.Tk):
             return
         telemetry = self.telemetry_var.get()
         ghost = self.ghost_var.get()
+        scripts_match = status.telemetry_mod == telemetry and status.ghost_mod == ghost
+        if status.ue4ss_installed and status.ue4ss_current is False and scripts_match:
+            if messagebox.askokcancel(
+                "Přeinstalovat UE4SS",
+                f"Nahradit UE4SS ve hře verzí {UE4SS_VERSION}, se kterou je SDK odzkoušené?\n\n"
+                "Původní UE4SS zůstane vedle ve složce ue4ss-puvodni s datem. "
+                "Tvoje ostatní Lua mody se převezmou, mody s DLL zůstanou jen v té složce.",
+                parent=self,
+            ):
+                self._run_bg(
+                    lambda: install_ue4ss(telemetry=telemetry, ghost=ghost, replace_ue4ss=True),
+                    "UE4SS je přeinstalované.",
+                )
+            return
         self._run_bg(
             lambda: install_ue4ss(telemetry=telemetry, ghost=ghost),
             "Instalace nebo změna výběru skriptů hotová.",

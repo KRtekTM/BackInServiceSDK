@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.58
+# Back in Service neoficiální komunitní SDK 25714832.0.2.59
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.58`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.59`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -51,6 +51,10 @@ Telemetrický webserver drží snímky v paměti a posílá je do prohlížeče 
 Telemetrie se na disk neukládá. Live zdroj čte paměť hry, UE4SS posílá snímky named pipe a webserver drží poslední stav v RAM.
 
 Instalace, aktualizace i odinstalace vyžadují zavřenou hru. Aktualizace mění jen zastaralé Lua skripty a zachovává nastavení povolení modů. UE4SS v4.0.0 se při první instalaci stáhne z oficiálního GitHub release a rozbalí do `BackInService\Binaries\Win64\`: v Win64 zůstane jen `dwmapi.dll`, ostatní soubory jsou ve složce `ue4ss\`. Odinstalace smaže jen UE4SS a naše módy, herní soubory nechá.
+
+Launcher ukazuje složku hry, do které instaluje. Když máš na disku víc kopií, vybere tu, kterou spouští Steam. Najde-li ve hře jinou verzi UE4SS, nabídne **Přeinstalovat UE4SS**: původní UE4SS nechá vedle ve složce `ue4ss-puvodni-…`, tvoje ostatní Lua mody převezme a mody s DLL nechá jen v té záloze, protože jsou sestavené pro jednu verzi UE4SS.
+
+Když hra běží, launcher podle `UE4SS.log` ověří, že se v ní SDK opravdu načetlo. Pokud ne, napíše důvod a co s tím.
 
 Launcher si pamatuje vyplněné adresy, porty, přezdívku a volby v `%LOCALAPPDATA%\BackInServiceSDK\launcher-settings.json` (nebo v `BIS_TELEMETRY_HOME`, pokud je nastaveno). Soubor je mimo distribuční složku `release`, takže jeho přepsání nastavení nesmaže. Multiplayer klient se po spuštění launcheru automaticky nepřipojuje.
 
@@ -168,7 +172,7 @@ python -m bis_telemetry mp-relay
 python -m bis_telemetry --source ue4ss serve --mp --name strojvedouci
 ```
 
-Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json`; soubor přepisuje na místě a číslo snímku na začátku i na konci hlídá, že hra nečte rozepsaná data (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použij u všech hráčů stejnou verzi SDK i obou modů.
+Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek přes `%USERPROFILE%\.backinservice-sdk\mp_remote.json` (mimo `AppData`, protože tam Windows nové soubory Pythonu z Microsoft Storu před hrou schová); soubor přepisuje na místě a číslo snímku na začátku i na konci hlídá, že hra nečte rozepsaná data (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použij u všech hráčů stejnou verzi SDK i obou modů.
 
 Relay lze spustit s volbami `--disable-ai-trains`, `--train-collisions` a `--tunnel-lights`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky**, **Zapnout kolize souprav** a **Rozsvítit tunely**. První možnost u všech hráčů pozastaví výjezdy AI vlaků a už jedoucí AI vlaky odstraní (kromě toho, ve kterém hráč právě jede); po vypnutí volby se provoz obnoví. Druhá zapne kolize vzdálených souprav do 80 m od kamery: hráč jimi neprojde, otevřenými dveřmi může nastoupit a jet jako cestující a ostatní ho vidí na jeho místě ve voze. Srážka dvou souprav vyvolá herní náraz jen u hráčů, jejichž soupravy se srazily; ostatních se netýká, stejně jako překročení rychlosti a další události cizí jízdy. Třetí rozsvítí všem hráčům zářivky v tunelech a jejich světlo dopadá na stěny i trať; skutečné světlo má 64 zářivek nejblíž ke kameře, nejdál 200 m. V launcheru ji lze přepínat i za běhu relay a po vypnutí se tunely vrátí do původního stavu. V levém horním rohu hry zobrazuje `BisGhost` malý průsvitný text `SDK běží: telemetrie + multiplayer`; vypisuje jen právě běžící části, takže funguje i se samotnou telemetrií. Jména hráčů se kreslí nad postavou nebo soupravou do vzdálenosti 400 m a podporují českou diakritiku.
 

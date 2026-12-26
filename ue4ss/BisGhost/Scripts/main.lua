@@ -42,12 +42,10 @@ end
 local function feed_path()
     local configured = env("BIS_MP_REMOTE_PIPE") or env("BIS_MP_REMOTE_FILE")
     if configured then return configured end
+    -- Not in AppData: Windows hides there the files of Python from its store.
+    -- paths.py in the launcher builds the same path.
     local home = env("BIS_TELEMETRY_HOME")
-    if not home then
-        local local_data = env("LOCALAPPDATA")
-        home = local_data and (local_data .. "/BackInServiceSDK")
-            or ((env("USERPROFILE") or env("HOME") or ".") .. "/.backinservice-sdk")
-    end
+        or ((env("USERPROFILE") or env("HOME") or ".") .. "/.backinservice-sdk")
     return home .. "/mp_remote.json"
 end
 
@@ -526,9 +524,10 @@ if ModRef then ModRef.OnUnload = function()
     close_feed()
     reset_world()
 end end
-print("[BisGhost] rendering multiplayer from " .. path)
 if EngineTickAvailable and LoopInGameThreadAfterFrames then
     LoopInGameThreadAfterFrames(1, tick)
 else
     LoopInGameThreadWithDelay(8, tick)
 end
+-- Last on purpose: the launcher takes this line as proof that the mod started.
+print("[BisGhost] rendering multiplayer from " .. path)

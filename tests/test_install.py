@@ -1,6 +1,10 @@
+import hashlib
 import zipfile
 from pathlib import Path
 
+import pytest
+
+from bis_telemetry import install
 from bis_telemetry.install import (
     inspect_install,
     install_ue4ss,
@@ -133,3 +137,104 @@ def test_inspect_and_update_only_outdated_mod_scripts(tmp_path: Path, monkeypatc
     assert updated.telemetry_mod_outdated is True
     assert updated.ghost_mod_outdated is False
     assert mods_txt.read_text(encoding="utf-8") == "Keybinds : 1\nBisTelemetry : 0\nBisGhost : 1\n"
+
+
+@pytest.fixture
+def no_game(monkeypatch, tmp_path):
+    """Hides the real game and Steam of this computer."""
+    monkeypatch.delenv("BIS_GAME_DIR", raising=False)
+    monkeypatch.setattr(install, "find_shipping_pid", lambda: None)
+    monkeypatch.setattr(install, "steam_libraries", lambda: [tmp_path / "one", tmp_path / "two"])
+    return tmp_path
+
+
+def _write_game(root: Path) -> Path:
+    exe = root / install.SHIPPING_RELATIVE
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"exe")
+    return root
+
+
+def test_the_copy_run_by_steam_wins_over_a_leftover(no_game) -> None:
+    assert install.find_game_root() is None
+    leftover = _write_game(no_game / "one" / "steamapps" / "common" / "Back in Service")
+    assert install.find_game_root() == leftover
+    real = _write_game(no_game / "two" / "steamapps" / "common" / "Back in Service")
+    (no_game / "two" / "steamapps" / "appmanifest_3331320.acf").write_text(
+        '"AppState"\n{\n\t"installdir"\t\t"Back in Service"\n}\n', encoding="utf-8"
+    )
+    assert install.find_game_root() == real
+
+
+def test_running_game_is_found_without_steam(no_game, monkeypatch) -> None:
+    root = _write_game(no_game / "elsewhere")
+    monkeypatch.setattr(install, "find_shipping_pid", lambda: 1)
+    monkeypatch.setattr(install, "process_info", lambda _pid: (str(root / install.SHIPPING_RELATIVE), 0.0))
+    assert install.find_game_root() == root
+
+
+def _old_mods(root: Path) -> None:
+    for name, dll in (("LuaMod", False), ("DllMod", True), ("OffMod", False), ("BisGhost", False)):
+        script = root / name / "Scripts" / "main.lua"
+        script.parent.mkdir(parents=True)
+        script.write_text(f"-- old {name}\n", encoding="utf-8")
+        if dll:
+            (root / name / "dlls").mkdir()
+            (root / name / "dlls" / "main.dll").write_bytes(b"dll")
+    (root / "mods.txt").write_text("LuaMod : 1\nDllMod : 1\nOffMod : 0\nBisGhost : 1\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_reinstall_replaces_another_ue4ss_and_keeps_it_aside(tmp_path: Path, monkeypatch, nested) -> None:
+    win64, zip_path, mods = tmp_path / "Win64", tmp_path / "UE4SS.zip", tmp_path / "mods"
+    old = win64 / "ue4ss" if nested else win64
+    old.mkdir(parents=True)
+    (win64 / "BackInService-Win64-Shipping.exe").write_bytes(b"exe")
+    (win64 / "dwmapi.dll").write_bytes(b"old proxy")
+    (win64 / "xinput1_3.dll").write_bytes(b"some other tool")
+    (old / "UE4SS.dll").write_bytes(b"old")
+    (old / "UE4SS.log").write_text("[2026-01-01 00:00:00.1] UE4SS - v3.0.1 Beta - Git SHA #x\n", encoding="utf-8")
+    _old_mods(old / "Mods")
+    _write_fake_zip(zip_path)
+    _write_fake_mods(mods)
+    monkeypatch.setattr(install, "UE4SS_DLL_SHA256", hashlib.sha256(b"ue4ss").hexdigest())
+    monkeypatch.setattr(install, "PROXY_DLL_SHA256", hashlib.sha256(b"proxy").hexdigest())
+    before = inspect_install(win64)
+    assert before.ue4ss_installed and before.ue4ss_current is False and before.ue4ss_version == "3.0.1"
+    assert "jiné verzi (3.0.1)" in before.summary()
+
+    options = dict(game_win64=win64, zip_path=zip_path, download=False, mods_dir=mods, require_closed=False)
+    assert install_ue4ss(**options).ue4ss_current is False  # never without being asked
+    after = install_ue4ss(**options, replace_ue4ss=True)
+    assert after.ue4ss_current is True and after.telemetry_mod and after.ghost_mod
+    new_mods = win64 / "ue4ss" / "Mods"
+    assert (new_mods / "LuaMod" / "Scripts" / "main.lua").is_file()
+    assert (new_mods / "OffMod").is_dir() and not (new_mods / "DllMod").exists()
+    assert (new_mods / "BisGhost" / "Scripts" / "main.lua").read_text(encoding="utf-8") == "-- BisGhost\n"
+    listed = (new_mods / "mods.txt").read_text(encoding="utf-8")
+    assert "LuaMod : 1" in listed and "OffMod" not in listed and "DllMod" not in listed
+    (backup,) = win64.glob("ue4ss-puvodni-*")
+    kept = backup / "ue4ss" if nested else backup
+    assert (kept / "UE4SS.dll").read_bytes() == b"old" and (kept / "Mods" / "DllMod").is_dir()
+    assert (backup / "dwmapi.dll").read_bytes() == b"old proxy"
+    assert (win64 / "xinput1_3.dll").is_file()
+    if not nested:
+        assert not (win64 / "UE4SS.dll").exists() and not (win64 / "Mods").exists()
+
+
+def test_failed_reinstall_puts_the_old_ue4ss_back(tmp_path: Path, monkeypatch) -> None:
+    win64, zip_path = tmp_path / "Win64", tmp_path / "UE4SS.zip"
+    (win64 / "ue4ss").mkdir(parents=True)
+    (win64 / "ue4ss" / "UE4SS.dll").write_bytes(b"old")
+    (win64 / "dwmapi.dll").write_bytes(b"old proxy")
+    _write_fake_zip(zip_path)
+
+    def fail(*_args) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(install, "_carry_over_mods", fail)
+    with pytest.raises(OSError, match="disk full"):
+        install._extract_ue4ss(zip_path, win64)
+    assert (win64 / "ue4ss" / "UE4SS.dll").read_bytes() == b"old"
+    assert (win64 / "dwmapi.dll").read_bytes() == b"old proxy"
+    assert sorted(path.name for path in win64.iterdir()) == ["dwmapi.dll", "ue4ss"]

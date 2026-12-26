@@ -6,19 +6,23 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import GAME_STEAM_APP_ID
-from .live import find_shipping_pid
+from .live import find_shipping_pid, process_info
 from .paths import sdk_home
 
 UE4SS_VERSION = "4.0.0"
 UE4SS_ZIP_NAME = f"UE4SS_v{UE4SS_VERSION}.zip"
 UE4SS_ZIP_URL = f"https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v{UE4SS_VERSION}/{UE4SS_ZIP_NAME}"
 UE4SS_ZIP_SHA256 = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c81e45"
+# The two libraries from that archive, by which another version is recognized.
+UE4SS_DLL_SHA256 = "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba"
+PROXY_DLL_SHA256 = "21fafb3e49958e2b16721d57d5c1af3efcaaae6d91a430bb6124a67e80f5fb42"
 GAME_FOLDER_NAME = "Back in Service"
 SHIPPING_RELATIVE = Path("BackInService") / "Binaries" / "Win64" / "BackInService-Win64-Shipping.exe"
 MARKER_NAME = ".bis-sdk-ue4ss"
@@ -39,11 +43,18 @@ class InstallStatus:
     installed_by_sdk: bool
     telemetry_mod_outdated: bool | None = None
     ghost_mod_outdated: bool | None = None
+    ue4ss_current: bool | None = None  # None when it is not installed
+    ue4ss_version: str | None = None  # known only after UE4SS ran once
 
     def summary(self) -> str:
         if not self.game_found:
             return "Hra se nenašla."
-        parts = ["UE4SS je nainstalované" if self.ue4ss_installed else "UE4SS není nainstalované"]
+        if not self.ue4ss_installed:
+            parts = ["UE4SS není nainstalované"]
+        elif self.ue4ss_current is False:
+            parts = ["UE4SS je v jiné verzi" + (f" ({self.ue4ss_version})" if self.ue4ss_version else "")]
+        else:
+            parts = ["UE4SS je nainstalované"]
         mods = []
         if self.telemetry_mod:
             mods.append("telemetrie")
@@ -143,8 +154,18 @@ def find_game_root() -> Path | None:
     candidates: list[Path] = []
     if override:
         candidates.append(Path(override))
-    candidates.append(Path(r"F:\SteamLibrary\steamapps\common") / GAME_FOLDER_NAME)
-    for library in steam_libraries():
+    libraries = steam_libraries()
+    # Steam keeps this file only in the library of the copy it runs. A folder
+    # left behind in another library must not win over it.
+    for library in libraries:
+        manifest = library / "steamapps" / f"appmanifest_{GAME_STEAM_APP_ID}.acf"
+        try:
+            text = manifest.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        folder = re.search(r'"installdir"\s+"([^"]+)"', text)
+        candidates.append(library / "steamapps" / "common" / (folder.group(1) if folder else GAME_FOLDER_NAME))
+    for library in libraries:
         candidates.append(library / "steamapps" / "common" / GAME_FOLDER_NAME)
         candidates.append(library / "common" / GAME_FOLDER_NAME)
     seen: set[str] = set()
@@ -157,6 +178,13 @@ def find_game_root() -> Path | None:
             return root
         if (root / "BackInService-Win64-Shipping.exe").is_file():
             return root.parent.parent.parent
+    # Steam does not know the game, but it may be running.
+    pid = find_shipping_pid()
+    process = process_info(pid) if pid is not None else None
+    if process is not None:
+        root = Path(process[0]).parents[3] if len(Path(process[0]).parents) > 3 else None
+        if root is not None and (root / SHIPPING_RELATIVE).is_file():
+            return root
     return None
 
 
@@ -179,6 +207,44 @@ def _ue4ss_dir(win64: Path) -> Path:
     if (win64 / "UE4SS.dll").is_file():
         return win64
     return nested
+
+
+def ue4ss_log_path(win64: Path) -> Path:
+    return _ue4ss_dir(win64) / "UE4SS.log"
+
+
+def _logged_ue4ss_version(win64: Path) -> str | None:
+    try:
+        with ue4ss_log_path(win64).open("rb") as handle:
+            head = handle.read(4096).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    match = re.search(r"UE4SS - v(\d[\w.\-]*)", head)
+    return match.group(1) if match else None
+
+
+_known_hashes: dict[tuple[str, int, int], str] = {}
+
+
+def _cached_sha256(path: Path) -> str | None:
+    """The launcher asks every second and UE4SS.dll has 20 MB."""
+    try:
+        info = path.stat()
+        key = (str(path), info.st_size, info.st_mtime_ns)
+        if key not in _known_hashes:
+            _known_hashes[key] = _sha256(path)
+        return _known_hashes[key]
+    except OSError:
+        return None
+
+
+def _ue4ss_is_current(win64: Path) -> bool | None:
+    dll = _cached_sha256(_ue4ss_dir(win64) / "UE4SS.dll")
+    proxy_path = win64 / "dwmapi.dll"
+    proxy = _cached_sha256(proxy_path)
+    if dll is None or (proxy is None and proxy_path.exists()):
+        return None  # unreadable right now
+    return dll == UE4SS_DLL_SHA256 and proxy == PROXY_DLL_SHA256
 
 
 def _mods_dir(win64: Path) -> Path:
@@ -223,6 +289,7 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
         source_mods = bundled_mods_dir() if win64 else None
     except (FileNotFoundError, OSError):
         source_mods = None
+    ue4ss_current = _ue4ss_is_current(win64) if win64 and ue4ss_installed else None
     return InstallStatus(
         game_found=win64 is not None,
         game_root=None if root is None else str(root),
@@ -240,6 +307,8 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
             source_mods / GHOST_MOD if source_mods else None,
         ),
         installed_by_sdk=bool(ue4ss and (ue4ss / MARKER_NAME).is_file()),
+        ue4ss_current=ue4ss_current,
+        ue4ss_version=_logged_ue4ss_version(win64) if win64 and ue4ss_installed else None,
     )
 
 
@@ -340,18 +409,95 @@ def _extract_ue4ss(zip_path: Path, win64: Path) -> None:
         dll = extract_root / "dwmapi.dll"
         nested = extract_root / "ue4ss"
         if not dll.is_file() or not (nested / "UE4SS.dll").is_file():
-            nested_alt = extract_root
             if (extract_root / "UE4SS.dll").is_file():
                 nested = extract_root
                 dll = extract_root / "dwmapi.dll"
             else:
                 raise RuntimeError("Archiv UE4SS nemá očekávané rozložení dwmapi.dll + ue4ss/.")
         destination = win64 / "ue4ss"
-        if destination.exists():
-            shutil.rmtree(destination)
-        shutil.copytree(nested, destination)
-        shutil.copy2(dll, win64 / "dwmapi.dll")
-        (destination / MARKER_NAME).write_text(UE4SS_VERSION + "\n", encoding="utf-8")
+        backup, moved = _set_aside(win64)
+        try:
+            shutil.copytree(nested, destination)
+            shutil.copy2(dll, win64 / "dwmapi.dll")
+            (destination / MARKER_NAME).write_text(UE4SS_VERSION + "\n", encoding="utf-8")
+            _carry_over_mods(backup, destination / "Mods")
+        except BaseException:
+            shutil.rmtree(destination, ignore_errors=True)
+            (win64 / "dwmapi.dll").unlink(missing_ok=True)
+            _put_back(moved)
+            raise
+
+
+def _is_ue4ss_proxy(path: Path) -> bool:
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return False
+    return b"UE4SS" in data or "UE4SS".encode("utf-16le") in data
+
+
+def _set_aside(win64: Path) -> tuple[Path, list[tuple[Path, Path]]]:
+    """Move an existing UE4SS to a folder of its own, with the player's other mods in it."""
+    base = f"ue4ss-puvodni-{time.strftime('%Y%m%d-%H%M%S')}"
+    backup, number = win64 / base, 2
+    while backup.exists():
+        backup, number = win64 / f"{base}-{number}", number + 1
+    names = ["ue4ss", "dwmapi.dll"]
+    if (win64 / "UE4SS.dll").is_file():  # versions before 4 lie right next to the game
+        names += ["UE4SS.dll", "UE4SS-settings.ini", "UE4SS.log", "Mods", MARKER_NAME]
+        if _is_ue4ss_proxy(win64 / "xinput1_3.dll"):
+            names.append("xinput1_3.dll")
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for name in names:
+            source = win64 / name
+            if source.is_dir() and not any(source.iterdir()):
+                source.rmdir()
+            elif source.exists():
+                backup.mkdir(exist_ok=True)
+                source.rename(backup / name)
+                moved.append((source, backup / name))
+    except BaseException:
+        _put_back(moved)
+        raise
+    return backup, moved
+
+
+def _put_back(moved: list[tuple[Path, Path]]) -> None:
+    for original, kept in reversed(moved):
+        kept.rename(original)
+    if moved:
+        try:
+            moved[0][1].parent.rmdir()
+        except OSError:
+            pass
+
+
+def _carry_over_mods(backup: Path, mods_root: Path) -> None:
+    """Give the new UE4SS the player's other Lua mods.
+
+    Mods with a DLL are built for one version of UE4SS and could crash the game
+    in another, so they stay only in the backup.
+    """
+    old_root = next((path for path in (backup / "ue4ss" / "Mods", backup / "Mods") if path.is_dir()), None)
+    if old_root is None:
+        return
+    carried = set()
+    for source in old_root.iterdir():
+        target = mods_root / source.name
+        if not (source / "Scripts" / "main.lua").is_file() or source.name in OUR_MODS or target.exists():
+            continue
+        if any(path.suffix.casefold() == ".dll" for path in source.rglob("*")):
+            continue
+        shutil.copytree(source, target)
+        carried.add(source.name)
+    old_list = old_root / "mods.txt"
+    if not old_list.is_file():
+        return
+    for line in old_list.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = re.match(r"^\s*([^;:]+?)\s*:\s*1\b", line)
+        if match and match.group(1) in carried:
+            _set_mod_enabled(mods_root / "mods.txt", match.group(1), True)
 
 
 def install_ue4ss(
@@ -363,6 +509,7 @@ def install_ue4ss(
     download: bool = True,
     mods_dir: Path | None = None,
     require_closed: bool = True,
+    replace_ue4ss: bool = False,
 ) -> InstallStatus:
     if not telemetry and not ghost:
         raise RuntimeError("Vyber telemetrii, multiplayer, nebo obojí.")
@@ -373,7 +520,7 @@ def install_ue4ss(
         raise RuntimeError("Složka hry Back in Service se nenašla.")
     source_mods = mods_dir or bundled_mods_dir()
     status = inspect_install(win64)
-    if not status.ue4ss_installed:
+    if not status.ue4ss_installed or replace_ue4ss:
         archive = ensure_ue4ss_zip(zip_path=zip_path, download=download)
         _extract_ue4ss(archive, win64)
     mods_root = _mods_dir(win64)

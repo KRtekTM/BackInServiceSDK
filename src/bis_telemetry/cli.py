@@ -13,6 +13,7 @@ from .mp import MpRelay, MpSession, StatusFeed
 from .nickname import custom_player_name, default_player_name
 from .ipc import telemetry_pipe_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, parse_notices
+from .loadcheck import check_loaded
 from .paths import mp_remote_file, sdk_home
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, UdpSource, Ue4ssSource
@@ -197,10 +198,15 @@ def cmd_status(_args: argparse.Namespace) -> int:
     print(status.summary())
     print(f"game: {status.game_win64 or 'nenalezena'}")
     print(f"ue4ss: {status.ue4ss_installed}")
+    print(f"ue4ss_current: {status.ue4ss_current}")
     print(f"telemetry: {status.telemetry_mod}")
     print(f"telemetry_outdated: {status.telemetry_mod_outdated}")
     print(f"ghost: {status.ghost_mod}")
     print(f"ghost_outdated: {status.ghost_mod_outdated}")
+    check = check_loaded(status)
+    print(f"loaded_in_game: {check.loaded}")
+    if check.reason:
+        print(f"{check.headline}. {check.reason}")
     return 0
 
 
