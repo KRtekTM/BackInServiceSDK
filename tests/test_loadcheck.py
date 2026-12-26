@@ -75,11 +75,14 @@ def test_ue4ss_that_did_not_start_leaves_the_log_of_the_last_game(game) -> None:
 
 
 def test_the_error_of_the_mod_is_shown(game) -> None:
-    error = "Error: main.lua:733: attempt to call a nil value (global 'LoopInGameThreadWithDelay')"
-    game.log(f"{HEAD}{STAMP}Starting Lua mod 'BisTelemetry'\n{STAMP}{error}\n{game.ghost()}")
-    reason = game.check(ue4ss_current=False).reason
-    assert error in reason and "UE4SS 4.0.0" in reason
-    assert "ArIsError" not in reason
+    # Copied from a real log, with a call that does not exist in the game.
+    error = (r"Error executing script: ...vice\Binaries\Win64\ue4ss\Mods\BisGhost\Scripts\main.lua:1: "
+             "attempt to call a nil value (global 'LoopInGameThreadWithDelay')")
+    game.log(f"{HEAD}{TELEMETRY}{STAMP}Starting Lua mod 'BisGhost'\n{STAMP}{error}\nstack traceback:\n\t...in main chunk\n"
+             f"{STAMP}Failed to execute main script: x\n{STAMP}Starting Lua mod 'Keybinds'\n")
+    reason = game.check(after=5, ue4ss_current=False).reason  # an error needs no waiting
+    assert reason.endswith(error) and "Přeinstalovat UE4SS" in reason and "UE4SS 4.0.0" in reason
+    assert "tlačítko Aktualizovat" in game.check(ghost_mod_outdated=True).reason
 
 
 def test_ue4ss_that_gave_up_says_why(game) -> None:
@@ -101,7 +104,7 @@ def test_game_reading_another_feed(game, tmp_path) -> None:
     check = game.check()
     assert (check.loaded, check.headline) == (False, NOT_READING)
     assert "Steam" in check.reason
-    assert "aktualizuj skripty" in game.check(ghost_mod_outdated=True).reason
+    assert "tlačítko Aktualizovat" in game.check(ghost_mod_outdated=True).reason
 
 
 def test_letters_the_log_garbles_are_not_a_difference(game, tmp_path, monkeypatch) -> None:

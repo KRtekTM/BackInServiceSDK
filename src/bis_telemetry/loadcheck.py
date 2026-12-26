@@ -55,10 +55,12 @@ def _same_path(left: str, right: str) -> bool:
     return os.path.normcase(os.path.normpath(left)) == os.path.normcase(os.path.normpath(right))
 
 
-def _error_of(entries: list[str], mod: str) -> str | None:
+def _error_of(entries: list[str], mod: str, *, only_started: bool = False) -> str | None:
     """What UE4SS wrote about the mod, or else why UE4SS itself gave up."""
     start = next((i for i, entry in enumerate(entries) if entry.startswith(f"Starting Lua mod '{mod}'")), None)
     if start is None:
+        if only_started:
+            return None
         # Offsets such as "ArIsError = 0x29" are not errors.
         found = [entry for entry in entries if _ERROR.search(entry) and "= 0x" not in entry]
         text = found[-1] if found else None
@@ -70,7 +72,7 @@ def _error_of(entries: list[str], mod: str) -> str | None:
             if _ERROR.search(entry):
                 text = entry
                 break
-    return None if text is None else " ".join(text.split())[:160]
+    return None if text is None else text.splitlines()[0].strip()[:160]  # without the stack traceback
 
 
 def check_loaded(status: InstallStatus, *, now: float | None = None) -> LoadCheck:
@@ -111,29 +113,26 @@ def check_loaded(status: InstallStatus, *, now: float | None = None) -> LoadChec
     missing = [name for name in mods if printed[name] is None]
     if not missing:
         return _check_feed(status, printed.get(GHOST_MOD) if GHOST_MOD in mods else None)
-    if (time.time() if now is None else now) - started < GRACE_S:
+    started_error = _error_of(entries, missing[0], only_started=True)
+    if started_error is None and (time.time() if now is None else now) - started < GRACE_S:
         return UNKNOWN
 
+    # What to do comes first, the details are for whoever helps the player.
     other_version = status.ue4ss_current is False
-    advice = (
-        "Zavři hru a klikni na Přeinstalovat UE4SS." if other_version
-        else "Zavři hru, klikni na Odinstalovat a pak nainstaluj SDK znovu."
-    )
+    if other_version:
+        advice = f"Zavři hru a klikni na Přeinstalovat UE4SS. SDK potřebuje UE4SS {UE4SS_VERSION}."
+    elif status.telemetry_mod_outdated or status.ghost_mod_outdated:
+        advice = "Zavři hru a pak klikni tady na tlačítko Aktualizovat."
+    else:
+        advice = "Zavři hru, klikni na Odinstalovat a pak nainstaluj SDK znovu."
+    error = started_error or _error_of(entries, missing[0])
     if not written:
-        return LoadCheck(
-            False,
-            NOT_LOADED,
-            f"UE4SS se ve hře vůbec nespustilo, možná ho blokuje antivirus. {advice}",
-        )
-    error = _error_of(entries, missing[0])
-    if error:
+        why = "UE4SS se ve hře vůbec nespustilo, možná ho blokuje antivirus."
+    elif error:
         why = f"UE4SS hlásí: {error}"
-        why += "" if why.endswith((".", "!")) else "."
     else:
         why = f"UE4SS běží, ale nespustilo mod {' ani '.join(missing)}."
-    if other_version:
-        why += f" SDK potřebuje UE4SS {UE4SS_VERSION}."
-    return LoadCheck(False, NOT_LOADED, f"{why} {advice}")
+    return LoadCheck(False, NOT_LOADED, f"{advice} {why}")
 
 
 def _check_feed(status: InstallStatus, read_from: str | None) -> LoadCheck:
@@ -145,11 +144,10 @@ def _check_feed(status: InstallStatus, read_from: str | None) -> LoadCheck:
     if not written_to.isascii() or not read_from.isascii() or _same_path(read_from, written_to):
         return loaded
     if status.ghost_mod_outdated:
-        advice = "Zavři hru a aktualizuj skripty tlačítkem níž."
+        reason = "Ve hře jsou skripty z jiné verze SDK. Zavři hru a pak klikni tady na tlačítko Aktualizovat."
     else:
-        advice = "Zavři hru i Steam a pak spusť hru znovu."
-    return LoadCheck(
-        False,
-        NOT_READING,
-        f"Hra čte data ze složky {Path(read_from).parent}, launcher je zapisuje do {Path(written_to).parent}. {advice}",
-    )
+        reason = (
+            "Zavři hru i Steam a pak spusť hru znovu. "
+            f"Hra čte data ze složky {Path(read_from).parent}, launcher je zapisuje do {Path(written_to).parent}."
+        )
+    return LoadCheck(False, NOT_READING, reason)
