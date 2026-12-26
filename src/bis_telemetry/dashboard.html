@@ -1284,6 +1284,7 @@
       for (const track of mapData.game_tracks || []) {
         drawLine(track.coordinates, "rgba(117, 172, 64, 0.55)", 1.4);
       }
+      ctx.font = "12px Segoe UI, sans-serif";
       for (const station of mapData.metro_stations || []) {
         const p = project(station.lon, station.lat);
         if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
@@ -1291,8 +1292,11 @@
         ctx.fillStyle = colors.station;
         ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
         ctx.fill();
+        if (station.name === "Depo Hostivař") {
+          ctx.fillStyle = colors.label;
+          ctx.fillText(station.name, p.x + 8, p.y - 8);
+        }
       }
-      ctx.font = "12px Segoe UI, sans-serif";
       for (const station of mapData.game_stations || []) {
         const p = project(station.lon, station.lat);
         if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) continue;
