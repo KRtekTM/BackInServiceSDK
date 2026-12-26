@@ -295,3 +295,33 @@ def test_map_draws_a_car_at_its_centre_unless_the_body_was_left_behind() -> None
     assert car_center(track, Vec3(x=108000.0, y=0.0, z=0.0)) is track
     assert car_center(track, Vec3()) is track
     assert car_center(Vec3(), body) is body
+
+
+def test_next_speed_limit_counts_only_while_the_ars_panel_blinks() -> None:
+    class Reader:
+        state = 0x15
+        speed = 40
+
+        def u64(self, address):
+            return {0x110: 0x900}[address]
+
+        def _uobj(self, address):
+            return {"class_ptr": 5} if address == 0x900 else None
+
+        def _class_props(self, class_ptr):
+            return {"TheTimeline": (0xA0, 152)}
+
+        def u8(self, address):
+            return {0x9A2: self.state}[address]
+
+        def i32(self, address):
+            return {0x120: self.speed}[address]
+
+    props = {"ARS_blinking": (0x10, 8), "last_blink_speed": (0x20, 4)}
+    reader = Reader()
+    assert LiveReader._next_speed_limit(reader, 0x100, props) == 40.0
+    reader.speed = 0
+    assert LiveReader._next_speed_limit(reader, 0x100, props) == 0.0
+    reader.state = 0x12  # the game keeps the last speed after the blinking
+    assert LiveReader._next_speed_limit(reader, 0x100, props) is None
+    assert LiveReader._next_speed_limit(reader, 0x100, {}) is None

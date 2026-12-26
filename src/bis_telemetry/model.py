@@ -81,6 +81,8 @@ class TrainTelemetry:
     current_speed: float | None = None
     absolute_speed: float | None = None
     speed_limit: float | None = None
+    # Blinking on the ARS panel for the next section; None when nothing blinks.
+    next_speed_limit: float | None = None
     max_speed: float | None = None
     speed_cm_s: float | None = None
     speedometer_needle: float | None = None

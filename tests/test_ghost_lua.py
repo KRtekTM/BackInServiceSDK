@@ -36,3 +36,20 @@ def test_bisghost_lua_harness() -> None:
         )
         assert result.returncode == 0, f"Lua harness {harness_name} failed:\n{result.stdout}\n{result.stderr}"
         assert expected in result.stdout
+
+
+def test_telemetry_next_speed_lua_harness() -> None:
+    lua_runtime = os.environ.get("BIS_LUA_RUNTIME")
+    if not lua_runtime or not Path(lua_runtime).is_file():
+        pytest.skip("set BIS_LUA_RUNTIME to the supplied Lua runtime to run the telemetry harness")
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [
+            lua_runtime,
+            str(root / "tests" / "lua" / "telemetry_next_speed_harness.lua"),
+            str(root / "ue4ss" / "BisTelemetry" / "Scripts" / "main.lua"),
+        ],
+        cwd=root, capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert "BisTelemetry next speed harness passed" in result.stdout

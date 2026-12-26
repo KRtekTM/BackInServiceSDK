@@ -36,6 +36,7 @@ LIVE_TRAIN_FIELDS = (
     "cabin_clock",
     "speed",
     "speed_limit",
+    "next_speed_limit",
     "destination",
     "headlights_on",
     "headlight_state",

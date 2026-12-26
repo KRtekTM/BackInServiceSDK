@@ -50,6 +50,7 @@ def mock_snapshot(now: float | None = None, shift: float = 0.0) -> TelemetrySnap
         speedometer=round(speed, 2),
         current_speed=round(speed, 2),
         speed_limit=80.0,
+        next_speed_limit=40.0 if phase > 90.0 else None,
         max_speed=80.0,
         reverse=False,
         braking=speed < 8.0 and not doors_open,

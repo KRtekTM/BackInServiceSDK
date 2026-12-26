@@ -651,6 +651,25 @@ class LiveReader:
         intensity = self.f32(component + cprops["Intensity"][0]) if "Intensity" in cprops else None
         return bool(raw & bits[1]), intensity or 0.0
 
+    def _next_speed_limit(self, actor: int, props: dict[str, tuple[int, int]]) -> float | None:
+        """Speed blinking on the ARS panel for the next section, in km/h.
+
+        ``last_blink_speed`` keeps its value after the blinking ends, so the
+        timeline that drives the lamp decides.
+        """
+        if "ARS_blinking" not in props or "last_blink_speed" not in props:
+            return None
+        timeline = self.u64(actor + props["ARS_blinking"][0])
+        parsed = self._uobj(timeline) if timeline else None
+        inner = self._class_props(parsed["class_ptr"]).get("TheTimeline") if parsed else None
+        # FTimeline.PlayingStateTracker: the lowest bit is what IsPlaying()
+        # returns, the rest counts the changes. Its bPlaying flag stays unset.
+        state = self.u8(timeline + inner[0] + 2) if inner else None
+        if not state or not state & 0x01:
+            return None
+        speed = self.i32(actor + props["last_blink_speed"][0])
+        return None if speed is None else float(speed)
+
     def _read_lights(self, actor: int, props: dict[str, tuple[int, int]]) -> dict[str, Any]:
         """Lights the vehicle really shows right now.
 
@@ -1056,6 +1075,7 @@ class LiveReader:
                 setattr(train, dest, self.i32(pawn + tprops[src][0]))
         if "headlight_state" in tprops:
             train.headlight_state = self.u8(pawn + tprops["headlight_state"][0])
+        train.next_speed_limit = self._next_speed_limit(pawn, tprops)
         for dest, value in self._read_lights(pawn, tprops).items():
             if hasattr(train, dest):
                 setattr(train, dest, value)

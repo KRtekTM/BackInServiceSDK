@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.57</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.58</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -139,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.57</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.58</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -200,6 +200,7 @@
         ["speed_kmh", d => d.train.speed],
         ["hud_speed", d => d.hud && d.hud.speed_text],
         ["speed_limit", d => d.train.speed_limit],
+        ["next_speed_limit", d => d.train.next_speed_limit],
         ["hud_limit", d => d.hud && d.hud.limit_text],
         ["brake", d => d.train.braking],
         ["parking_brake", d => d.train.parking_brake],
@@ -1553,7 +1554,8 @@
         `EVČ: ${train.evc || "—"} · pořadí ${train.sequence_number || "—"}<br>` +
         `Cíl: ${train.destination || "—"}<br>` +
         `Stanice: ${station}<br>` +
-        `Rychlost: ${formatValue(train.speed)} km/h · limit ${formatValue(train.speed_limit)}<br>` +
+        `Rychlost: ${formatValue(train.speed)} km/h · limit ${formatValue(train.speed_limit)}` +
+        `${train.next_speed_limit == null ? "" : ` · příští ${formatValue(train.next_speed_limit)}`}<br>` +
         `Levé dveře: ${doorText(train.left_door_open)} · pravé: ${doorText(train.right_door_open)}<br>` +
         `Cestující: ${train.passengers ?? "—"}`;
     }

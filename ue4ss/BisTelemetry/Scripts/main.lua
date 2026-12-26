@@ -513,6 +513,16 @@ local function read_player_avatar(pawn)
     }
 end
 
+-- The speed blinking on the ARS panel for the next section, in km/h. The game
+-- keeps last_blink_speed after the blinking ends, so the timeline decides.
+local function next_speed_limit(train)
+    local blinking = read_prop(train, "ARS_blinking")
+    if valid(blinking) and try_call(function() return blinking:IsPlaying() end) == true then
+        return as_number(read_prop(train, "last_blink_speed"))
+    end
+    return nil
+end
+
 local function read_train(train)
     local data = { class_name = class_name(train), name = actor_name(train) }
     for _, pair in ipairs(TRAIN_PROPS) do
@@ -558,6 +568,7 @@ local function read_train(train)
     end
     data.world_position = train_spline_world(train) or actor_world(train) or location
     data.consist_id = data.evc or data.name
+    data.next_speed_limit = next_speed_limit(train)
     local spline = read_prop(train, "current_splineBP_actor_front")
     if valid(spline) then
         data.spline_name = actor_name(spline)

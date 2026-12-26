@@ -126,7 +126,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
             train = snapshot.train
             line = (
                 f"{snapshot.source:5} connected={snapshot.connected} "
-                f"speed={train.speed} limit={train.speed_limit} "
+                f"speed={train.speed} limit={train.speed_limit} next={train.next_speed_limit} "
                 f"station={train.station_id} doors L={train.left_door_open} R={train.right_door_open} "
                 f"brake={train.braking} dest={train.destination}"
             )
