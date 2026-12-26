@@ -68,6 +68,7 @@
   figcaption { font-style: italic; margin-top: 10px; font-size: .85rem; color: var(--muted); }
   .shot { padding-top: 40px; }
   .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
+  .shot iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 10px; }
   .gallery img { width: 100%; }
   .swap div { display: grid; gap: 12px; }
   @media (prefers-reduced-motion: no-preference) {
@@ -171,8 +172,8 @@
     <h2>Jezdi v metru společně s ostatními hráči</h2>
     <p class="intro">SDK přidává do hry multiplayer. Každý řídí vlastní soupravu ve své hře a ostatní hráče vidí přímo na trati, ve stanicích i na mapě v prohlížeči. Společnou místnost spouští jeden z hráčů, kterému říkáme hostitel.</p>
     <figure class="shot">
-      <a href="img/hra-depo.webp"><img src="img/hra-depo.webp" width="1920" height="1080" alt="Depo ve hře: souprava hráče Jarda_80 s rozsvícenými světly a cílem Skalka, před ní strojvedoucí se jmenovkou Metrák Karel"></a>
-      <figcaption>Souprava jednoho hráče a postava druhého v depu Hostivař. Snímky z multiplayeru pocházejí přímo ze hry, ostatní hráči jsou na nich simulovaní.</figcaption>
+      <iframe src="https://www.youtube-nocookie.com/embed/Ex9_4tO1Ceo" title="Trailer Back in Service SDK" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Trailer a snímky z multiplayeru pocházejí přímo ze hry, ostatní hráči jsou v nich simulovaní. Hudba: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, licence <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
     <div class="facts">
       <div>
@@ -219,6 +220,10 @@
         <figcaption>Po načtení světa tě hra přivítá a připomene, že máš usednout do kabiny.</figcaption>
       </figure>
       <figure>
+        <a href="img/hra-depo.webp"><img src="img/hra-depo.webp" width="1920" height="1080" loading="lazy" alt="Depo ve hře: souprava hráče Jarda_80 s rozsvícenými světly a cílem Skalka, před ní strojvedoucí se jmenovkou Metrák Karel"></a>
+        <figcaption>Souprava jednoho hráče a postava druhého v depu Hostivař.</figcaption>
+      </figure>
+      <figure>
         <a href="img/hra-stanice.webp"><img src="img/hra-stanice.webp" width="1600" height="900" loading="lazy" alt="Dva hráči se jmenovkami na nástupišti stanice Dejvická vedle soupravy s otevřenými dveřmi"></a>
         <figcaption>Hráči na nástupišti stanice Dejvická u soupravy s otevřenými dveřmi.</figcaption>
       </figure>
@@ -247,14 +252,13 @@
       </figure>
       <figure>
         <a href="img/hra-menu-hrac.webp"><img src="img/hra-menu-hrac.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako hráč a zamčenými volbami času a mimořádných událostí"></a>
-        <figcaption>Ostatní hráči mají tyto volby uzamčené.</figcaption>
+        <figcaption>Ostatní hráči mají volbu času a mimořádných událostí uzamčenou.</figcaption>
+      </figure>
+      <figure>
+        <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="1600" height="900" loading="lazy" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Můstek a Flora"></a>
+        <figcaption>Ostatní hráče najdeš i na mapě v prohlížeči. Snímek zobrazuje simulovaná data.</figcaption>
       </figure>
     </div>
-
-    <figure class="shot">
-      <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="2200" height="1000" loading="lazy" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Můstek a Flora"></a>
-      <figcaption>Ostatní hráče najdeš i na mapě v prohlížeči. Snímek zobrazuje simulovaná data.</figcaption>
-    </figure>
   </section>
 
   <section class="wrap split" id="pripojeni">
