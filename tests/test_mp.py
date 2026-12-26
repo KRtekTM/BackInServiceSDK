@@ -1071,6 +1071,40 @@ def test_crash_and_ride_reach_the_game_of_the_other_player(tmp_path: Path) -> No
     feed.stop()
 
 
+def test_passengers_reach_the_game_of_the_other_player(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed, make_dynamic_state
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    look = {"models": ["/Game/GEN3/NPC_models/a.a|/Game/GEN3/NPC_models/b.b_C"], "cars": ["Front_1"]}
+    payload = {**mock_snapshot(now=1_700_000_000.0).to_dict(), "passengers": look,
+               "riders": [1, 1, 1, 300, -90, 21, 180, 1], "walkers": [2, 1, 1, 0, 200, 20, 0, 0]}
+    snapshot = TelemetrySnapshot.from_dict(payload)
+    packer = StatePacker()
+    peer = expand_state(json.loads(json.dumps(packer.pack(extract_local_state(snapshot, "guest", "Host")))))
+    path = tmp_path / "feed.json"
+    feed = GhostFeed(path)
+
+    def shown() -> dict:
+        peer["seq"] = peer.get("seq", 0) + 1
+        feed.publish([peer], own_id="driver")
+        return json.loads(path.read_text(encoding="utf-8"))["peers"][0]
+
+    row = shown()
+    assert (row["passengers"], row["riders"], row["walkers"]) == (look, payload["riders"], payload["walkers"])
+    # Boarding is a movement and must not wait for a full state.
+    snapshot.riders, snapshot.walkers = payload["riders"] + [2, 1, 1, 0, 0, 20, 90, 1], []
+    update = make_dynamic_state(extract_local_state(snapshot, "guest", "Host"))
+    update["dynamic"] = True
+    peer = merge_peer_state(peer, expand_state(json.loads(json.dumps(packer.pack(update)))))
+    row = shown()
+    assert row["riders"] == snapshot.riders and "walkers" not in row
+    # Older versions of the SDK tell nothing.
+    for key in ("passengers", "riders", "walkers"):
+        peer.pop(key, None)
+    assert not {"passengers", "riders", "walkers"} & set(shown())
+    feed.stop()
+
+
 def test_ghost_feed_is_complete_json_after_growing_and_shrinking(tmp_path: Path) -> None:
     from bis_telemetry.mp import GhostFeed
 

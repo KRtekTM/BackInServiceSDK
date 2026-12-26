@@ -396,6 +396,11 @@ class TelemetrySnapshot:
     events: list[str] | None = None
     crash: dict[str, Any] | None = None
     ride: dict[str, Any] | None = None
+    # Looks and cars of the people in the own train, then the people sitting or
+    # standing in it and those just boarding or leaving, as flat numbers.
+    passengers: dict[str, Any] | None = None
+    riders: list[Any] | None = None
+    walkers: list[Any] | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
@@ -435,6 +440,9 @@ class TelemetrySnapshot:
             events=[str(item) for item in payload["events"]] if isinstance(payload.get("events"), list) else None,
             crash=dict(payload["crash"]) if isinstance(payload.get("crash"), dict) else None,
             ride=dict(payload["ride"]) if isinstance(payload.get("ride"), dict) else None,
+            passengers=dict(payload["passengers"]) if isinstance(payload.get("passengers"), dict) else None,
+            riders=list(payload["riders"]) if isinstance(payload.get("riders"), list) else None,
+            walkers=list(payload["walkers"]) if isinstance(payload.get("walkers"), list) else None,
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},

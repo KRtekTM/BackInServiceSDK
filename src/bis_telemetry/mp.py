@@ -269,6 +269,9 @@ def extract_local_state(
             "traffic": train_traffic(snapshot, train) if snapshot.connected else None,
         },
         "consist": [consist_vehicle_state(item) for item in snapshot.consist] if has_train else [],
+        "passengers": snapshot.passengers if has_train else None,
+        "riders": snapshot.riders if has_train else None,
+        "walkers": snapshot.walkers if has_train else None,
     }
 
 
@@ -317,6 +320,9 @@ def state_dynamic_signature(state: dict[str, Any]) -> str:
         "train": _pick(state.get("train"), _TRAIN_DYNAMIC_KEYS),
         "consist": [_pick(car, _CAR_DYNAMIC_KEYS) for car in (state.get("consist") or [])],
         "player_avatar": _pick(state.get("player_avatar"), _PLAYER_DYNAMIC_KEYS),
+        "passengers": state.get("passengers"),
+        "riders": state.get("riders"),
+        "walkers": state.get("walkers"),
     }
     return json.dumps(dynamic, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
@@ -751,7 +757,13 @@ class GhostFeed:
                 "train": named(peer.get("train")) if measured else peer.get("train"),
                 "consist": [named(car) for car in peer.get("consist") or []],
                 "player_avatar": named(peer.get("player_avatar"))}
-        return encode_message(head)[:-2] + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
+        if isinstance(peer.get("passengers"), dict):
+            head["passengers"] = peer["passengers"]
+        people = b""
+        for key in ("riders", "walkers"):
+            if isinstance(peer.get(key), list) and peer[key]:
+                people += b',"%s":[' % key.encode("ascii") + ",".join(map(number, peer[key][:1000])).encode("ascii") + b"]"
+        return encode_message(head)[:-2] + people + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
 
     @staticmethod
     def _pose(entity: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -824,7 +836,7 @@ class GhostFeed:
             if not self.pipe and (cached := self._peer_rows.get(player_id)) and cached[0] == peer_signature:
                 rows[player_id] = cached
                 continue
-            render_peer = _pick(peer, ("player_id", "name", "seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms", "world_id"))
+            render_peer = _pick(peer, ("player_id", "name", "seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms", "world_id", "passengers", "riders", "walkers"))
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
                 "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",

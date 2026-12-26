@@ -4,6 +4,7 @@ local events = require("ghost_events")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local notices = require("ghost_notices")
+local passengers = require("ghost_passengers")
 local traffic = require("ghost_traffic")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
@@ -359,11 +360,12 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     if not authority and matching then events.tick(world, context, state, viewer, now) end
     if now >= next_export then
         local seat = ride.export()
-        next_export = now + (seat ~= "" and 50 or 125)
+        next_export = now + (seat ~= "" and 50 or passengers.moving() and 100 or 125)
+        passengers.scan(context, now)
         local active = events.read(world)
         for id, request in pairs(signal_requests) do if now > request[3] then signal_requests[id] = nil end end
         local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
-        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. seat .. traffic.export() .. ',"signals":' .. fields(signal_values, tostring)
+        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. seat .. passengers.export() .. traffic.export() .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
             .. ',"signal_changes":' .. fields(signal_requests, function(value) return string.format("[%d,%d]", value[1], value[2]) end)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))

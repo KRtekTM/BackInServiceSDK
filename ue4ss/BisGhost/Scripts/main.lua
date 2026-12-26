@@ -12,6 +12,7 @@ local avatars = require("ghost_avatar")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local own = require("ghost_own")
+local passengers = require("ghost_passengers")
 local notices = require("ghost_notices")
 
 local SAMPLE_INTERVAL_MS = 15
@@ -29,6 +30,7 @@ local ghosts, retired = {}, {}
 local world, context, camera, level_name, last_tick, next_read, next_lookup
 local last_raw, last_payload, feed_file
 local peer_rows, peer_heads = {}, {}
+local lists = setmetatable({}, {__mode = "k"})
 local last_world_line, last_world
 local train_collisions = false
 
@@ -59,14 +61,37 @@ end
 -- Movement arrives as plain numbers after the named values, which are decoded
 -- only when they change. Each sample is a new table: a new table is what marks
 -- a new sample.
+local function split_list(text, key)
+    local before, list = text:match('^(.*),"' .. key .. '":%[([^%]]*)%]$')
+    return before or text, list
+end
+
+-- The same text gives the same table, so its reader sees that nothing changed.
+local function numbers_of(head, key, text)
+    if not text then return nil end
+    local last = lists[head] or {}
+    lists[head] = last
+    if not last[key] or last[key].text ~= text then
+        local numbers = {}
+        for value in text:gmatch("[^,]+") do numbers[#numbers + 1] = tonumber(value) end
+        last[key] = {text = text, numbers = numbers}
+    end
+    return last[key].numbers
+end
+
 local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
+    -- The passengers of a train are plain numbers too.
+    local walkers, riders
+    text, walkers = split_list(text, "walkers")
+    text, riders = split_list(text, "riders")
     local head = peer_heads[text] or decode(text .. "}")
     local n, count = {}, 0
     for value in list:gmatch("[^,]+") do count = count + 1; n[count] = tonumber(value) end
     return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
+        passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
 
@@ -157,6 +182,7 @@ local function reset_world()
     crash.reset()
     ride.reset()
     own.reset()
+    passengers.reset()
 end
 
 local function get_world()
@@ -206,6 +232,7 @@ local function remember(ghost, peer, payload, now)
     local poses, metadata = motion.consist(peer)
     motion.push(ghost.motion, poses, peer.timestamp_ms, arrival, 5500)
     ghost.metadata = metadata
+    passengers.read(ghost, peer)
     local told = type(peer.train) == "table" and peer.train.crash
     ghost.crash = type(told) == "table" and type(told.count) == "number" and told or nil
     local avatar = type(peer.player_avatar) == "table" and peer.player_avatar or {}
@@ -472,7 +499,10 @@ local function tick()
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now)
-    if next(ghosts) == nil then return end
+    if next(ghosts) == nil then
+        passengers.release()
+        return
+    end
     train.build_template(now)
     ride.tick(context, ghosts, train_collisions)
     local cars = candidate_cars(point, now)
@@ -481,11 +511,13 @@ local function tick()
     for _, ghost in pairs(ghosts) do
         budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, payload.player_id, now, dt, budget)
     end
+    passengers.tick(current_world, ghosts, point, now, dt, budget)
 end
 
 reset_world()
 if RegisterLoadMapPreHook then RegisterLoadMapPreHook(reset_world) end
 if ModRef then ModRef.OnUnload = function()
+    passengers.release()
     for _, ghost in pairs(ghosts) do remove_player(ghost) end
     for _, actor in ipairs(retired) do ue.destroy(actor) end
     menu.release()
