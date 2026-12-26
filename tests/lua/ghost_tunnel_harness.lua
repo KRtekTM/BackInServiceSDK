@@ -134,10 +134,28 @@ assert(late.materials[2] == lit, "lamps of a part loaded later are lit too")
 run(false, {x = 0, y = 0, z = 0}, 60)
 assert(alive() == 0 and restored(), "everything returns when the option is switched off")
 
+-- A part of the map went away and another object took its place in memory.
+run(true, {x = 0, y = 0, z = 0}, 60)
+local name = late.GetFName
+late.GetFName = function() return {ToString = function() return "somebody else" end} end
+run(false, {x = 0, y = 0, z = 0}, 60)
+assert(late.materials[2] == lit, "an object that is no longer our lamp stays untouched")
+late.GetFName, late.materials[2] = name, dark
+assert(restored())
+
 run(true, {x = 0, y = 0, z = 0}, 4)
 run(false, {x = 0, y = 0, z = 0}, 2)
 run(true, {x = 0, y = 0, z = 0}, 60)
 assert(parts[1].materials[2] == lit and alive() > 0, "quick switching ends lit")
 tunnel.release()
 assert(alive() == 0 and restored())
+
+-- Another map brings its own copy of the material; the old one still looks valid.
+local before = lit
+cached = {}
+lit = StaticFindObject("/Game/GEN3/MAP/Tunels/V5/material/tunel_svetla_Inst.tunel_svetla_Inst")
+already.materials[1] = lit
+tunnel.reset()
+run(true, {x = 0, y = 0, z = 0}, 60)
+assert(before ~= lit and parts[1].materials[2] == lit, "a material of the previous map is never used again")
 io.write("BisGhost tunnel harness passed\n")

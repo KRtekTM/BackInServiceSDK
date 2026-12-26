@@ -114,7 +114,8 @@ local function scan(lit)
         if slot then
             local original = ue.result(component, "GetMaterial", slot)
             if ue.valid(original) and ue.key(original) ~= ue.key(lit) then
-                local lamp = {component = component, slot = slot, original = original}
+                local lamp = {component = component, slot = slot, original = original,
+                    name = ue.name(component), material = ue.path(original)}
                 lamps[#lamps + 1], swaps[#swaps + 1] = lamp, lamp
                 -- Where the game has its lamps lit, it has its own lights too.
                 for _, point in ipairs(places_of(component)) do add_spot(point) end
@@ -139,11 +140,20 @@ local function check_levels(world, now)
     end
 end
 
+-- A part of the map can go away while its lamps are lit, and the engine may put
+-- another object in the same place. Only what is still the same gets touched.
+local function same(object, name)
+    return name ~= nil and ue.name(object) == name
+end
+
 local function swap(lit)
+    if enabled and not lit then return end
     for _ = 1, math.min(SWAPS_PER_TICK, #swaps) do
         local lamp = table.remove(swaps)
-        if ue.valid(lamp.component) then
-            ue.call(lamp.component, "SetMaterial", lamp.slot, enabled and lit or lamp.original)
+        local material = lit
+        if not enabled then material = ue.asset(lamp.original, lamp.material) end
+        if material and same(lamp.component, lamp.name) then
+            ue.call(lamp.component, "SetMaterial", lamp.slot, material)
         end
     end
 end
@@ -210,7 +220,7 @@ local function darken()
 end
 
 function tunnel.tick(world, wanted, viewer, now)
-    local lit = ue.object(LIT)
+    local lit = (wanted or #swaps > 0) and ue.object(LIT) or nil
     if wanted ~= enabled then
         -- Lamps still on their way back are lit again by the new scan.
         if wanted and #swaps > 0 then return swap(lit) end

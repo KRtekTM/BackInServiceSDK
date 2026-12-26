@@ -25,14 +25,29 @@ function ue.result(object, method, ...)
     return nil
 end
 
+-- Only the engine's own classes stay for the whole game. An asset can be thrown
+-- away with its map, another object may then use the same memory, and IsValid
+-- does not notice: giving such a material to a mesh crashed the game. So assets
+-- are looked up again every time.
 function ue.object(path)
     local object = objects[path]
     if ue.valid(object) then return object end
     local ok, found = pcall(StaticFindObject, path)
     if ok and ue.valid(found) then
-        objects[path] = found
+        if path:find("^/Script/") then objects[path] = found end
         return found
     end
+end
+
+-- For an asset that has to be remembered: its path now, the asset itself later.
+function ue.path(object)
+    local name = ue.valid(object) and ue.result(object, "GetFullName")
+    return type(name) == "string" and name:match("^%S+ (.+)$") or nil
+end
+
+function ue.asset(object, path)
+    if path then return ue.object(path) end
+    return ue.valid(object) and object or nil
 end
 
 function ue.name(object)

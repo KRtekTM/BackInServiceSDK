@@ -109,7 +109,7 @@ local function materials(component, mesh)
                 -- Use its parent rather than sharing live per-car parameters.
                 local class = ue.class_name(material)
                 if class == "MaterialInstanceDynamic" then material = ue.get(material, "Parent") end
-                if ue.valid(material) then out[#out + 1] = {slot = slot, material = material} end
+                if ue.valid(material) then out[#out + 1] = {slot = slot, material = material, path = ue.path(material)} end
             end
         end
     end
@@ -260,6 +260,7 @@ local function sign(source, pose, scale, field, range)
             or {R = 255, G = 255, B = 255, A = 255},
         spacing = tonumber(ue.get(source, "HorizSpacingAdjust")) or 0,
         glyph_scale = tonumber(ue.get(source, "InvDefaultSize")),
+        font_path = ue.path(ue.get(source, "Font")), material_path = ue.path(ue.get(source, "TextMaterial")),
         horizontal = tonumber(ue.get(source, "HorizontalAlignment")) or 1,
         vertical = tonumber(ue.get(source, "VerticalAlignment")) or 1}
 end
@@ -273,6 +274,7 @@ local function lamp(source, pose, scale, name, ecs)
         material = name:find("Cone", 1, true) and ue.object("/Game/GlowMat/MM_GlowMat_Inst.MM_GlowMat_Inst") or nil
     end
     return {kind = "lamp", pose = pose, scale = scale or unit_scale, mesh = mesh, material = material,
+        mesh_path = ue.path(mesh), material_path = ue.path(material),
         field = LAMPS[name:lower()], range = LAMP_RANGE,
         glow = ecs and name:find("obrysove", 1, true) and 5 or nil}
 end
@@ -305,7 +307,8 @@ local function make_model(selected, part_for, class)
                 color = type(red) == "number" and type(green) == "number" and type(blue) == "number"
                     and {R = red, G = green, B = blue, A = 255} or nil,
                 use_temperature = ue.get(source, "bUseTemperature"), temperature = tonumber(ue.get(source, "Temperature")),
-                profile = ue.get(source, "IESTexture"), radius = tonumber(ue.get(source, "AttenuationRadius")),
+                profile = ue.get(source, "IESTexture"),
+                profile_path = ue.path(ue.get(source, "IESTexture")), radius = tonumber(ue.get(source, "AttenuationRadius")),
                 inner = tonumber(ue.get(source, "InnerConeAngle")), outer = tonumber(ue.get(source, "OuterConeAngle"))}
         end
     end
@@ -471,6 +474,7 @@ function train.build_template(now)
         local last = math.min(#task.selected, task.material_index + 5)
         for index = task.material_index, last do
             local part = task.selected[index]
+            part.mesh_path = ue.path(part.mesh)
             part.materials = ue.valid(part.source) and materials(part.source, part.mesh) or {}
             part.source = nil
         end
@@ -554,19 +558,23 @@ function train.add_mesh(world, slot)
     local actor = ue.spawn(world, "StaticMeshActor", slot.pose)
     if not actor then return false end
     local component = ue.get(actor, "StaticMeshComponent")
-    if not ue.valid(component) or not ue.valid(part.mesh) or not ue.attach(actor, slot.actor, part.pose) then
+    local mesh = ue.asset(part.mesh, part.mesh_path)
+    if not ue.valid(component) or not mesh or not ue.attach(actor, slot.actor, part.pose) then
         ue.destroy(actor)
         return false
     end
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetGenerateOverlapEvents", false)
-    local ok, assigned = ue.call(component, "SetStaticMesh", part.mesh)
+    local ok, assigned = ue.call(component, "SetStaticMesh", mesh)
     if not ok or assigned == false then
         ue.destroy(actor)
         return false
     end
     ue.call(actor, "SetActorScale3D", ue.xyz(part.scale))
-    for _, item in ipairs(part.materials) do ue.call(component, "SetMaterial", item.slot, item.material) end
+    for _, item in ipairs(part.materials) do
+        local material = ue.asset(item.material, item.path)
+        if material then ue.call(component, "SetMaterial", item.slot, material) end
+    end
     for _, switch in ipairs(part.switches or {}) do
         slot.switched[#slot.switched + 1] = {component = component, definition = switch}
         slot.details_at = 0
@@ -588,7 +596,7 @@ local function sign_font(text, preferred)
     if not utf8.len(text) then text = text:gsub("[\128-\255]", "") end
     local latin = true
     for _, code in utf8.codes(text) do latin = latin and code < 256 end
-    if latin then return ue.valid(preferred) and preferred or ue.object(LATIN_FONT), text end
+    if latin then return preferred or ue.object(LATIN_FONT), text end
     local drawable = {}
     for _, code in utf8.codes(text) do
         local letter = utf8.char(code)
@@ -598,11 +606,12 @@ local function sign_font(text, preferred)
 end
 
 local function set_sign_text(component, text, definition)
-    local font, drawable = sign_font(text, definition.font)
+    local original = ue.asset(definition.font, definition.font_path)
+    local font, drawable = sign_font(text, original)
     if font then ue.call(component, "SetFont", font) end
     -- SetFont derives the glyph scale from the font; the signs of the game keep
     -- the scale they were authored with, which is up to three times larger.
-    if definition.glyph_scale and ue.valid(definition.font) and ue.key(font) == ue.key(definition.font) then
+    if definition.glyph_scale and original and font and ue.key(font) == ue.key(original) then
         pcall(function() component.InvDefaultSize = definition.glyph_scale end)
     end
     ue.call(component, "SetHorizSpacingAdjust", definition.spacing or 0)
@@ -622,8 +631,9 @@ function train.label(world, pose, text, definition)
     -- FColor channels are bytes: 1 is almost black, not full intensity.
     ue.call(component, "SetTextRenderColor", definition.color)
     -- The Czech font has a material of its own; others share the plain one.
-    if ue.valid(definition.material) and (ue.name(definition.font) or ""):find("Fira", 1, true) then
-        ue.call(component, "SetTextMaterial", definition.material)
+    local material = ue.asset(definition.material, definition.material_path)
+    if material and (ue.name(ue.asset(definition.font, definition.font_path)) or ""):find("Fira", 1, true) then
+        ue.call(component, "SetTextMaterial", material)
     end
     ue.call(component, "SetHorizontalAlignment", definition.horizontal)
     ue.call(component, "SetVerticalAlignment", definition.vertical)
@@ -655,18 +665,20 @@ local function add_extra(world, slot, definition, value)
         local actor = ue.spawn(world, "StaticMeshActor", slot.pose)
         if not actor then return nil end
         local component = ue.get(actor, "StaticMeshComponent")
-        if not ue.valid(component) or not ue.valid(definition.mesh) or not ue.attach(actor, slot.actor, definition.pose) then
+        local mesh = ue.asset(definition.mesh, definition.mesh_path)
+        local material = ue.asset(definition.material, definition.material_path)
+        if not ue.valid(component) or not mesh or not ue.attach(actor, slot.actor, definition.pose) then
             ue.destroy(actor)
             return nil
         end
         ue.call(component, "SetCollisionEnabled", 0)
         ue.call(component, "SetGenerateOverlapEvents", false)
         ue.call(component, "SetCastShadow", false)
-        ue.call(component, "SetStaticMesh", definition.mesh)
+        ue.call(component, "SetStaticMesh", mesh)
         ue.call(actor, "SetActorScale3D", ue.xyz(definition.scale))
-        if ue.valid(definition.material) then
-            if definition.glow then set_parameter(component, 0, definition.material, "svitivost_0_5", definition.glow)
-            else ue.call(component, "SetMaterial", 0, definition.material) end
+        if material then
+            if definition.glow then set_parameter(component, 0, material, "svitivost_0_5", definition.glow)
+            else ue.call(component, "SetMaterial", 0, material) end
         end
         return {actor = actor, component = component, visible = true}
     end
@@ -689,7 +701,8 @@ local function add_extra(world, slot, definition, value)
         ue.call(light, "SetUseTemperature", true)
         ue.call(light, "SetTemperature", definition.temperature)
     end
-    if ue.valid(definition.profile) then ue.call(light, "SetIESTexture", definition.profile) end
+    local profile = ue.asset(definition.profile, definition.profile_path)
+    if profile then ue.call(light, "SetIESTexture", profile) end
     if definition.radius then ue.call(light, "SetAttenuationRadius", definition.radius) end
     if definition.inner then ue.call(light, "SetInnerConeAngle", definition.inner) end
     if definition.outer then ue.call(light, "SetOuterConeAngle", definition.outer) end
