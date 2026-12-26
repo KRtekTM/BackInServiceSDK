@@ -99,10 +99,13 @@ end
 -- independently. On AI trains it does not animate, the bogies can be metres to
 -- hundreds of metres away from the body. Such a vehicle must not become the
 -- template, or every ghost inherits the displaced and twisted undercarriage.
+-- On the rails the body also stands 15 cm higher above the bogies than in the
+-- Blueprint; a car the game has not set up yet would leave its ghost floating.
+local BODY_LIFT = 15
 local function assembled(actor, anchor)
     for name, side in pairs({["whelltop 1"] = 1, ["whelltop 2"] = -1}) do
         local pose = ue.relative_pose(ue.get(actor, name), anchor)
-        if pose and (math.abs(pose.point.x * side - 660) > 40 or math.abs(pose.point.y) > 5
+        if pose and (math.abs(pose.point.z + BODY_LIFT) > 6 or math.abs(pose.point.x * side - 660) > 40 or math.abs(pose.point.y) > 5
             or math.abs((pose.rotation.yaw + 90) % 180 - 90) > 1.5) then return false end
     end
     return true
@@ -422,7 +425,13 @@ local function start_blueprint(class, role)
     for _, row in ipairs(task.nodes) do
         if row.key == "train" then task.anchor = template_pose(ue.get(row.node, "ComponentTemplate"), identity); break end
     end
-    if task.anchor then return task end
+    if not task.anchor then return nil end
+    -- All that hangs beside the body, not on it, is the undercarriage.
+    local lowered = {point = {x = 0, y = 0, z = -BODY_LIFT}, rotation = identity.rotation, scale = unit_scale}
+    for _, row in ipairs(task.nodes) do
+        if row.key ~= "train" then row.parent = lowered end
+    end
+    return task
 end
 
 local function collect_blueprint(task)

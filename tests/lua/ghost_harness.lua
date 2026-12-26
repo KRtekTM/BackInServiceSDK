@@ -131,6 +131,8 @@ end
 local blueprint = object(wagon, {SimpleConstructionScript = object("SimpleConstructionScript", {
     RootNodes = array({node("train", {StaticMesh = object(wagon .. "_body"), RelativeLocation = vector(0, 0, 46)}, {
         node("doplnkova_shadowoff1", {Intensity = 1000, RelativeLocation = vector(104, 0, 128)}),
+    }), node("WhellTop 1", {StaticMesh = object("8171_podvozek_main1"), RelativeLocation = vector(660, 0, 46.5)}, {
+        node("WheelSingle1", {StaticMesh = object("8171_podvozek_wh01"), RelativeLocation = vector(111, 0, -53)}),
     })}),
 })})
 world = object("TestWorld")
@@ -332,7 +334,21 @@ for _, actor in ipairs(spawned) do
     avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == classes["ridic__2_"]
         and actor.RootComponent.animation == classes["UE_Pose_ThirdPerson_IdleRun_2D"])
 end
-assert(turned_sign and body_count == 92 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
+local bogies, wheels = 0, 0
+for _, actor in ipairs(spawned) do
+    local mesh = actor.alive and actor.RootComponent.mesh
+    local name = mesh and mesh:GetFName():ToString()
+    local at = actor.RootComponent.relative
+    if name == "8171_podvozek_main1" then
+        bogies = bogies + 1
+        assert(math.abs(at.Z + 14.5) < 0.6, "the bogies of a car from the Blueprint stand on the rails")
+    elseif name == "8171_podvozek_wh01" then
+        wheels = wheels + 1
+        assert(math.abs(at.Z + 67.5) < 0.6, "and so do its wheels")
+    end
+end
+assert(bogies > 0 and wheels > 0)
+assert(turned_sign and body_count == 212 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
 assert(lit and sign and avatar and collision and czech_sign and number)
 assert(labels["SDK běží: telemetrie + multiplayer"] and labels["Hráč 1"] and labels["Hráč 30"])
 local faint = 0
