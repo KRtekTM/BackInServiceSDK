@@ -21,6 +21,7 @@ from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_
 from .ipc import RemotePipeServer
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
+from .roomclock import RoomClock
 from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
 
 PEER_STALE_S = 3.0
@@ -938,6 +939,7 @@ class MpRelay:
         self._lock = threading.Lock()
         self._clients: dict[socket.socket, dict[str, Any]] = {}
         self._world: dict[str, Any] | None = None
+        self._clock = RoomClock()
         self._world_epoch = 0
         self._world_revision = 0
         self._room_world_id: str | None = None
@@ -1117,12 +1119,18 @@ class MpRelay:
         distance = math.hypot(here[0] - there[0], here[1] - there[1])
         return 0.0 if distance < MP_NEAR_CM else MP_VISIBLE_INTERVAL_S if distance < MP_VISIBLE_CM else MP_FAR_INTERVAL_S
 
+    def _world_now_locked(self) -> dict[str, Any] | None:
+        """The room as it is now: its clock runs between the reports, too."""
+        if self._world is None:
+            return None
+        return {**self._world, "game_time_sec": self._clock.time(time.monotonic()), "clock_behind": self._clock.behind}
+
     def _world_frame_locked(self, revision: int) -> bytes:
         """The world for a recipient that has ``revision``: only what changed since."""
         known = revision if revision >= self._world_full_revision else 0
         frame = self._world_frames.get(known)
         if frame is None:
-            world = dict(self._world or {})
+            world = self._world_now_locked() or {}
             if known:
                 world["base_revision"] = known
                 for key, revisions in (("signals", self._signal_revisions), ("gates", self._gate_sent_revisions),
@@ -1185,7 +1193,7 @@ class MpRelay:
                     "player_id": player_id,
                     "peers": self._peer_states_locked(exclude=player_id),
                     "players": self._roster_locked(),
-                    "world": self._world,
+                    "world": self._world_now_locked(),
                     "selected_world_host_id": self._selected_world_host_locked(),
                     "world_epoch": self._world_epoch,
                     "server_config": self.config(),
@@ -1276,12 +1284,14 @@ class MpRelay:
         if message.get("epoch", self._world_epoch) != self._world_epoch:
             return
         sequence = message.get("sequence", 0)
-        if type(sequence) is not int or (self._world and sequence <= self._world["sequence"]):
+        if type(sequence) is not int or sequence <= info.get("world_sequence", -1):
             return
         world_id = _as_str(message.get("world_id"))
         if world_id in MENU_WORLDS:
             return
+        info["world_sequence"] = sequence
         if world_id != self._room_world_id:
+            self._clock.reset()
             self._room_gates.clear()
             self._gate_revisions.clear()
             self._gate_sent_revisions.clear()
@@ -1291,11 +1301,13 @@ class MpRelay:
                 self._room_gates[key] = open_state
                 self._gate_sent_revisions[key] = self._world_revision + 1
         game_time = _as_float(message.get("game_time_sec"))
+        if game_time is not None and 0 <= game_time < 86400:
+            alone = len({other["player_id"] for other in self._clients.values() if other.get("player_id")}) == 1
+            self._clock.report(game_time, time.monotonic(), alone)
         state = {
             "schema": MP_SCHEMA, "type": "world_state", "world_id": world_id,
             "player_id": host_id, "selected_host_id": host_id, "epoch": self._world_epoch,
             "sequence": sequence, "received_ms": now_ms(),
-            "game_time_sec": game_time if game_time is not None and 0 <= game_time < 86400 else None,
             "metro_open": message.get("metro_open") if type(message.get("metro_open")) is bool else None,
             "events": world_events(message.get("events")),
             "signals": world_values(message.get("signals"), int),
@@ -1322,7 +1334,7 @@ class MpRelay:
 
     def world_state(self) -> dict[str, Any] | None:
         with self._lock:
-            return self._world
+            return self._world_now_locked()
 
     def roster(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -1438,6 +1450,7 @@ class MpRelay:
                 selected_host = self._selected_world_host_locked()
                 if player_id == previous_host and player_id != selected_host:
                     self._world_epoch += 1
+                    self._clock.new_admin(time.monotonic())
                     if self._world and selected_host:
                         # The room goes on: clocks keep running in every game
                         # and signals and gates stay until the new
@@ -1446,7 +1459,7 @@ class MpRelay:
                         self._world_full_revision = self._world_revision
                         self._world_frames.clear()
                         self._world = {**self._world, "player_id": selected_host, "selected_host_id": selected_host,
-                                       "epoch": self._world_epoch, "sequence": -1, "game_time_sec": None,
+                                       "epoch": self._world_epoch, "sequence": -1,
                                        "revision": self._world_revision}
                     else:
                         self._world = None
@@ -1456,10 +1469,11 @@ class MpRelay:
                             "type": "world_host",
                             "selected_host_id": selected_host,
                             "world_epoch": self._world_epoch,
-                            "world": self._world,
+                            "world": self._world_now_locked(),
                         }
                     )
                     if selected_host is None:
+                        self._clock.reset()
                         self._room_world_id = None
                         self._room_gates.clear()
                         self._gate_revisions.clear()
@@ -1856,7 +1870,7 @@ class MpClient:
                 self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
                 self._world_epoch = int(message.get("world_epoch") or 0)
                 if message.get("world"):
-                    self._world = {**message["world"], "received_ms": now_ms()}
+                    self._world = {**message["world"], "received_ms": now_ms(), "clock_received_ms": now_ms()}
                 for peer in message.get("peers") or []:
                     player_id = _as_str(peer.get("player_id"))
                     if player_id and player_id != self.player_id:
@@ -1872,7 +1886,8 @@ class MpClient:
                 epoch = int(message.get("world_epoch") or 0)
                 if epoch != self._world_epoch:
                     world = message.get("world")
-                    self._world = {**world, "received_ms": now_ms()} if isinstance(world, dict) else None
+                    self._world = ({**world, "received_ms": now_ms(), "clock_received_ms": now_ms()}
+                                   if isinstance(world, dict) else None)
                     self._world_epoch = epoch
                 changed = True
             elif kind == "world_state":
@@ -1886,7 +1901,11 @@ class MpClient:
                         message = {**message, **{key: {**(self._world.get(key) or {}), **(message.get(key) or {})}
                                                  for key in ("signals", "gates", "gate_revisions")}}
                         del message["base_revision"]
-                    self._world = {**message, "received_ms": self._world["received_ms"] if same_clock else now_ms()}
+                    # Gates of others come while the administrator is silent, too.
+                    # An older relay then repeats the time it was told last.
+                    old_time = same_clock and self._world.get("game_time_sec") == message.get("game_time_sec")
+                    self._world = {**message, "received_ms": self._world["received_ms"] if same_clock else now_ms(),
+                                   "clock_received_ms": self._world["clock_received_ms"] if old_time else now_ms()}
                     changed = True
             elif kind == "roster":
                 self._store_players_locked(message.get("players") or [])

@@ -172,3 +172,45 @@ assert(Math.abs(centers[0].x - expectedEast.x) < 1e-6);
 assert(Math.abs(centers[1].x - expectedNorth.x) < 1e-6);
 '''
     subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)
+
+
+def test_dashboard_tells_playable_parts_of_lines_apart() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; skipping the executable dashboard line test.")
+    root = Path(__file__).resolve().parents[1]
+    probe = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const start = script.indexOf("    const PLAYABLE_M");
+const end = script.indexOf("    function tooltipHtml(train)", start);
+assert(start >= 0 && end > start, "dashboard line helpers were not found");
+const mapData = JSON.parse(fs.readFileSync("data/prague_metro.json", "utf8"));
+const texts = [];
+const context = {
+  mapData,
+  canvas: { clientWidth: 1000, clientHeight: 800 },
+  toXY: (lon, lat) => ({ x: (lon - 14.45) * 71436, y: (lat - 50.08) * 110540 }),
+  project: (lon, lat) => ({ x: 500 + (lon - 14.45) * 2000, y: 400 - (lat - 50.08) * 3000 }),
+  ctx: { save() {}, restore() {}, beginPath() {}, rect() {}, fill() {}, stroke() {},
+    measureText: () => ({ width: 40 }), fillText(text) { texts.push(text); } },
+};
+vm.createContext(context);
+vm.runInContext(script.slice(start, end) + "globalThis.probe = { lineSections, drawLineLabels };", context);
+const parts = {};
+for (const line of mapData.metro_lines) {
+  parts[line.ref] = context.probe.lineSections(line);
+  context.probe.drawLineLabels(line, { mapBg: "#141414", label: "#dfe", closed: 0.4 });
+}
+// Line A: closed from Nemocnice Motol to Dejvická, then playable to the depot.
+assert.deepStrictEqual(Array.from(parts.A, part => part.playable), [false, true]);
+const border = parts.A[1].coordinates[0][0];
+assert(border > 14.38 && border < 14.394, String(border));
+assert.deepStrictEqual(Array.from(parts.B, part => part.playable), [false]);
+assert.deepStrictEqual(Array.from(parts.C, part => part.playable), [false]);
+assert.deepStrictEqual(texts, ["Linka A", "Linka A", "Linka B", "Linka B", "Linka C", "Linka C"]);
+'''
+    subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)

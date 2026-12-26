@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.29</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.30</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -14,7 +14,7 @@
       --muted: #9aa;
       --accent: #75AC40;
       --map-bg: #141414;
-      --map-other: #3a3a3a;
+      --map-closed: 0.38;
       --map-label: #dfe;
       --map-station: #ddd;
       --shadow: rgba(0,0,0,.35);
@@ -29,7 +29,7 @@
       --muted: #5c6570;
       --accent: #3f7d1f;
       --map-bg: #e7edf2;
-      --map-other: #8b949e;
+      --map-closed: 0.45;
       --map-label: #1d3b12;
       --map-station: #4b5563;
       --shadow: rgba(0,0,0,.08);
@@ -101,6 +101,10 @@
     canvas.dragging { cursor: grabbing; }
     .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
     .map-tools button { width: 32px; height: 32px; padding: 0; }
+    .map-legend { position: absolute; left: 10px; top: 10px; display: flex; gap: 14px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; pointer-events: none; }
+    .map-legend i { display: inline-block; width: 22px; height: 5px; margin-right: 6px; border-radius: 3px; background: linear-gradient(90deg, #75AC40 33%, #F5D30F 33% 66%, #E63323 66%); vertical-align: middle; }
+    .map-legend .playable { background: #75AC40; }
+    .map-legend .closed { height: 3px; opacity: var(--map-closed); }
     .map-hint { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; pointer-events: none; }
     .peer-list { display: flex; flex-direction: column; gap: 8px; }
     .peer { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel-2); }
@@ -135,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.29</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.30</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -171,6 +175,7 @@
       <div class="panel-body">
         <div class="map-wrap" id="mapWrap">
           <canvas id="map"></canvas>
+          <div class="map-legend"><span><i class="playable"></i>dostupné ve hře</span><span><i class="closed"></i>mimo hru</span></div>
           <div class="map-tools">
             <button type="button" id="zoomIn" title="Přiblížit">+</button>
             <button type="button" id="zoomOut" title="Oddálit">−</button>
@@ -329,7 +334,7 @@
       const styles = getComputedStyle(document.documentElement);
       return {
         mapBg: styles.getPropertyValue("--map-bg").trim(),
-        other: styles.getPropertyValue("--map-other").trim(),
+        closed: Number(styles.getPropertyValue("--map-closed")) || 0.4,
         label: styles.getPropertyValue("--map-label").trim(),
         station: styles.getPropertyValue("--map-station").trim(),
         text: styles.getPropertyValue("--muted").trim(),
@@ -450,7 +455,7 @@
       };
     }
 
-    function drawLine(coords, color, width) {
+    function drawLine(coords, color, width, cap = "round") {
       if (!coords || coords.length < 2) return;
       const margin = 64;
       const w = canvas.clientWidth;
@@ -477,7 +482,7 @@
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.lineJoin = "round";
-      ctx.lineCap = "round";
+      ctx.lineCap = cap;
       ctx.stroke();
     }
 
@@ -1284,8 +1289,12 @@
         }
       }
       for (const line of mapData.metro_lines || []) {
-        const dim = line.ref === "A" ? line.colour || "#75AC40" : colors.other;
-        drawLine(line.coordinates, dim, line.ref === "A" ? 5 : 3);
+        const sections = lineSections(line);
+        // Flat ends: round ones would overlap and show through.
+        ctx.globalAlpha = colors.closed;
+        for (const part of sections) if (!part.playable) drawLine(part.coordinates, line.colour, 4, "butt");
+        ctx.globalAlpha = 1;
+        for (const part of sections) if (part.playable) drawLine(part.coordinates, line.colour, 6);
       }
       for (const track of mapData.game_tracks || []) {
         drawLine(track.coordinates, "rgba(117, 172, 64, 0.55)", 1.4);
@@ -1294,10 +1303,12 @@
       for (const station of mapData.metro_stations || []) {
         const p = project(station.lon, station.lat);
         if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+        ctx.globalAlpha = stationPlayable(station) ? 1 : 0.6;
         ctx.beginPath();
         ctx.fillStyle = colors.station;
         ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
         ctx.fill();
+        ctx.globalAlpha = 1;
         if (station.name === "Depo Hostivař") {
           ctx.fillStyle = colors.label;
           ctx.fillText(station.name, p.x + 8, p.y - 8);
@@ -1323,9 +1334,109 @@
         ctx.fillStyle = "#2f6fb4";
         ctx.fillText(river.name || "řeka", p.x + 6, p.y - 6);
       }
+      for (const line of mapData.metro_lines || []) drawLineLabels(line, colors);
       for (const train of mapTrainGroups()) drawTrainGroup(train, colors);
       ctx.restore();
       if (mapPointer && !drag) updateHoverAt(mapPointer.x, mapPointer.y);
+    }
+
+    // A line of the real network belongs to the game where its stations and
+    // tracks do. Tracks of another line near an interchange do not count.
+    const PLAYABLE_M = 250;
+    let sectionsMap = null;
+    let sectionsByLine = new Map();
+    let stationsPlayable = new Map();
+
+    function isPlayable(lon, lat, lines) {
+      if (!(mapData.game_stations || []).some(station => (lines || []).includes(station.line))) return false;
+      const p = toXY(lon, lat);
+      return (mapData.game_tracks || []).some(track => (track.coordinates || []).some((coord, index, all) => {
+        const a = toXY(coord[0], coord[1]);
+        const next = all[index + 1];
+        const b = next ? toXY(next[0], next[1]) : a;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y) < PLAYABLE_M;
+      }));
+    }
+
+    // Drawn every frame, but the same for the whole map: worked out once.
+    function forCurrentMap() {
+      if (sectionsMap !== mapData) { sectionsMap = mapData; sectionsByLine = new Map(); stationsPlayable = new Map(); }
+    }
+
+    function stationPlayable(station) {
+      forCurrentMap();
+      if (!stationsPlayable.has(station)) {
+        stationsPlayable.set(station, isPlayable(station.lon, station.lat, station.lines));
+      }
+      return stationsPlayable.get(station);
+    }
+
+    function lineSections(line) {
+      forCurrentMap();
+      if (sectionsByLine.has(line)) return sectionsByLine.get(line);
+      const points = [];
+      (line.coordinates || []).forEach((to, index, all) => {
+        const from = all[index - 1];
+        if (!from) { points.push(to); return; }
+        const a = toXY(from[0], from[1]), b = toXY(to[0], to[1]);
+        const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 100));
+        for (let i = 1; i <= steps; i++) {
+          points.push([from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps]);
+        }
+      });
+      const sections = [];
+      for (const point of points) {
+        const playable = isPlayable(point[0], point[1], [line.ref]);
+        const last = sections[sections.length - 1];
+        if (last && last.playable === playable) { last.coordinates.push(point); continue; }
+        if (last) last.coordinates.push(point);
+        sections.push({ playable, coordinates: [point] });
+      }
+      sectionsByLine.set(line, sections);
+      return sections;
+    }
+
+    function drawLineLabels(line, colors) {
+      const sections = lineSections(line);
+      if (!sections.length) return;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const visible = p => p.x >= 0 && p.y >= 0 && p.x <= w && p.y <= h;
+      const place = (coord, playable) => ({ ...project(coord[0], coord[1]), playable });
+      const first = sections[0], last = sections[sections.length - 1];
+      let anchors = [place(first.coordinates[0], first.playable),
+        place(last.coordinates[last.coordinates.length - 1], last.playable)].filter(visible);
+      if (!anchors.length) {
+        // Both ends are out of view: label the part nearest to the centre.
+        const middle = p => Math.hypot(p.x - w / 2, p.y - h / 2);
+        anchors = sections.flatMap(part => part.coordinates.map(coord => place(coord, part.playable)))
+          .filter(visible).sort((a, b) => middle(a) - middle(b)).slice(0, 1);
+      }
+      const text = "Linka " + line.ref;
+      ctx.save();
+      ctx.font = "600 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const width = ctx.measureText(text).width + 14, height = 20;
+      for (const anchor of anchors) {
+        // Beside the end of the line, on its outer side.
+        const beside = (width / 2 + 13) * (anchor.x < w / 2 ? -1 : 1);
+        const x = Math.max(width / 2 + 4, Math.min(w - width / 2 - 4, anchor.x + beside));
+        const y = Math.max(height / 2 + 4, Math.min(h - height / 2 - 4, anchor.y + 9));
+        ctx.beginPath();
+        ctx.rect(x - width / 2, y - height / 2, width, height);
+        ctx.fillStyle = anchor.playable ? line.colour : colors.mapBg;
+        ctx.fill();
+        ctx.globalAlpha = anchor.playable ? 1 : Math.min(1, colors.closed * 1.6);
+        ctx.strokeStyle = line.colour;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = anchor.playable ? "#10200a" : colors.label;
+        ctx.fillText(text, x, y + 0.5);
+      }
+      ctx.restore();
     }
 
     function tooltipHtml(train) {

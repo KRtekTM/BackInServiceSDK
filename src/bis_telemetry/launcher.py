@@ -323,9 +323,11 @@ class LauncherApp(tk.Tk):
         self.train_collisions_check.pack(side="left")
         notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
         notice_group.grid(row=6, column=0, sticky="ew", padx=10, pady=(6, 0))
+        last_row = (len(NOTICE_LABELS) - 1) // 2
         for index, (kind, label) in enumerate(NOTICE_LABELS.items()):
             ttk.Checkbutton(notice_group, text=label, variable=self.notice_vars[kind], command=self._apply_notices).grid(
-                row=index // 2, column=index % 2, sticky="w", padx=8, pady=0
+                # Room below the last row, or its background covers the border.
+                row=index // 2, column=index % 2, sticky="w", padx=8, pady=(0, 6 if index // 2 == last_row else 0)
             )
         relay_btns = ttk.Frame(self.relay_group)
         relay_btns.grid(row=7, column=0, sticky="ew", padx=10, pady=8)

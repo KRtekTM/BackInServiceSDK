@@ -1,0 +1,53 @@
+import pytest
+
+from bis_telemetry.roomclock import RoomClock, difference
+
+
+def reports(clock, times, start=0.0, alone=False):
+    now = start
+    for seconds in times:
+        clock.report(seconds, now, alone)
+        now += 0.5
+    return now - 0.5
+
+
+def test_time_runs_on_while_the_administrator_is_paused():
+    clock = RoomClock()
+    assert clock.time(0) is None
+    now = reports(clock, [57600, 57600, 57601] + [57601] * 40)
+    assert clock.time(now) == pytest.approx(57600 + now)
+    assert clock.behind
+    # The administrator's game catches up and nothing jumps for the others.
+    clock.report(57600 + now, now + 0.5, False)
+    assert not clock.behind
+    assert abs(difference(clock.time(now + 0.5), 57600 + now)) <= 1
+
+
+def test_alone_the_administrator_may_stop_the_time():
+    clock = RoomClock()
+    now = reports(clock, [57601] * 40, alone=True)
+    assert clock.time(now) == 57601 and not clock.behind
+
+
+def test_a_new_choice_of_time_applies_to_the_room():
+    clock = RoomClock()
+    now = reports(clock, [57600, 57600, 57601])
+    clock.report(28800, now + 0.5, False)  # set in a running game
+    assert clock.time(now + 0.5) == 28800
+    clock.report(28800, now + 60, False)  # a map started again after the menu
+    assert clock.time(now + 60) == 28800 and not clock.behind
+
+
+def test_new_administrator_takes_over_the_running_time():
+    clock = RoomClock()
+    now = reports(clock, [57600, 57600, 57601])
+    clock.new_admin(now)
+    clock.report(57300, now + 0.5, False)
+    assert clock.time(now + 0.5) == pytest.approx(57601.5) and clock.behind
+
+
+def test_midnight():
+    clock = RoomClock()
+    now = reports(clock, [86399, 86399.5, 0, 0.5])
+    assert clock.time(now) == pytest.approx(0.5) and not clock.behind
+    assert difference(1, 86399) == 2

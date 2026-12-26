@@ -21,6 +21,7 @@ local CONTROLS = {
         open = "Open Door", close = "Close Door"},
 }
 local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
+local world_since = 0
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
 local signals, gates, signal_values, gate_values, changes, scan_index, sublevels
 local event_version = os.time() * 1000
@@ -203,18 +204,26 @@ local function update_gate(id, item, remote, revision, now, active)
     end
 end
 
-local function update_clock(state, now_wall)
-    if not belongs(clock) or type(state.game_time_sec) ~= "number" or type(state.received_ms) ~= "number"
-        or now_wall - state.received_ms > 2500 then return end
+local function update_clock(state, now_wall, own_time)
+    if not belongs(clock) or type(state.game_time_sec) ~= "number" or type(state.received_ms) ~= "number" then return end
+    -- The time of the room runs on while nothing new comes, but an older SDK
+    -- does not tell when it received it.
+    local at = state.clock_received_ms
+    if type(at) ~= "number" then
+        at = state.received_ms
+        if now_wall - at > 2500 then return end
+    end
     local span = ue.get(clock, "Current Time")
     local ticks = ue.get(span, "Ticks")
     if type(ticks) ~= "number" then return end
-    local seconds = state.game_time_sec + math.max(0, math.min(0.75, (now_wall - state.received_ms) / 1000))
+    -- The wall clock here has whole seconds only.
+    local seconds = state.game_time_sec + math.max(0, (now_wall - at) / 1000 + 0.5)
     local target = math.floor(seconds % 86400 * 1e7)
-    if math.abs((target - ticks + 43200 * 1e7) % (86400 * 1e7) - 43200 * 1e7) >= 2 * 1e7 then
+    if math.abs((target - ticks + 43200 * 1e7) % (86400 * 1e7) - 43200 * 1e7) >= 2.5 * 1e7 then
         pcall(function() span.Ticks = target end)
         ue.call(clock, "denni_doba_to_skyboxes")
     end
+    if own_time then return end
     if type(state.metro_open) == "boolean" and ue.get(clock, "isMetroOpen?") ~= state.metro_open then
         pcall(function() clock["isMetroOpen?"] = state.metro_open end)
     end
@@ -229,7 +238,7 @@ end
 
 function sync.tick(world, payload, now, now_wall, context, viewer)
     local key = ue.key(world)
-    if key ~= world_key then sync.reset(); world_key = key end
+    if key ~= world_key then sync.reset(); world_key, world_since = key, now_wall end
     local authority = payload.world_authority == true
     local state = type(payload.world) == "table" and payload.world or {}
     -- In a room this game reports itself even while the administrator is still
@@ -254,7 +263,14 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
         local desired = matching and type(state.gates) == "table" and state.gates or {}
         local revisions = matching and type(state.gate_revisions) == "table" and state.gate_revisions or {}
         for id, item in pairs(gates) do update_gate(id, item, desired[id], revisions[id], now, authority or matching) end
-        if not authority and matching then update_clock(state, now_wall) end
+        if matching and not authority then
+            update_clock(state, now_wall)
+        elseif matching and state.clock_behind == true and type(state.received_ms) == "number"
+            and state.received_ms > world_since + 2000 then
+            -- The administrator's game was paused and the room went on. What
+            -- the room said before this map began is not about this map.
+            update_clock(state, now_wall, true)
+        end
     end
     if not authority and matching then events.tick(world, context, state, viewer, now) end
     if now >= next_export then

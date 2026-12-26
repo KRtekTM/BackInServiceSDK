@@ -213,7 +213,7 @@ def test_relay_assigns_world_authority_to_first_connected_client() -> None:
         world = second.world_state()
         assert world is not None
         assert world["selected_host_id"] == "world-host"
-        assert world["game_time_sec"] == 57600.0
+        assert 57600.0 <= world["game_time_sec"] < 57604.0
         assert world["metro_open"] is True
 
         second.publish_world(
@@ -227,7 +227,7 @@ def test_relay_assigns_world_authority_to_first_connected_client() -> None:
         )
         time.sleep(0.35)
         assert first.world_state() is None
-        assert second.world_state()["game_time_sec"] == 57600.0
+        assert 57600.0 <= second.world_state()["game_time_sec"] < 57604.0
     finally:
         first.stop()
         second.stop()
@@ -841,20 +841,21 @@ def test_administrator_role_passes_to_longest_connected_player_without_a_time_ju
         assert third.world_state() is None  # the menu is not a place to synchronise
         first.publish_world({"epoch": first.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57600.0,
                              "signals": {"1": 3}, "gates": {}, "events": ["9", "5", "5", "ne platné", 7]})
-        wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57600.0)
+        wait_for(lambda: 57600.0 <= ((third.world_state() or {}).get("game_time_sec") or 0) < 57603.0)
 
         first.stop()
         wait_for(lambda: all((client.admin() or {}).get("name") == "Bára" for client in (second, third)))
         assert relay.admin() == {"player_id": "room-Bára", "name": "Bára"}
         wait_for(second.is_world_authority)
         assert not third.is_world_authority()
-        # Every clock keeps running until the new administrator reports a time.
-        assert (third.world_state() or {}).get("game_time_sec") in (None, 57600.0)
+        # The clock of the room runs on, whatever the new administrator's game shows.
+        assert 57600.0 <= third.world_state()["game_time_sec"] < 57605.0
         assert third.world_state()["events"] == ["5", "9"]
-        second.publish_world({"epoch": second.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57610.0,
+        second.publish_world({"epoch": second.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57500.0,
                               "signals": {"1": 4}, "gates": {}, "events": ["12"]})
-        wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57610.0)
-        assert third.world_state()["signals"] == {"1": 4}
+        wait_for(lambda: third.world_state()["signals"] == {"1": 4})
+        assert 57600.0 <= third.world_state()["game_time_sec"] < 57606.0
+        assert third.world_state()["clock_behind"] is True
         assert third.world_state()["events"] == ["12"]
     finally:
         for client in clients:

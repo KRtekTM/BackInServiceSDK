@@ -109,4 +109,30 @@ run({world_id = "Other", events = {}}, false)
 assert(exported:find('"events":["5","9"]', 1, true), "another map has its own events")
 run({world_id = "Metromap", events = {}}, false)
 assert(exported:find('"events":[]', 1, true) and flora.NAIspeed == 0, exported)
+
+-- The clock of the room.
+local time = object("GLOBAL_TIME_C", {["Current Time"] = {Ticks = 57601 * 1e7}, skies = 0})
+function time:GetWorld() return world end
+function time:denni_doba_to_skyboxes() self.skies = self.skies + 1 end
+actors.GLOBAL_TIME_C = {time}
+local function seconds() return time["Current Time"].Ticks / 1e7 end
+local function clock(state, authority)
+    state.world_id = "Metromap"
+    for _ = 1, 100 do -- long enough to find the clock
+        sync.tick(world, {world_authority = authority, world = state}, now, now)
+        now = now + 50
+    end
+end
+local at = now
+clock({game_time_sec = 57900, received_ms = at, clock_received_ms = at}, false)
+assert(math.abs(seconds() - 57905) < 3, "a guest follows the running room: " .. seconds())
+time["Current Time"].Ticks = 57601 * 1e7
+at = now
+clock({game_time_sec = 57900, received_ms = at, clock_received_ms = at}, true)
+assert(seconds() == 57601, "the administrator chooses the time")
+clock({game_time_sec = 57900, received_ms = at, clock_received_ms = at, clock_behind = true}, true)
+assert(seconds() > 57900, "after a pause the administrator catches up")
+time["Current Time"].Ticks = 57601 * 1e7
+clock({game_time_sec = 57900, received_ms = now - 60000}, false)
+assert(seconds() == 57601, "an old message of an older SDK is not used")
 io.write("BisGhost world harness passed\n")
