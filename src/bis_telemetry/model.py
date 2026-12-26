@@ -226,7 +226,11 @@ class ConsistVehicle:
     map_lat: float | None = None
     rotation: Vec3 = field(default_factory=Vec3)
     headlights_on: bool | None = None
+    headlight_state: int | None = None
+    tail_lights_on: bool | None = None
     saloon_light_on: bool | None = None
+    cab_light_on: bool | None = None
+    vehicle_number: str | None = None
     destination: str | None = None
     route_code: str | None = None
     render_position: Vec3 = field(default_factory=Vec3)
@@ -249,7 +253,11 @@ class ConsistVehicle:
             map_lat=_as_float(raw.get("map_lat")),
             rotation=Vec3.from_dict(raw.get("rotation")),
             headlights_on=_as_bool(raw.get("headlights_on")),
+            headlight_state=_as_int(raw.get("headlight_state")),
+            tail_lights_on=_as_bool(raw.get("tail_lights_on")),
             saloon_light_on=_as_bool(raw.get("saloon_light_on")),
+            cab_light_on=_as_bool(raw.get("cab_light_on")),
+            vehicle_number=_as_str(raw.get("vehicle_number")),
             destination=_as_str(raw.get("destination")),
             route_code=_as_str(raw.get("route_code")),
             render_position=Vec3.from_dict(raw.get("render_position")),

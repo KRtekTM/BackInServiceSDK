@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.25
+# Back in Service neoficiální komunitní SDK 25714832.0.2.26
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.25`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.26`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -155,9 +155,9 @@ python -m bis_telemetry mp-relay
 python -m bis_telemetry --source ue4ss serve --mp --name strojvedouci
 ```
 
-Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek atomicky přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json` (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použijte u všech hráčů stejnou verzi SDK i obou modů.
+Stav relace je na `http://127.0.0.1:27100/mp`. Most předává `BisGhost` poslední snímek přes `%LOCALAPPDATA%\BackInServiceSDK\mp_remote.json`; soubor přepisuje na místě a číslo snímku na začátku i na konci hlídá, že hra nečte rozepsaná data (`BIS_MP_REMOTE_FILE` nastaví jinou cestu). Starý režim named pipe lze výslovně zapnout přes `BIS_MP_REMOTE_PIPE`; výchozí soubor nečeká v herním vlákně na odpověď Pythonu. Na jednom počítači musí mít klienti různá `--name`, protože podle něj ukládají ID hráče. Pro synchronizaci světa a nové vizuální hodnoty použijte u všech hráčů stejnou verzi SDK i obou modů.
 
-Relay lze spustit s volbami `--disable-ai-trains` a `--train-collisions`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky** a **Zapnout kolize souprav**. První možnost odfiltruje z multiplayer dat nezatažené AI vlaky, druhá zapne kolize vykreslených vzdálených souprav s herním světem. V horním levém rohu hry zobrazuje `BisGhost` text `SDK připojeno | telemetrie, multiplayer`; zobrazuje jen právě běžící režimy.
+Relay lze spustit s volbami `--disable-ai-trains` a `--train-collisions`; v launcheru jsou k dispozici přepínače **Vypnout AI vlaky** a **Zapnout kolize souprav**. První možnost u všech hráčů pozastaví výjezdy AI vlaků a už jedoucí AI vlaky odstraní (kromě toho, ve kterém hráč právě jede); po vypnutí volby se provoz obnoví. Druhá zapne kolize vzdálených souprav do 80 m od kamery, takže jimi hráč neprojde. V levém horním rohu hry zobrazuje `BisGhost` malý text `SDK běží: telemetrie + multiplayer`; vypisuje jen právě běžící části, takže funguje i se samotnou telemetrií. Jména hráčů se kreslí nad postavou nebo soupravou do vzdálenosti 400 m a podporují českou diakritiku.
 
 Instalace `BisGhost`: v ovládacím okně zaškrtněte multiplayer ghost a nainstalujte UE4SS. Pak spusťte hru, relay a webserver s připojeným klientem.
 
@@ -170,11 +170,11 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 50× za sekundu a relay nahrazuje čekající pozice čerstvějšími, přitom zachovává potřebný plný snímek. `BisGhost` používá krátkou rezervu podle intervalu vzorků (35–85 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
+Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 30× za sekundu, mezi plnými snímky jen změněné hodnoty, a relay nahrazuje čekající pozice čerstvějšími. Vzdáleným hráčům posílá polohu méně často, takže i plná místnost s 35 hráči zůstává plynulá. `BisGhost` používá krátkou rezervu podle intervalu vzorků a zpoždění sítě (35–170 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
 
-Každý vůz používá skutečné herní modely vybrané podle třídy a role. Vzory se sestavují po částech a podle vzdálenosti se přidávají detailní díly, světla a čitelné cedule. Kopie nemá AI ani kolizi. Pokud vzor ještě není načtený, vůz počká na skutečný model. Postava má herní skeletální model a vlastní průběžně aktualizovanou polohu; v kabině využívá pozici strojvedoucího z herního vzoru, je-li k dispozici.
+Každý vůz používá skutečné herní modely vybrané podle třídy a role. Vzory se sestavují po částech a podle vzdálenosti se přidávají detailní díly, světla a čitelné cedule. Světlomety, koncová světla, osvětlení salonu a kabiny, dveře, cíl, číslo pořadí i evidenční číslo se řídí skutečným stavem vozu u jeho hráče. Kopie nemá AI a bez zapnuté volby ani kolizi. Pokud vzor ještě není načtený, vůz počká na skutečný model. Postava má herní skeletální model a vlastní průběžně aktualizovanou polohu; v kabině využívá pozici strojvedoucího z herního vzoru, je-li k dispozici.
 
-S oběma mody a zdrojem `ue4ss` přebírají hráči na stejné mapě herní čas a návěstidla od prvního připojeného hráče. Změny podporovaných hermetických vrat a dveří s visacím zámkem posílá do společného stavu kterýkoliv hráč. Stav zůstává v relaci pro pozdější příchody; každý klient ho použije na načtené objekty dané mapy.
+S oběma mody a zdrojem `ue4ss` přebírají hráči na stejné mapě herní čas a návěstidla od správce místnosti. Tím je první připojený hráč; když odejde, role přejde na nejdéle připojeného ze zbylých a čas běží dál bez skoku. Čas v herním menu nastavuje jen správce, ostatním se volba uzamkne a menu jim to vysvětlí. Dashboard ukazuje, kdo je správcem. Otevření a zavření vrat depa, protipovodňových (hermetických) vrat v tunelech, dveří a branek posílá do společného stavu kterýkoliv hráč. Výhybky se nesynchronizují, protože místní AI vlaky mají v každém světě vlastní jízdní cesty. Stav zůstává v relaci pro pozdější příchody; každý klient ho použije na načtené objekty dané mapy.
 
 ## Ověření
 

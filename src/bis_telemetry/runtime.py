@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import socket
-import threading
 import urllib.error
 import urllib.request
 from typing import Any
@@ -10,10 +9,11 @@ from typing import Any
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, MP_SCHEMA
 from .install import inspect_install
 from .live import find_shipping_pid
-from .mp import MP_GHOST_INTERVAL_S, GhostFeed, MpRelay, MpSession
+from .mp import MpRelay, MpSession, StatusFeed, mark_admin
 from .nickname import default_player_name
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, Ue4ssSource
+from .wire import with_map_coordinates
 
 
 def port_open(host: str, port: int) -> bool:
@@ -66,9 +66,7 @@ class BridgeRuntime:
         self.source = None
         self.relay: MpRelay | None = None
         self.owns_relay = False
-        self._ghost_feed: GhostFeed | None = None
-        self._ghost_stop = threading.Event()
-        self._ghost_thread: threading.Thread | None = None
+        self._status_feed: StatusFeed | None = None
 
     @property
     def running(self) -> bool:
@@ -114,6 +112,8 @@ class BridgeRuntime:
                 demo=demo,
                 track_world=getattr(reader_source, "world_on_spline", None),
             )
+            # The session takes over the same feed file.
+            self._stop_status_feed()
             session.start()
             reader = session.latest
         store = TelemetryStore(reader)
@@ -128,6 +128,7 @@ class BridgeRuntime:
                 reader_source.close()
             if started_relay:
                 self.stop_relay()
+            self._update_status_feed()
             raise RuntimeError(f"Webserver se nepodařilo spustit: {exc}") from exc
         bound_host, bound_port = httpd.server_address[:2]
         self.host = str(bound_host)
@@ -137,8 +138,7 @@ class BridgeRuntime:
         self.store = store
         self.session = session
         self.source = reader_source
-        if session is None and self.relay is not None:
-            self._start_relay_ghost_feed()
+        self._update_status_feed()
         return kind
 
     def stop(self) -> None:
@@ -150,11 +150,11 @@ class BridgeRuntime:
         self.store = None
         self.session = None
         self.source = None
-        self._stop_relay_ghost_feed()
         if store:
             store.stop()
         if session:
             session.stop()
+        self._update_status_feed()
         if source is not None and hasattr(source, "close"):
             source.close()
         if httpd:
@@ -183,52 +183,29 @@ class BridgeRuntime:
             raise RuntimeError(f"Relay se nepodařilo spustit na {host}:{port}: {exc}") from exc
         self.relay = relay
         self.owns_relay = True
-        if self.running and self.session is None:
-            self._start_relay_ghost_feed()
+        self._update_status_feed()
 
     def stop_relay(self) -> None:
         relay = self.relay if self.owns_relay else None
         self.relay = None
         self.owns_relay = False
-        if self.session is None:
-            self._stop_relay_ghost_feed()
+        self._update_status_feed()
         if relay:
             relay.stop()
 
-    def _start_relay_ghost_feed(self) -> None:
-        if self._ghost_feed is not None:
-            return
-        self._ghost_feed = GhostFeed()
-        self._ghost_feed.start()
-        self._ghost_stop.clear()
-        self._ghost_thread = threading.Thread(
-            target=self._publish_relay_remote_state,
-            daemon=True,
-        )
-        self._ghost_thread.start()
+    def _update_status_feed(self) -> None:
+        """Feed the in-game overlay whenever no multiplayer session does it."""
+        needed = self.session is None and (self.running or self.relay is not None)
+        if not needed:
+            self._stop_status_feed()
+        elif self._status_feed is None:
+            self._status_feed = StatusFeed(lambda: self.running, lambda: self.relay)
+            self._status_feed.start()
 
-    def _stop_relay_ghost_feed(self) -> None:
-        self._ghost_stop.set()
-        thread = self._ghost_thread
-        self._ghost_thread = None
-        if thread is not None:
-            thread.join()
-        if self._ghost_feed is not None:
-            self._ghost_feed.stop()
-            self._ghost_feed = None
-
-    def _publish_relay_remote_state(self) -> None:
-        while not self._ghost_stop.is_set():
-            relay, feed = self.relay, self._ghost_feed
-            if relay is None or feed is None:
-                break
-            feed.publish(
-                relay.peer_states(),
-                relay.world_state(),
-                modes={"telemetry": self.running, "multiplayer": True},
-                config=relay.config(),
-            )
-            self._ghost_stop.wait(MP_GHOST_INTERVAL_S)
+    def _stop_status_feed(self) -> None:
+        if self._status_feed is not None:
+            self._status_feed.stop()
+            self._status_feed = None
 
     @property
     def relay_running(self) -> bool:
@@ -259,10 +236,11 @@ class BridgeRuntime:
         payload["relay_listen_host"] = None if self.relay is None else self.relay.host
         payload["relay_listen_port"] = None if self.relay is None else self.relay.port
         if self.relay is not None:
+            payload["admin"] = self.relay.admin() or payload.get("admin")
             if self.session is None:
-                payload["peers"] = self.relay.peer_states()
+                payload["peers"] = [with_map_coordinates(peer) for peer in self.relay.peer_states()]
             payload["players"] = self._players_from_relay(payload)
-        return payload
+        return mark_admin(payload)
 
     def _players_from_relay(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
         self_id = payload.get("player_id")

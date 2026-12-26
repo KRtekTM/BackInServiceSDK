@@ -50,6 +50,15 @@ function ue.key(object)
     return ue.result(object, "GetAddress") or tostring(object)
 end
 
+-- GetWorld follows the outer chain, which for an actor in a streamed sublevel
+-- (the depot, for example) ends in that sublevel's own package world. The
+-- level knows the world it is really playing in.
+function ue.world(actor)
+    local owner = ue.get(ue.result(actor, "GetOuter"), "OwningWorld")
+    if ue.valid(owner) then return owner end
+    return ue.result(actor, "GetWorld")
+end
+
 function ue.find_first(class)
     local ok, actor = pcall(FindFirstOf, class)
     return ok and ue.valid(actor) and actor or nil
@@ -92,7 +101,15 @@ function ue.move(slot, pose)
         and math.abs(motion.angle_delta(pose.rotation.yaw, old.rotation.yaw)) < 0.05
         and math.abs(motion.angle_delta(pose.rotation.pitch, old.rotation.pitch)) < 0.05
         and math.abs(motion.angle_delta(pose.rotation.roll, old.rotation.roll)) < 0.05 then return end
-    local ok, moved = ue.call(slot.actor, "K2_SetActorLocationAndRotation", ue.xyz(pose.point), ue.pyr(pose.rotation), false, {}, true)
+    -- Five times cheaper than K2_SetActorLocationAndRotation, whose hit result
+    -- has to be converted for Lua on every call. But it refuses a place where
+    -- a colliding part touches anything, which would freeze the car.
+    local ok, moved
+    if slot.collision then
+        ok, moved = ue.call(slot.actor, "K2_SetActorLocationAndRotation", ue.xyz(pose.point), ue.pyr(pose.rotation), false, {}, true)
+    else
+        ok, moved = ue.call(slot.actor, "K2_TeleportTo", ue.xyz(pose.point), ue.pyr(pose.rotation))
+    end
     if ok and moved ~= false then slot.pose = pose end
 end
 

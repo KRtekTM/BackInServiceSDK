@@ -17,16 +17,27 @@ from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str
 from .ipc import RemotePipeServer
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
+from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
 
 PEER_STALE_S = 3.0
 MAX_LINE_BYTES = 1_000_000
-# 50 Hz dynamic updates while moving; stationary peers only need a heartbeat.
-# Receivers interpolate/extrapolate between these samples, so the rate does
-# not have to match the display refresh rate.
+# The session samples the game at 50 Hz and sends the newest sample at 30 Hz.
+# Receivers interpolate between timestamped samples, so the rate does not have
+# to match the display refresh rate.
 MP_STATE_INTERVAL_S = 0.02
-MP_KEYFRAME_INTERVAL_S = 0.5
+MP_SEND_INTERVAL_S = 1 / 30
+MP_KEYFRAME_INTERVAL_S = 2.0
 MP_STATIONARY_HEARTBEAT_S = 0.25
 MP_CLIENT_IO_POLL_S = 0.005
+# The relay forwards everything that is new in one message per recipient.
+MP_RELAY_FLUSH_S = 0.016
+# How often a recipient gets a player, by distance. Ghosts are drawn up to
+# 1.35 km away; farther players only move on the dashboard map.
+MP_NEAR_CM, MP_VISIBLE_CM = 60_000.0, 200_000.0
+MP_VISIBLE_INTERVAL_S = 0.095
+MP_FAR_INTERVAL_S = 0.33
+# The main menu runs a map of its own; it is never the world of the room.
+MENU_WORLDS = {"StartMenu"}
 MP_GHOST_INTERVAL_S = 1 / 60
 MP_WORLD_INTERVAL_S = 0.15
 MAX_WORLD_OBJECTS = 4096
@@ -34,7 +45,9 @@ MAX_RELAY_OUTBOUND_BYTES = 4_000_000
 DEMO_OFFSET_CM = 4500.0
 DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
 DEMO_ECS_CAR_COUNT = 3
-DEMO_ECS_CAR_SPACING_CM = 1950.0
+DEMO_ECS_CAR_SPACING_CM = 2050.0
+BOGIE_SPACING_CM = 1320.0
+BODY_ABOVE_TRACK_CM = 15.0
 
 
 def now_ms() -> int:
@@ -80,7 +93,11 @@ def consist_vehicle_state(item: ConsistVehicle) -> dict[str, Any]:
         "left_door_open": item.left_door_open,
         "right_door_open": item.right_door_open,
         "headlights_on": item.headlights_on,
+        "headlight_state": item.headlight_state,
+        "tail_lights_on": item.tail_lights_on,
         "saloon_light_on": item.saloon_light_on,
+        "cab_light_on": item.cab_light_on,
+        "vehicle_number": item.vehicle_number,
         "destination": item.destination,
         "route_code": item.route_code,
         "position": vec_dict(item.position),
@@ -125,7 +142,7 @@ def clock_time_seconds(value: Any) -> float | None:
 
 def world_state_payload(snapshot: TelemetrySnapshot, player_id: str, sequence: int, epoch: int) -> dict[str, Any] | None:
     game_time = clock_time_seconds(snapshot.clock.current_time)
-    if game_time is None and not snapshot.world_id:
+    if snapshot.world_id in MENU_WORLDS or (game_time is None and not snapshot.world_id):
         return None
     return {
         "schema": MP_SCHEMA,
@@ -197,6 +214,7 @@ def extract_local_state(
             "left_door_open": train.left_door_open,
             "right_door_open": train.right_door_open,
             "headlights_on": train.headlights_on,
+            "headlight_state": train.headlight_state,
             "direction_smer1": train.direction_smer1,
             "station_id": train.station_id,
             "wagon_count": train.wagon_count,
@@ -224,13 +242,14 @@ def extract_local_state(
 _TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "route_code", "wagon_count")
 _TRAIN_DYNAMIC_KEYS = (
     "speed", "speed_cm_s", "speed_limit", "door_open", "left_door_open", "right_door_open",
-    "headlights_on", "direction_smer1", "station_id", "spline_name", "spline_length_front",
+    "headlights_on", "headlight_state", "direction_smer1", "station_id", "spline_name", "spline_length_front",
     "wheel_distance_front", "position", "world_position", "rotation", "render_position", "render_rotation", "map_lon", "map_lat",
 )
-_CAR_STATIC_KEYS = ("name", "class_name", "role", "train_type", "possessed", "destination", "route_code")
+_CAR_STATIC_KEYS = ("name", "class_name", "role", "train_type", "possessed", "destination", "route_code", "vehicle_number")
 _CAR_DYNAMIC_KEYS = (
     "position", "world_position", "map_lon", "map_lat", "rotation", "render_position", "render_rotation",
-    "left_door_open", "right_door_open", "headlights_on", "saloon_light_on",
+    "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on", "saloon_light_on",
+    "cab_light_on",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
 _PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation")
@@ -366,6 +385,18 @@ def _track_world_xyz(
     return point
 
 
+def _car_pose_on_track(
+    front: tuple[float, float, float | None], back: tuple[float, float, float | None]
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Body centre and map-space rotation of a car standing on two track points."""
+    front_z, back_z = front[2] or 0.0, back[2] or 0.0
+    dx, dy, dz = front[0] - back[0], front[1] - back[1], front_z - back_z
+    return (
+        {"x": (front[0] + back[0]) / 2, "y": (front[1] + back[1]) / 2, "z": (front_z + back_z) / 2 + BODY_ABOVE_TRACK_CM},
+        {"x": math.degrees(math.atan2(dz, math.hypot(dx, dy))), "y": math.degrees(math.atan2(dy, dx)), "z": 0.0},
+    )
+
+
 def demo_peer_state(
     local: dict[str, Any],
     now: float | None = None,
@@ -403,7 +434,10 @@ def demo_peer_state(
     train["class_name"] = DEMO_ECS_CLASS
     train["wagon_count"] = DEMO_ECS_CAR_COUNT
     train["destination"] = train.get("destination") or "Depo"
-    rotation = dict(train.get("rotation") or {})
+    # "rotation" is the game's Move_Train_rotator, which is not a map heading.
+    # The rendered body is; without a live game only the former exists.
+    rendered = train.get("render_rotation") or {}
+    rotation = dict(rendered if rendered.get("y") is not None else train.get("rotation") or {})
     yaw = _as_float(rotation.get("y")) or 0.0
     radians = yaw * 3.141592653589793 / 180.0
     spacing_direction = -1.0
@@ -429,6 +463,20 @@ def demo_peer_state(
                 placed[2],
             )
         car_map = world_to_lonlat(car_world[0], car_world[1]) if car_world is not None else None
+        render_position = None if car_world is None else {"x": car_world[0], "y": car_world[1], "z": car_world[2]}
+        render_rotation = dict(rotation)
+        rear = None
+        if car_distance is not None and car_world is not None:
+            rear = _track_world_xyz(track_world, spline_name, car_distance + spacing_direction * BOGIE_SPACING_CM)
+        if rear is not None and rear[:2] != car_world[:2]:
+            render_position, render_rotation = _car_pose_on_track(car_world, rear)
+        if index == DEMO_ECS_CAR_COUNT - 1:
+            # The rear cab faces the other way.
+            render_rotation = {
+                "x": -(_as_float(render_rotation.get("x")) or 0.0),
+                "y": ((_as_float(render_rotation.get("y")) or 0.0) + 360.0) % 360.0 - 180.0,
+                "z": -(_as_float(render_rotation.get("z")) or 0.0),
+            }
         demo_consist.append(
             {
                 "name": f"DEMO_ECS_{index + 1}",
@@ -444,9 +492,21 @@ def demo_peer_state(
                 },
                 "map_lon": None if car_map is None else car_map[0],
                 "map_lat": None if car_map is None else car_map[1],
-                "rotation": rotation,
+                "rotation": render_rotation,
+                "headlights_on": index == 0,
+                "headlight_state": 1 if index == 0 else 0,
+                "tail_lights_on": index == DEMO_ECS_CAR_COUNT - 1,
+                "saloon_light_on": True,
+                "cab_light_on": False,
+                "vehicle_number": str(9001 + index),
+                "destination": train["destination"],
+                "route_code": train.get("route_code"),
+                "render_position": render_position or {"x": None, "y": None, "z": None},
+                "render_rotation": render_rotation,
             }
         )
+    for key in ("rotation", "render_position", "render_rotation"):
+        train[key] = demo_consist[0][key]
     return {
         "schema": MP_SCHEMA,
         "type": "state",
@@ -475,6 +535,10 @@ def player_record(
     payload = state or {}
     train = payload.get("train") or {}
     consist = payload.get("consist") or []
+    map_lon, map_lat = train.get("map_lon"), train.get("map_lat")
+    if map_lon is None:
+        world = train.get("world_position") or {}
+        map_lon, map_lat = world_to_lonlat(world.get("x"), world.get("y")) or (None, None)
     wagon_count = train.get("wagon_count")
     if wagon_count is None and consist:
         wagon_count = len(consist)
@@ -499,8 +563,8 @@ def player_record(
             "direction_smer1": train.get("direction_smer1"),
             "wagon_count": wagon_count,
             "consist_id": train.get("consist_id"),
-            "map_lon": train.get("map_lon"),
-            "map_lat": train.get("map_lat"),
+            "map_lon": map_lon,
+            "map_lat": map_lat,
             "world_position": train.get("world_position"),
             "rotation": train.get("rotation"),
         },
@@ -540,6 +604,21 @@ def decode_message(line: bytes) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def mark_admin(payload: dict[str, Any]) -> dict[str, Any]:
+    """Tells the dashboard which of the listed players runs the room."""
+    admin_id = (payload.get("admin") or {}).get("player_id")
+    payload["players"] = [{**player, "admin": bool(admin_id) and player.get("player_id") == admin_id}
+                          for player in payload["players"]]
+    return payload
+
+
+def room_info(admin: dict[str, Any] | None, own_id: str | None = None) -> dict[str, Any] | None:
+    """Who runs the room, for the in-game menu. ``None`` outside a room."""
+    if not admin:
+        return None
+    return {"admin": admin["player_id"] == own_id, "admin_name": admin.get("name")}
+
+
 class GhostFeed:
     """Latest render snapshot. The default file never waits on a pipe writer in Unreal's tick."""
 
@@ -550,6 +629,78 @@ class GhostFeed:
         self._last_signature: tuple[Any, ...] | None = None
         self._next_heartbeat = 0.0
         self._peer_rows: dict[str, tuple[tuple[Any, ...], bytes]] = {}
+        self._file: Any = None
+
+    def _write(self, body: bytes) -> None:
+        """Overwrite the snapshot in place, through a file that stays open.
+
+        Replacing the file 60 times a second made Windows (and antivirus) open
+        a new file on the game's thread every frame, 3 ms on average and up to
+        20 ms. The same frame number at both ends tells the reader that it did
+        not catch a half-written snapshot.
+        """
+        frame = str(time.monotonic_ns()).encode("ascii")
+        data = b'{"frame":' + frame + b"," + body[1:] + b'\n],"frame_end":' + frame + b"}\n"
+        fresh = self._file is None
+        if fresh:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.path.exists():
+                self.path.touch()
+            if os.name == "nt":
+                # "Temporary" keeps the contents in memory. Otherwise a flush to
+                # the disk blocks the game's read for tens of milliseconds.
+                import ctypes
+
+                ctypes.windll.kernel32.SetFileAttributesW(str(self.path), 0x100)
+            self._file = open(self.path, "r+b", buffering=0)
+        try:
+            size = 0 if fresh else os.fstat(self._file.fileno()).st_size
+            self._file.seek(0)
+            self._file.write(data.ljust(size))
+            if fresh:
+                self._file.truncate()
+        except OSError:
+            self._close()
+            raise
+
+    def _close(self) -> None:
+        if self._file is not None:
+            self._file.close()
+            self._file = None
+
+    @staticmethod
+    def _row(peer: dict[str, Any]) -> bytes:
+        """One peer as a line: named values, then everything that changes with movement as numbers.
+
+        ``motion`` is seq, timestamp_ms, avatar_timestamp_ms, received_ms and
+        then x, y, z, pitch, yaw, roll of the walking player and of every car;
+        1e9 stands for unknown. The game parses it far faster than objects,
+        and the named part rarely differs from the previous line.
+        """
+
+        def number(value: Any) -> str:
+            known = isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            return "1e9" if not known else str(value) if isinstance(value, int) else repr(round(value, 3))
+
+        def pose(entity: Any) -> list[str]:
+            position, rotation = (entity or {}).get("world_position") or {}, (entity or {}).get("rotation") or {}
+            return [number(position.get(axis)) for axis in "xyz"] + [number(rotation.get(axis)) for axis in "xyz"]
+
+        def named(entity: Any) -> dict[str, Any]:
+            return {key: value for key, value in (entity or {}).items()
+                    if key not in ("world_position", "rotation") and value is not None}
+
+        measured = any((car.get("world_position") or {}).get("x") is not None for car in peer.get("consist") or [])
+        numbers = [number(peer.get(key)) for key in ("seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms")]
+        numbers += pose(peer.get("player_avatar"))
+        for car in peer.get("consist") or []:
+            numbers += pose(car)
+        head = {"player_id": peer.get("player_id"), "name": peer.get("name"), "world_id": peer.get("world_id"),
+                # Only a consist without measured cars is placed by the train.
+                "train": named(peer.get("train")) if measured else peer.get("train"),
+                "consist": [named(car) for car in peer.get("consist") or []],
+                "player_avatar": named(peer.get("player_avatar"))}
+        return encode_message(head)[:-2] + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
 
     @staticmethod
     def _pose(entity: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -567,9 +718,21 @@ class GhostFeed:
             self.pipe.start()
         self.publish([])
 
+    def foreign_session_active(self) -> bool:
+        """Whether another SDK process is feeding multiplayer into this file."""
+        try:
+            with open(self.path, "rb") as file:
+                header = file.read(4096).split(b"\n", 1)[0]
+            payload = json.loads(header.removesuffix(b',"peers":[').removesuffix(b',"world":') + b"}")
+        except (OSError, ValueError):
+            return False
+        return (payload.get("writer") != os.getpid() and bool((payload.get("modes") or {}).get("multiplayer"))
+                and now_ms() - int(payload.get("generated_ms") or 0) < 2500)
+
     def stop(self) -> None:
         self._last_signature = None
         self.publish([])
+        self._close()
         if self.pipe:
             self.pipe.stop()
 
@@ -580,6 +743,7 @@ class GhostFeed:
         authority: bool = False,
         modes: dict[str, bool] | None = None,
         config: dict[str, bool] | None = None,
+        room: dict[str, Any] | None = None,
     ) -> None:
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
                                  peer.get("received_ms"), peer.get("connected")) for peer in peers)
@@ -591,6 +755,7 @@ class GhostFeed:
             authority,
             mode_payload,
             config_payload,
+            room,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -608,42 +773,93 @@ class GhostFeed:
             render_peer = _pick(peer, ("player_id", "name", "seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms", "world_id"))
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
-                "headlights_on", "destination", "route_code", "evc", "left_door_open", "right_door_open",
+                "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",
             ))
             render_peer["consist"] = [
                 self._pose(car, ("class_name", "name", "role", "possessed",
-                            "left_door_open", "right_door_open", "headlights_on", "saloon_light_on", "destination", "route_code"))
+                            "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on",
+                            "saloon_light_on", "cab_light_on", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
             render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:
-                rows[player_id] = (peer_signature, encode_message(render_peer).rstrip(b"\n"))
+                rows[player_id] = (peer_signature, self._row(render_peer))
         self._peer_rows = rows
         payload = {
             "schema": MP_SCHEMA,
             "generated_ms": now_ms(),
-            "world": world,
+            "writer": os.getpid(),
             "world_authority": authority,
             "modes": mode_payload,
             "config": config_payload,
+            "room": room,
         }
         try:
             if self.pipe:
-                self.pipe.publish({**payload, "peers": render_peers})
+                self.pipe.publish({**payload, "world": world, "peers": render_peers})
             else:
-                # Still ordinary JSON. One peer per line lets Lua reuse the
-                # decoded rows of peers that did not send a new sample.
-                header = encode_message(payload)[:-2] + b',"peers":[\n'
-                data = header + b",\n".join(row for _, row in rows.values()) + b"\n]}\n"
-                _replace_remote_file(data, self.path)
+                # Still ordinary JSON. The world and every peer have a line
+                # of their own, so Lua decodes only the lines that changed.
+                header = (encode_message(payload)[:-2] + b',"world":\n'
+                          + encode_message(world)[:-1] + b',"peers":[\n')
+                data = header + b",\n".join(row for _, row in rows.values())
+                self._write(data)
         except OSError:
-            # On Windows an atomic replace can race the reader's brief open.
-            # Keep the previous complete snapshot and retry on the next tick.
+            # The file can be briefly locked; retry on the next tick.
             return
         self._last_signature = signature
         self._next_heartbeat = now + 0.5
+
+
+class StatusFeed:
+    """Tells the in-game overlay what runs when there is no local multiplayer session.
+
+    With a relay it also passes on the players connected to it, so the hosting
+    player sees them. It never replaces a fresh multiplayer feed written by
+    another SDK process on this computer.
+    """
+
+    def __init__(self, telemetry: Callable[[], bool], relay: Callable[[], MpRelay | None], path: Path | None = None) -> None:
+        self._telemetry = telemetry
+        self._relay = relay
+        self._feed = GhostFeed(path)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+
+    def start(self) -> None:
+        if self._feed.pipe:
+            self._feed.pipe.start()
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+        if self._feed.pipe or not self._feed.foreign_session_active():
+            self._feed.stop()
+
+    def _loop(self) -> None:
+        next_check, foreign = 0.0, False
+        while not self._stop.is_set():
+            relay = self._relay()
+            now = time.monotonic()
+            if now >= next_check:
+                next_check = now + 0.25
+                foreign = self._feed.pipe is None and self._feed.foreign_session_active()
+            if foreign:
+                pass
+            elif relay is not None:
+                self._feed.publish(
+                    relay.peer_states(),
+                    relay.world_state(),
+                    modes={"telemetry": self._telemetry(), "multiplayer": True},
+                    config=relay.config(),
+                    room=room_info(relay.admin()),
+                )
+            else:
+                self._feed.publish([], modes={"telemetry": self._telemetry(), "multiplayer": False})
+            self._stop.wait(MP_GHOST_INTERVAL_S if relay is not None and not foreign else 0.25)
 
 
 class LineBuffer:
@@ -704,16 +920,21 @@ class MpRelay:
         self._room_world_id: str | None = None
         self._room_gates: dict[str, bool] = {}
         self._gate_revisions: dict[str, int] = {}
+        self._signal_revisions: dict[str, int] = {}
+        self._gate_sent_revisions: dict[str, int] = {}
+        self._world_full_revision = 0
+        self._world_frames: dict[int, bytes] = {}
+        self._state_no = 0
 
     def start(self) -> None:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((self.host, self.port))
         sock.listen(64)
-        sock.settimeout(0.3)
+        sock.setblocking(False)
         self._sock = sock
         self.port = sock.getsockname()[1]
-        self._thread = threading.Thread(target=self._accept_loop, daemon=True)
+        self._thread = threading.Thread(target=self._io_loop, daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -733,70 +954,144 @@ class MpRelay:
             except OSError:
                 pass
 
-    def _accept_loop(self) -> None:
+    def _accept(self) -> None:
         assert self._sock is not None
-        while not self._stop.is_set():
-            try:
-                client, addr = self._sock.accept()
-            except TimeoutError:
-                self._drop_stale()
-                continue
-            except OSError:
-                break
-            client.setblocking(False)
-            # Small newline-delimited JSON frames must not wait for Nagle.
-            client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            with self._lock:
-                self._clients[client] = {
-                    "player_id": None,
-                    "name": None,
-                    "state": None,
-                    "seen": time.time(),
-                    "address": f"{addr[0]}:{addr[1]}",
-                    "buffer": LineBuffer(),
-                    "outbound": [],
-                    "outbound_bytes": 0,
-                    "closing": False,
-                }
-            threading.Thread(target=self._client_loop, args=(client,), daemon=True).start()
-
-    def _client_loop(self, client: socket.socket) -> None:
         try:
-            while not self._stop.is_set():
+            client, addr = self._sock.accept()
+        except OSError:
+            return
+        client.setblocking(False)
+        # Small newline-delimited JSON frames must not wait for Nagle.
+        client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        with self._lock:
+            self._clients[client] = {
+                "player_id": None,
+                "name": None,
+                "state": None,
+                "seen": time.time(),
+                "address": f"{addr[0]}:{addr[1]}",
+                "buffer": LineBuffer(),
+                "outbound": [],
+                "outbound_bytes": 0,
+                "closing": False,
+            }
+
+    def _io_loop(self) -> None:
+        """One thread serves every client, so players do not compete for the interpreter."""
+        next_flush = next_stale = 0.0
+        while not self._stop.is_set():
+            now = time.monotonic()
+            if now >= next_flush:
+                next_flush = now + MP_RELAY_FLUSH_S
                 with self._lock:
-                    info = self._clients.get(client)
-                    if info is None or info.get("closing"):
-                        break
-                    has_outbound = bool(info["outbound"])
-                try:
-                    readable, writable, _ = select.select(
-                        [client], [client] if has_outbound else [], [], MP_CLIENT_IO_POLL_S
-                    )
-                except OSError:
-                    if self._stop.is_set():
-                        break
-                    continue
-
-                if client in readable:
-                    try:
-                        data = client.recv(65536)
-                    except BlockingIOError:
-                        data = None
-                    except OSError:
-                        break
-                    if data == b"":
-                        break
-                    if data:
-                        with self._lock:
-                            info = self._clients.get(client)
-                            messages = [] if info is None else info["buffer"].feed(data)
-                        for message in messages:
-                            self._handle(client, message)
-
-                if client in writable and not self._flush_client(client):
+                    self._queue_updates_locked(now)
+            if now >= next_stale:
+                next_stale = now + 0.3
+                self._drop_stale()
+            with self._lock:
+                clients = list(self._clients)
+                waiting = [client for client, info in self._clients.items() if info["outbound"]]
+                closing = [client for client, info in self._clients.items() if info["closing"]]
+            for client in closing:
+                self._drop_client(client)
+            try:
+                readable, writable, _ = select.select(
+                    [self._sock, *clients], waiting, [], max(0.0, next_flush - time.monotonic())
+                )
+            except (OSError, ValueError):
+                if self._stop.is_set() or self._sock is None or self._sock.fileno() < 0:
                     break
-        finally:
+                for client in clients:
+                    if client.fileno() < 0:
+                        self._drop_client(client)
+                continue
+            for client in writable:
+                if not self._flush_client(client):
+                    self._drop_client(client)
+            for client in readable:
+                if client is self._sock:
+                    self._accept()
+                else:
+                    self._receive(client)
+
+    def _receive(self, client: socket.socket) -> None:
+        try:
+            data = client.recv(65536)
+        except BlockingIOError:
+            return
+        except OSError:
+            data = b""
+        with self._lock:
+            info = self._clients.get(client)
+        if info is None:
+            return
+        if not data:
             self._drop_client(client)
+            return
+        for message in info["buffer"].feed(data):
+            try:
+                self._handle(client, message)
+            except (AttributeError, TypeError, ValueError, KeyError):
+                # One malformed message must not stop the room.
+                continue
+
+    def _queue_updates_locked(self, now: float) -> None:
+        """Queue everything a recipient does not have yet as one message."""
+        sources = [(client, info) for client, info in self._clients.items() if info.get("row_no")]
+        for client, info in self._clients.items():
+            if not info.get("wire") or info["closing"] or info["outbound_bytes"] > 0:
+                continue  # a slow recipient skips samples instead of queueing them
+            revision = info.get("world_revision", 0)
+            if self._world and revision != self._world_revision and (
+                    self._world.get("world_id") or info.get("player_id") != self._world.get("selected_host_id")):
+                self._queue_locked(info, self._world_frame_locked(revision), "world_state")
+                info["world_revision"] = self._world_revision
+            sent = info["sent"]
+            rows = []
+            for source, other in sources:
+                if source is client:
+                    continue
+                last, due = sent.get(source, (0, 0.0))
+                if other["row_no"] == last or now < due:
+                    continue
+                if other["full_no"] > last:
+                    rows.append(other["full_row"])
+                if other["row_no"] > other["full_no"]:
+                    rows.append(other["row"])
+                sent[source] = (other["row_no"], now + self._update_interval(info, other))
+            if rows:
+                self._queue_locked(info, b'{"type":"states","states":[' + b",".join(rows) + b"]}\n", "states")
+
+    @staticmethod
+    def _update_interval(recipient: dict[str, Any], source: dict[str, Any]) -> float:
+        here, there = recipient.get("at"), source.get("at")
+        if there is None:
+            return MP_FAR_INTERVAL_S
+        if here is None:
+            return MP_VISIBLE_INTERVAL_S
+        if here[2] and there[2] and here[2] != there[2]:
+            return MP_FAR_INTERVAL_S
+        distance = math.hypot(here[0] - there[0], here[1] - there[1])
+        return 0.0 if distance < MP_NEAR_CM else MP_VISIBLE_INTERVAL_S if distance < MP_VISIBLE_CM else MP_FAR_INTERVAL_S
+
+    def _world_frame_locked(self, revision: int) -> bytes:
+        """The world for a recipient that has ``revision``: only what changed since."""
+        known = revision if revision >= self._world_full_revision else 0
+        frame = self._world_frames.get(known)
+        if frame is None:
+            world = dict(self._world or {})
+            if known:
+                world["base_revision"] = known
+                for key, revisions in (("signals", self._signal_revisions), ("gates", self._gate_sent_revisions),
+                                       ("gate_revisions", self._gate_revisions)):
+                    world[key] = {name: value for name, value in world[key].items() if revisions.get(name, 0) > known}
+            frame = self._world_frames[known] = encode_message(world)
+        return frame
+
+    @staticmethod
+    def _queue_locked(info: dict[str, Any], data: bytes, kind: str) -> None:
+        info["outbound"].append({"data": data, "offset": 0, "type": kind, "player_id": None, "dynamic": False})
+        info["outbound_bytes"] += len(data)
 
     def _flush_client(self, client: socket.socket) -> bool:
         """Send queued relay data without blocking other clients on a slow peer."""
@@ -805,22 +1100,21 @@ class MpRelay:
             if info is None or info.get("closing"):
                 return False
             outbound = info["outbound"]
-            if not outbound:
-                return True
-            frame = outbound[0]
-            data = frame["data"]
-            offset = frame["offset"]
-            try:
-                sent = client.send(memoryview(data)[offset:])
-            except BlockingIOError:
-                return True
-            except OSError:
-                return False
-            if sent <= 0:
-                return False
-            frame["offset"] += sent
-            info["outbound_bytes"] -= sent
-            if frame["offset"] >= len(data):
+            while outbound:
+                frame = outbound[0]
+                data = frame["data"]
+                try:
+                    sent = client.send(memoryview(data)[frame["offset"]:])
+                except BlockingIOError:
+                    return True
+                except OSError:
+                    return False
+                if sent <= 0:
+                    return False
+                frame["offset"] += sent
+                info["outbound_bytes"] -= sent
+                if frame["offset"] < len(data):
+                    return True
                 outbound.pop(0)
             return True
 
@@ -835,6 +1129,11 @@ class MpRelay:
                 player_id = _as_str(message.get("player_id")) or uuid.uuid4().hex
                 info["player_id"] = player_id
                 info["name"] = _as_str(message.get("name")) or player_id[:8]
+                info["wire"] = message.get("wire") == WIRE_VERSION
+                # The welcome carries everything known so far.
+                info["sent"] = {source: (other["row_no"], 0.0) for source, other in self._clients.items()
+                                if other.get("row_no") and other.get("player_id") != player_id}
+                info["world_revision"] = self._world_revision if self._world else 0
                 welcome = {
                     "schema": MP_SCHEMA,
                     "type": "welcome",
@@ -845,6 +1144,7 @@ class MpRelay:
                     "selected_world_host_id": self._selected_world_host_locked(),
                     "world_epoch": self._world_epoch,
                     "server_config": self.config(),
+                    "wire": WIRE_VERSION,
                 }
                 self._send_locked(client, welcome)
                 self._broadcast_locked(
@@ -870,18 +1170,46 @@ class MpRelay:
                 state["name"] = info["name"]
                 state["schema"] = MP_SCHEMA
                 state["type"] = "state"
-                merged = merge_peer_state(info.get("state"), state)
+                named = expand_state(state)
+                merged = merge_peer_state(info.get("state"), named)
                 if merged is None:
                     return
                 info["state"] = {**merged, "received_ms": now_ms()}
                 info["state_seen"] = time.monotonic()
-                self._broadcast_locked(state, exclude=client)
+                info["at"] = self._location(merged)
+                self._state_no += 1
+                info["row_no"] = self._state_no
+                info["row"] = encode_message(state)[:-1]
+                if not is_dynamic_state(state):
+                    info["full_no"], info["full_row"] = self._state_no, info["row"]
+                self._broadcast_locked(named, exclude=client)
                 return
             if kind == "ping":
                 self._send_locked(client, {"schema": MP_SCHEMA, "type": "pong", "timestamp_ms": now_ms()})
 
+    @staticmethod
+    def _location(state: dict[str, Any]) -> tuple[float, float, Any] | None:
+        for entity in (state.get("train"), state.get("player_avatar")):
+            point = (entity or {}).get("world_position") or {}
+            x, y = _as_float(point.get("x")), _as_float(point.get("y"))
+            if x is not None and y is not None:
+                return x, y, state.get("world_id")
+        return None
+
     def _broadcast_world_locked(self, state: dict[str, Any], exclude: socket.socket | None = None) -> None:
         self._world_revision += 1
+        previous = self._world or {}
+        signals, old_signals = state["signals"], previous.get("signals") or {}
+        if (previous.get("world_id") != state.get("world_id") or previous.get("epoch") != state.get("epoch")
+                or old_signals.keys() - signals.keys()):
+            # Something disappeared: a list of changes cannot express that.
+            self._world_full_revision = self._world_revision
+            self._signal_revisions = dict.fromkeys(signals, self._world_revision)
+        else:
+            for key, value in signals.items():
+                if old_signals.get(key) != value:
+                    self._signal_revisions[key] = self._world_revision
+        self._world_frames.clear()
         self._world = {
             **state, "gates": dict(self._room_gates), "gate_revisions": dict(self._gate_revisions),
             "revision": self._world_revision,
@@ -898,13 +1226,17 @@ class MpRelay:
         if type(sequence) is not int or (self._world and sequence <= self._world["sequence"]):
             return
         world_id = _as_str(message.get("world_id"))
+        if world_id in MENU_WORLDS:
+            return
         if world_id != self._room_world_id:
             self._room_gates.clear()
             self._gate_revisions.clear()
+            self._gate_sent_revisions.clear()
             self._room_world_id = world_id
         for key, open_state in world_values(message.get("gates"), bool).items():
-            if len(self._room_gates) < MAX_WORLD_OBJECTS:
-                self._room_gates.setdefault(key, open_state)
+            if key not in self._room_gates and len(self._room_gates) < MAX_WORLD_OBJECTS:
+                self._room_gates[key] = open_state
+                self._gate_sent_revisions[key] = self._world_revision + 1
         game_time = _as_float(message.get("game_time_sec"))
         state = {
             "schema": MP_SCHEMA, "type": "world_state", "world_id": world_id,
@@ -929,7 +1261,7 @@ class MpRelay:
                 continue
             if self._room_gates.get(key) != open_state:
                 self._room_gates[key] = open_state
-                self._gate_revisions[key] = self._world_revision + 1
+                self._gate_revisions[key] = self._gate_sent_revisions[key] = self._world_revision + 1
                 changed = True
         if changed:
             self._broadcast_world_locked(self._world)
@@ -978,6 +1310,14 @@ class MpRelay:
                 return str(info["player_id"])
         return None
 
+    def admin(self) -> dict[str, Any] | None:
+        """The room administrator: the player who has been connected the longest."""
+        with self._lock:
+            for info in self._clients.values():
+                if info.get("player_id"):
+                    return {"player_id": str(info["player_id"]), "name": info.get("name")}
+        return None
+
     def _broadcast_roster_locked(self) -> None:
         self._broadcast_locked({"schema": MP_SCHEMA, "type": "roster", "players": self._roster_locked()})
 
@@ -992,16 +1332,15 @@ class MpRelay:
         return peers
 
     def _broadcast_locked(self, payload: dict[str, Any], exclude: socket.socket | None = None) -> None:
-        # Encode once per broadcast: with N peers this avoids N JSON dumps of
-        # the same state on every 33 ms update.
+        # Encode once per broadcast. States and the world reach current clients
+        # in batches instead, see _queue_updates_locked.
         data = encode_message(payload)
-        for client in self._clients:
-            if client is exclude:
+        batched = payload.get("type") in {"state", "world_state"}
+        for client, info in self._clients.items():
+            if client is exclude or (batched and info.get("wire")):
                 continue
             if not self._send_encoded_locked(client, payload, data):
-                info = self._clients.get(client)
-                if info is not None:
-                    info["closing"] = True
+                info["closing"] = True
 
     def _send_locked(self, client: socket.socket, payload: dict[str, Any]) -> bool:
         return self._send_encoded_locked(client, payload, encode_message(payload))
@@ -1039,24 +1378,38 @@ class MpRelay:
             previous_host = self._selected_world_host_locked()
             info = self._clients.pop(client, None)
             player_id = None if info is None else info.get("player_id")
+            for other in self._clients.values():
+                other.get("sent", {}).pop(client, None)
             if player_id:
                 selected_host = self._selected_world_host_locked()
                 if player_id == previous_host and player_id != selected_host:
                     self._world_epoch += 1
-                    self._world = None
+                    if self._world and selected_host:
+                        # The room goes on: clocks keep running in every game
+                        # and signals and gates stay until the new
+                        # administrator publishes.
+                        self._world_revision += 1
+                        self._world_full_revision = self._world_revision
+                        self._world_frames.clear()
+                        self._world = {**self._world, "player_id": selected_host, "selected_host_id": selected_host,
+                                       "epoch": self._world_epoch, "sequence": -1, "game_time_sec": None,
+                                       "revision": self._world_revision}
+                    else:
+                        self._world = None
                     self._broadcast_locked(
                         {
                             "schema": MP_SCHEMA,
                             "type": "world_host",
                             "selected_host_id": selected_host,
                             "world_epoch": self._world_epoch,
-                            "world": None,
+                            "world": self._world,
                         }
                     )
                     if selected_host is None:
                         self._room_world_id = None
                         self._room_gates.clear()
                         self._gate_revisions.clear()
+                        self._gate_sent_revisions.clear()
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "leave", "player_id": player_id})
                 self._broadcast_roster_locked()
         try:
@@ -1104,6 +1457,7 @@ class MpClient:
         self._last_full_ms = 0.0
         self._last_queued_ms = 0.0
         self._world: dict[str, Any] | None = None
+        self._packer: StatePacker | None = None
         self._server_config: dict[str, bool] = {"disable_ai_trains": False, "train_collisions": False}
         self._world_selected_host_id: str | None = None
         self._world_epoch = 0
@@ -1157,6 +1511,16 @@ class MpClient:
     def is_world_authority(self) -> bool:
         with self._lock:
             return self._world_selected_host_id == self.player_id
+
+    def admin(self) -> dict[str, Any] | None:
+        with self._lock:
+            admin_id = self._world_selected_host_id if self.connected else None
+            if not admin_id:
+                return None
+            if admin_id == self.player_id:
+                return {"player_id": admin_id, "name": self.name}
+            known = self._peers.get(admin_id) or self._players.get(admin_id) or {}
+            return {"player_id": admin_id, "name": _as_str(known.get("name")) or admin_id[:8]}
 
     def world_epoch(self) -> int:
         with self._lock:
@@ -1275,6 +1639,7 @@ class MpClient:
                     "type": "hello",
                     "player_id": self.player_id,
                     "name": self.name,
+                    "wire": WIRE_VERSION,
                 }
             )
             tx_kind = "hello"
@@ -1294,10 +1659,10 @@ class MpClient:
                         tx_data = encode_message(world_message)
                         tx_kind = world_message["type"]
                         tx_offset = 0
-                    elif last_state_sent is None or now - last_state_sent >= MP_STATE_INTERVAL_S:
+                    elif last_state_sent is None or now - last_state_sent >= MP_SEND_INTERVAL_S - 0.002:
                         state = self._take_pending_state()
                         if state is not None:
-                            tx_data = encode_message(state)
+                            tx_data = encode_message(self._packer.pack(state) if self._packer else state)
                             tx_kind = "state"
                             tx_offset = 0
                     if tx_data is None and now - last_ping >= 1.0:
@@ -1390,6 +1755,12 @@ class MpClient:
 
     def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
+        if kind == "states":
+            for state in message.get("states") or []:
+                self._handle(state)
+            return
+        if kind == "state":
+            message = expand_state(message)
         changed = False
         with self._lock:
             if kind == "welcome":
@@ -1407,6 +1778,7 @@ class MpClient:
                     self._last_dynamic_sig = None
                     self._last_full_ms = 0.0
                     self._last_queued_ms = 0.0
+                self._packer = StatePacker() if message.get("wire") == WIRE_VERSION else None
                 self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
                 self._world_epoch = int(message.get("world_epoch") or 0)
                 if message.get("world"):
@@ -1423,13 +1795,21 @@ class MpClient:
                 self._world_selected_host_id = _as_str(message.get("selected_host_id"))
                 epoch = int(message.get("world_epoch") or 0)
                 if epoch != self._world_epoch:
-                    self._world = None
+                    world = message.get("world")
+                    self._world = {**world, "received_ms": now_ms()} if isinstance(world, dict) else None
                     self._world_epoch = epoch
                 changed = True
             elif kind == "world_state":
                 if (message.get("epoch", self._world_epoch) == self._world_epoch
                         and message.get("selected_host_id") == self._world_selected_host_id):
                     same_clock = self._world and self._world.get("sequence") == message.get("sequence")
+                    if "base_revision" in message:
+                        # Only the changes since the revision this client has.
+                        if not self._world or self._world.get("revision") != message["base_revision"]:
+                            return
+                        message = {**message, **{key: {**(self._world.get(key) or {}), **(message.get(key) or {})}
+                                                 for key in ("signals", "gates", "gate_revisions")}}
+                        del message["base_revision"]
                     self._world = {**message, "received_ms": self._world["received_ms"] if same_clock else now_ms()}
                     changed = True
             elif kind == "roster":
@@ -1557,6 +1937,7 @@ class MpSession:
                 authority,
                 modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
                 config=config,
+                room=room_info(self._client.admin() if self._client else None, self.player_id),
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -1564,7 +1945,7 @@ class MpSession:
         with self._lock:
             local = dict(self._local)
             snapshot = self._snapshot
-        peers = self._remote_peers()
+        peers = [with_map_coordinates(peer) for peer in self._remote_peers()]
         players = self._player_list(local, peers)
         authority = bool(self._client and self._client.is_world_authority())
         world = self._client.world_state() if self._client else None
@@ -1586,6 +1967,7 @@ class MpSession:
             "players": players,
             "world": world,
             "world_authority": authority,
+            "admin": self._client.admin() if self._client else None,
             "world_epoch": self._client.world_epoch() if self._client else 0,
             "notes": [],
         }
@@ -1593,7 +1975,7 @@ class MpSession:
             payload["notes"].append(f"Relay: {self._client.last_error}")
         if not snapshot.connected:
             payload["notes"].append("Místní telemetrie zatím není připojená.")
-        return payload
+        return mark_admin(payload)
 
     def _player_list(self, local: dict[str, Any], peers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         players: list[dict[str, Any]] = []

@@ -1,6 +1,6 @@
 local motion = {}
-local CAR_SPACING_CM = 1950
-local MIN_DELAY_MS, MAX_DELAY_MS = 35, 85
+local CAR_SPACING_CM = 2050 -- measured between coupled 81-71 and Ecs cars
+local MIN_DELAY_MS, MAX_DELAY_MS = 35, 170
 local MAX_PREDICTION_MS = 140
 local MAX_SAMPLES = 6
 
@@ -31,6 +31,19 @@ end
 function motion.distance_squared(a, b)
     local x, y, z = a.x - b.x, a.y - b.y, a.z - b.z
     return x * x + y * y + z * z
+end
+
+-- Position and rotation of item ``index`` in the flat numbers of a feed row:
+-- 0 is the walking player, cars start at 1. 1e9 fails the range check above.
+function motion.unpack(numbers, index)
+    if not numbers then return nil end
+    local base = 4 + index * 6
+    local x, y, z = numbers[base + 1], numbers[base + 2], numbers[base + 3]
+    if not x or not y or math.abs(x) > 1e7 or math.abs(y) > 1e7 then return nil end
+    local pitch, yaw, roll = numbers[base + 4], numbers[base + 5], numbers[base + 6]
+    return {x = x, y = y, z = z and math.abs(z) <= 1e7 and z or 0},
+        yaw and yaw ~= 1e9 and {pitch = pitch ~= 1e9 and (pitch + 180) % 360 - 180 or 0, yaw = (yaw + 180) % 360 - 180,
+            roll = roll ~= 1e9 and (roll + 180) % 360 - 180 or 0} or nil
 end
 
 local function text(value)
@@ -80,18 +93,26 @@ function motion.consist(peer)
         local unique_name = raw_name and name_counts[raw_name] == 1
         local id = unique_name and (raw_name .. "/" .. (class or "") .. "/" .. role)
             or (index .. "/" .. (class or "") .. "/" .. role)
-        cars[index] = { id = id, point = motion.point(raw_car.world_position), rotation = motion.rotation(raw_car.rotation) }
+        local beam = tonumber(raw_car.headlight_state)
+            or (raw_car.headlights_on == true and raw_car.possessed == true and 1) or 0
+        local point, rotation = motion.unpack(peer.motion, index)
+        if not peer.motion then
+            point, rotation = motion.point(raw_car.world_position), motion.rotation(raw_car.rotation)
+        end
+        cars[index] = { id = id, point = point, rotation = rotation }
         metadata[id] = {
-            class = class, role = role, possessed = raw_car.possessed == true,
-            -- The consist-level headlight flag is the train-wide state. Per-car
-            -- flags can be stale or reported only for driven cabs, so allow the
-            -- wider train state to illuminate an otherwise unlit car.
-            lights = raw_car.headlights_on == true or train.headlights_on == true,
+            index = index, class = class, role = role, possessed = raw_car.possessed == true,
+            -- The lamps every car really shows. A sender without them only
+            -- knows that the driven cab has its headlights on.
+            low_beam = beam >= 1, high_beam = beam >= 2,
+            tail_lights = raw_car.tail_lights_on == true,
             saloon_light = boolean(raw_car.saloon_light_on),
+            cab_light = raw_car.cab_light_on == true,
             left_door = boolean(raw_car.left_door_open, train.left_door_open),
             right_door = boolean(raw_car.right_door_open, train.right_door_open),
             destination = text(raw_car.destination) or text(train.destination),
-            code = text(raw_car.route_code) or text(train.route_code) or text(train.evc),
+            code = text(raw_car.route_code) or text(train.route_code),
+            number = text(raw_car.vehicle_number),
         }
     end
     local first, any_measured = cars[anchor_index], false
@@ -101,6 +122,10 @@ function motion.consist(peer)
         local yaw = math.rad(train_rotation.yaw)
         for index, car in ipairs(cars) do
             local distance = (index - anchor_index) * CAR_SPACING_CM
+            -- The rear cab of a consist faces the other way.
+            local reversed = index == count and count > 1 and metadata[car.id].role == "cab"
+            car.rotation = car.rotation or {pitch = 0, roll = 0,
+                yaw = train_rotation.yaw + (reversed and anchor_index ~= index and 180 or 0)}
             car.point = car.point or { x = anchor.x - distance * math.cos(yaw), y = anchor.y - distance * math.sin(yaw), z = anchor.z }
         end
     end
@@ -151,6 +176,8 @@ function motion.push(track, poses, stamp, arrival, max_speed)
         if stamp ~= track.stamp then
             track.offset = math.min(measured_offset, (track.offset or measured_offset) + 0.5)
             local mapped = stamp + track.offset
+            -- How late samples come after the quickest ones; decays slowly.
+            track.late = math.max(math.min(arrival - mapped, 120), (track.late or 0) * 0.97)
             if (not previous or mapped > previous.at + 4) and arrival - mapped < 180 then at = mapped end
         end
     end
@@ -173,12 +200,25 @@ function motion.push(track, poses, stamp, arrival, max_speed)
     track.samples, track.stamp, track.arrival = samples, stamp, arrival
 end
 
+-- The newest known place, without interpolation.
+function motion.newest(track)
+    local samples = track.samples
+    if samples and #samples > 0 then
+        local _, pose = next(samples[#samples].poses)
+        return pose and pose.point
+    end
+end
+
 function motion.at(track, now)
     local samples = track.samples
     if not samples or #samples == 0 then return nil end
     local latest = samples[#samples]
     if #samples == 1 then return latest.poses end
-    local delay = math.max(MIN_DELAY_MS, math.min(MAX_DELAY_MS, (track.period or 50) + 12))
+    local wanted = math.max(MIN_DELAY_MS, math.min(MAX_DELAY_MS, (track.period or 50) + math.max(12, (track.late or 0) + 4)))
+    -- A sudden change of the delay would stop or jerk a moving train.
+    local step = math.max(0, now - (track.asked_at or now)) * 0.08
+    local delay = track.delay and math.max(track.delay - step, math.min(track.delay + step, wanted)) or wanted
+    track.delay, track.asked_at = delay, now
     local target = math.max(samples[1].at, now - delay, track.render_at or 0)
     track.render_at = target
     local left, right = samples[#samples - 1], latest

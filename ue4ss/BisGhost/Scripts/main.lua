@@ -4,18 +4,26 @@ local ue = require("ghost_unreal")
 local train = require("ghost_train")
 local world_sync = require("ghost_world")
 local overlay = require("ghost_overlay")
+local widget = require("ghost_widget")
+local menu = require("ghost_menu")
+local ai = require("ghost_ai")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
 local SLOT_GRACE_MS = 1000
 local MAX_SPAWNS_PER_FRAME = 4
-local BASE_PARTS = 6
+local BASE_PARTS = 7
+local MAX_LIT_CARS = 16
+local COLLISION_DISTANCE_CM = 8000
 local DRAW_DISTANCE_CM = 120000
 local KEEP_DISTANCE_CM = 135000
+local FAR_DISTANCE_CM = 175000
+local LABEL_DISTANCE_CM = 40000
 local ghosts, retired = {}, {}
 local world, context, camera, level_name, last_tick, next_read, next_lookup
-local last_raw, last_payload
-local peer_rows = {}
+local last_raw, last_payload, feed_file
+local peer_rows, peer_heads = {}, {}
+local last_world_line, last_world
 local avatar_asset, next_avatar_lookup = nil, 0
 local train_collisions = false
 
@@ -39,27 +47,79 @@ end
 local pipe = env("BIS_MP_REMOTE_PIPE")
 local path = feed_path()
 
+local function known(value)
+    return value ~= 1e9 and value or nil
+end
+
+-- Movement arrives as plain numbers after the named values, which are decoded
+-- only when they change. Each sample is a new table: a new table is what marks
+-- a new sample.
+local function decode_peer(row)
+    local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
+    if not text then return decode(row) end
+    local head = peer_heads[text] or decode(text .. "}")
+    local n, count = {}, 0
+    for value in list:gmatch("[^,]+") do count = count + 1; n[count] = tonumber(value) end
+    return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
+        consist = head.consist, player_avatar = head.player_avatar, motion = n,
+        seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
+end
+
 local function decode_feed(raw)
     local first_line, from = raw:match("^([^\n]+)\n()")
-    local prefix = first_line and first_line:match('^(.*),"peers":%[$')
+    local prefix = first_line and first_line:match('^(.*),"world":$')
     if not prefix then return decode(raw) end
     local payload = decode(prefix .. "}")
-    local peers, rows = {}, {}
+    local world_line, rest = raw:match('^([^\n]*),"peers":%[\n()', from)
+    if world_line ~= last_world_line then last_world_line, last_world = world_line, decode(world_line) end
+    payload.world, from = last_world, rest
+    local peers, rows, heads = {}, {}, {}
     for line in raw:sub(from):gmatch("[^\n]+") do
-        if line == "]}" then break end
+        if line:sub(1, 1) == "]" then break end
         local row = line:sub(-1) == "," and line:sub(1, -2) or line
-        local peer = peer_rows[row] or decode(row)
+        local peer = peer_rows[row] or decode_peer(row)
         peers[#peers + 1], rows[row] = peer, peer
+        if peer.head_text then heads[peer.head_text] = peer.head end
     end
-    payload.peers, peer_rows = peers, rows
+    payload.peers, peer_rows, peer_heads = peers, rows, heads
     return payload
 end
 
+local function close_feed()
+    if feed_file then feed_file:close() end
+    feed_file = nil
+end
+
+local function read_raw()
+    if pipe then
+        local file = io.open(path, "rb")
+        local raw = file and file:read("*l")
+        if file then file:close() end
+        return raw
+    end
+    -- Opening the file every frame costs several milliseconds under antivirus,
+    -- so it stays open; without a buffer each read sees the current contents.
+    if not feed_file then
+        feed_file = io.open(path, "rb")
+        if not feed_file then return nil end
+        feed_file:setvbuf("no")
+    end
+    local raw = feed_file:seek("set", 0) and feed_file:read(1000001)
+    if not raw then
+        close_feed()
+        return nil
+    end
+    -- A snapshot caught half-written has different frame numbers at its ends.
+    local first = raw:match('^{"frame":(%d+)')
+    if first then
+        local tail = raw:find('],"frame_end":', 1, true)
+        if not tail or raw:match('^],"frame_end":(%d+)}', tail) ~= first then return nil end
+    end
+    return raw
+end
+
 local function read_feed(wall_ms)
-    local file = io.open(path, "rb")
-    if not file then return last_payload end
-    local raw = file:read(pipe and "*l" or 1000001)
-    file:close()
+    local raw = read_raw()
     if raw and raw ~= last_raw and #raw <= 1000000 then
         local ok, payload = pcall(decode_feed, raw)
         last_raw = raw
@@ -78,12 +138,15 @@ local function reset_world()
     -- before touching cached objects from the next map.
     world, context, camera, level_name, last_tick = nil, nil, nil, nil, nil
     next_read, next_lookup = 0, 0
+    for _, ghost in pairs(ghosts) do widget.remove(ghost.label) end
     ghosts, retired = {}, {}
     avatar_asset, next_avatar_lookup = nil, 0
     train_collisions = false
     train.reset()
     world_sync.reset()
     overlay.reset()
+    menu.reset()
+    ai.reset()
 end
 
 local function get_world()
@@ -111,9 +174,11 @@ local function retire(slot)
 end
 
 local function remove_player(ghost)
-    for _, item in pairs({label = ghost.label, avatar = ghost.avatar}) do
-        ue.call(item.actor, "SetActorHiddenInGame", true)
-        retired[#retired + 1] = item.actor
+    widget.remove(ghost.label)
+    ghost.label = nil
+    if ghost.avatar then
+        ue.call(ghost.avatar.actor, "SetActorHiddenInGame", true)
+        retired[#retired + 1] = ghost.avatar.actor
     end
     for _, slot in pairs(ghost.slots) do retire(slot) end
 end
@@ -132,8 +197,11 @@ local function remember(ghost, peer, payload, now)
     motion.push(ghost.motion, poses, peer.timestamp_ms, arrival, 5500)
     ghost.metadata = metadata
     local avatar = type(peer.player_avatar) == "table" and peer.player_avatar or {}
-    local avatar_pos = motion.point(avatar.world_position) or motion.point(avatar.position)
-    local avatar_rotation = motion.rotation(avatar.rotation)
+    local avatar_pos, avatar_rotation = motion.unpack(peer.motion, 0)
+    if not peer.motion then
+        avatar_pos = motion.point(avatar.world_position) or motion.point(avatar.position)
+        avatar_rotation = motion.rotation(avatar.rotation)
+    end
     ghost.in_cab = avatar.mode == "cab"
     if avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
@@ -151,11 +219,26 @@ local function get_camera()
         camera = ue.get(context, "PlayerCameraManager")
         if not ue.valid(camera) then camera = ue.find_first("PlayerCameraManager") end
     end
-    local point = motion.point(ue.result(camera, "GetCameraLocation"))
+    return motion.point(ue.result(camera, "GetCameraLocation"))
         or motion.point(ue.result(context, "K2_GetActorLocation")) or {x = 0, y = 0, z = 0}
-    local rotation = motion.rotation(ue.result(camera, "GetCameraRotation"))
-    return point, rotation and {pitch = -rotation.pitch, yaw = rotation.yaw + 180, roll = 0}
-        or {pitch = 0, yaw = 180, roll = 0}
+end
+
+local function update_label(ghost, point, anchor, now)
+    if ghost.label and not widget.valid(ghost.label) then ghost.label = nil end
+    local distance = anchor and math.sqrt(motion.distance_squared(point, anchor))
+    if not distance or distance > LABEL_DISTANCE_CM then
+        if ghost.label then widget.show(ghost.label, false) end
+        return
+    end
+    if not ghost.label then
+        if now < (ghost.label_retry or 0) then return end
+        ghost.label_retry = now + 1000
+        ghost.label = widget.create(world, ghost.name, {size = 18, order = -5, alignment = {X = 0.5, Y = 1}})
+        if not ghost.label then return end
+    end
+    widget.set_text(ghost.label, ghost.name)
+    local far = math.max(0, math.min(1, (distance - 1500) / (LABEL_DISTANCE_CM - 1500)))
+    widget.place(ghost.label, camera, anchor, 1 - 0.45 * far, 1 - 0.5 * far)
 end
 
 local function get_avatar_asset(now)
@@ -184,7 +267,7 @@ local function new_avatar(pose, mesh, parent, seat)
     return {actor = actor, pose = pose, parent = parent}
 end
 
-local function update_player(ghost, point, facing, anchor, cab_slot, now, budget)
+local function update_player(ghost, point, anchor, cab_slot, now, budget)
     local walk = ghost.on_foot and motion.at(ghost.walk, now)
     local pose = walk and walk.body
     if pose then
@@ -203,7 +286,7 @@ local function update_player(ghost, point, facing, anchor, cab_slot, now, budget
     local avatar_point = pose and pose.point or (anchor and anchor.point)
     if not avatar_point or motion.distance_squared(point, avatar_point) > KEEP_DISTANCE_CM ^ 2 then
         if ghost.avatar then ue.destroy(ghost.avatar.actor); ghost.avatar = nil end
-        if ghost.label then ue.destroy(ghost.label.actor); ghost.label = nil end
+        update_label(ghost, point, nil, now)
         return budget
     end
     if pose then -- position from the character capsule; the mesh is placed at its feet
@@ -220,18 +303,8 @@ local function update_player(ghost, point, facing, anchor, cab_slot, now, budget
     elseif pose and ghost.avatar then
         ue.move(ghost.avatar, pose)
     end
-    local label_pose = {point = {x = avatar_point.x, y = avatar_point.y,
-        z = avatar_point.z + (pose and 120 or 395)}, rotation = facing}
-    if not ghost.label and budget > 0 and now >= (ghost.label_retry or 0) then
-        ghost.label_retry = now + 1000
-        ghost.label = train.label(world, label_pose, ghost.name, 110)
-        budget = budget - 1
-    elseif ghost.label then
-        if ghost.label.text ~= ghost.name and train.text(ghost.label.component, ghost.name) then
-            ghost.label.text = ghost.name
-        end
-        ue.move(ghost.label, label_pose)
-    end
+    update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
+        z = avatar_point.z + (walk and 120 or 395)}, now)
     return budget
 end
 
@@ -239,21 +312,31 @@ local function candidate_cars(point, now)
     local cars = {}
     for _, ghost in pairs(ghosts) do
         ghost.anchor, ghost.cab_slot = nil, nil
-        local poses = motion.at(ghost.motion, now)
+        local anchor_index
+        local newest = next(ghost.slots) == nil and motion.newest(ghost.motion)
+        -- Most of a full room is far away: no need to interpolate its cars.
+        local poses = not (newest and motion.distance_squared(point, newest) > FAR_DISTANCE_CM ^ 2)
+            and motion.at(ghost.motion, now)
         for id, pose in pairs(poses or {}) do
             local details = ghost.metadata[id]
             if details then
                 local slot = ghost.slots[id]
-                if details.possessed or not ghost.anchor then ghost.anchor = pose end
+                -- The name belongs above the driven car, or the first one.
+                local index = details.possessed and 0 or details.index
+                if not anchor_index or index < anchor_index then ghost.anchor, anchor_index = pose, index end
                 if details.possessed then ghost.cab_slot = slot end
                 local distance = motion.distance_squared(point, pose.point)
                 local limit = slot and slot.lod and slot.lod > 0 and KEEP_DISTANCE_CM or DRAW_DISTANCE_CM
                 if distance < limit ^ 2 then
-                    cars[#cars + 1] = {id = id, ghost = ghost, slot = slot, pose = pose, details = details, distance = distance}
+                    -- A car that already has its details or lights keeps them
+                    -- until another is clearly nearer, or both would flicker.
+                    cars[#cars + 1] = {id = id, ghost = ghost, slot = slot, pose = pose, details = details, distance = distance,
+                        rank = slot and (slot.close or slot.lit) and distance * 0.7 or distance}
                     if slot then slot.last_seen = now end
                 elseif slot then
                     train.set_lod(slot, 0)
-                    train.update_details(world, slot, details, false, false, 0, 0)
+                    train.set_collisions(slot, false)
+                    train.update_details(world, slot, details, math.huge, false, now, 0, 0)
                 end
             end
         end
@@ -265,7 +348,7 @@ local function candidate_cars(point, now)
         end
     end
     table.sort(cars, function(a, b)
-        if a.distance ~= b.distance then return a.distance < b.distance end
+        if a.rank ~= b.rank then return a.rank < b.rank end
         if a.ghost.id ~= b.ghost.id then return a.ghost.id < b.ghost.id end
         return a.id < b.id
     end)
@@ -282,7 +365,7 @@ local function draw_cars(cars, now, dt, budget)
         if slot then
             ue.move(slot, candidate.pose)
             slot.close = close
-            train.set_lod(slot, math.min(close and 44 or BASE_PARTS, #slot.model.parts))
+            train.set_lod(slot, math.min(close and train.MAX_PARTS or BASE_PARTS, #slot.model.parts))
         else
             candidate.model = train.get_template(details.class, details.role, now, world)
         end
@@ -299,11 +382,10 @@ local function draw_cars(cars, now, dt, budget)
             budget = budget - 1
             local slot = train.create(world, candidate.pose, candidate.model)
             if slot then
-                train.set_collisions(slot, train_collisions)
                 budget = budget - 1
                 if train.add_mesh(world, slot) then
                     slot.close, slot.last_seen = candidate.close, now
-                    train.set_lod(slot, math.min(candidate.close and 44 or BASE_PARTS, #slot.model.parts))
+                    train.set_lod(slot, math.min(candidate.close and train.MAX_PARTS or BASE_PARTS, #slot.model.parts))
                     candidate.slot = slot
                     candidate.ghost.slots[candidate.id] = slot
                     if candidate.details.possessed then candidate.ghost.cab_slot = slot end
@@ -316,12 +398,13 @@ local function draw_cars(cars, now, dt, budget)
     for _, candidate in ipairs(cars) do
         local slot, details = candidate.slot, candidate.details
         if slot then
-            candidate.light = light_count < 24 and candidate.distance < 35000 ^ 2
-                and (details.lights == true or details.saloon_light == true)
-            if candidate.light then light_count = light_count + 1 end
+            train.set_collisions(slot, train_collisions and candidate.distance < COLLISION_DISTANCE_CM ^ 2)
+            slot.lit = light_count < MAX_LIT_CARS and (details.low_beam and candidate.distance < 38500 ^ 2
+                or (details.saloon_light or details.cab_light) and candidate.distance < 5000 ^ 2) or false
+            if slot.lit then light_count = light_count + 1 end
             local remaining = can_spawn(1) and math.min(2, budget) or 0
-            budget = budget - remaining + train.update_details(world, slot, candidate.details,
-                candidate.light, candidate.distance < 28000 ^ 2, dt, remaining)
+            budget = budget - remaining + train.update_details(world, slot, details,
+                candidate.distance, slot.lit, now, dt, remaining)
         end
     end
     for _, candidate in ipairs(cars) do
@@ -353,12 +436,7 @@ local function tick()
     end
     if not payload or wall - payload.generated_ms > 2500 then payload = {} end
     local collisions = type(payload.config) == "table" and payload.config.train_collisions == true
-    if collisions ~= train_collisions then
-        train_collisions = collisions
-        for _, ghost in pairs(ghosts) do
-            for _, slot in pairs(ghost.slots) do train.set_collisions(slot, collisions) end
-        end
-    end
+    train_collisions = collisions
     world_sync.tick(current_world, payload, now, wall)
     for _, peer in ipairs(type(payload.peers) == "table" and payload.peers or {}) do
         local id = peer.player_id
@@ -382,13 +460,15 @@ local function tick()
         end
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
-    local point, facing = get_camera()
-    overlay.tick(current_world, camera, payload)
+    local point = get_camera()
+    overlay.tick(current_world, payload, now)
+    menu.tick(level_name, payload, now)
+    ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     if next(ghosts) == nil then return end
     train.build_template(now)
     local budget = draw_cars(candidate_cars(point, now), now, dt, MAX_SPAWNS_PER_FRAME)
     for _, ghost in pairs(ghosts) do
-        budget = update_player(ghost, point, facing, ghost.anchor, ghost.cab_slot, now, budget)
+        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, now, budget)
     end
 end
 
@@ -397,6 +477,9 @@ if RegisterLoadMapPreHook then RegisterLoadMapPreHook(reset_world) end
 if ModRef then ModRef.OnUnload = function()
     for _, ghost in pairs(ghosts) do remove_player(ghost) end
     for _, actor in ipairs(retired) do ue.destroy(actor) end
+    menu.release()
+    ai.release()
+    close_feed()
     reset_world()
 end end
 print("[BisGhost] rendering multiplayer from " .. path)

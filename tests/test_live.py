@@ -103,6 +103,8 @@ def test_consist_order_does_not_flip_when_world_axis_changes() -> None:
 def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> None:
     class Reader:
         _read_consist = LiveReader._read_consist
+        _read_lights = LiveReader._read_lights
+        _component_state = LiveReader._component_state
         possession_flags = {}
 
         def _uobj(self, address: int):

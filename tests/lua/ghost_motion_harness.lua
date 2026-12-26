@@ -44,4 +44,14 @@ local reordered = motion.consist({
 local reordered_point = reordered["CAB/BP_Train_8171_C/cab"].point
 assert(reordered_point.x == measured.point.x and reordered_point.y == measured.point.y
     and reordered_point.z == measured.point.z)
+-- Without measured cars the consist is laid out behind the driven cab and the
+-- rear cab is turned around.
+local estimated = motion.consist({
+    train = {class_name = "BP_Train_8171_C", world_position = {x = -40000, y = 50000}, rotation = {x = 0, y = 90, z = 0}},
+    consist = {{role = "cab", possessed = true}, {role = "wagon"}, {role = "cab"}},
+})
+local rear = estimated["3/BP_Train_8171_C/cab"]
+assert(math.abs(rear.point.x + 40000) < 0.01 and math.abs(rear.point.y - 45900) < 0.01)
+assert(math.abs(motion.angle_delta(rear.rotation.yaw, -90)) < 0.001)
+assert(estimated["2/BP_Train_8171_vagon_C/wagon"].rotation.yaw == 90)
 io.write("BisGhost motion harness passed\n")

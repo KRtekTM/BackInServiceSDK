@@ -9,7 +9,7 @@ import time
 
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, DEFAULT_UDP_PORT
 from .install import inspect_install, install_ue4ss, uninstall_ue4ss
-from .mp import MpRelay, MpSession
+from .mp import MpRelay, MpSession, StatusFeed
 from .nickname import default_player_name
 from .ipc import telemetry_pipe_name
 from .paths import mp_remote_file, sdk_home
@@ -41,6 +41,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             relay_host=args.mp_host if args.mp else None,
             relay_port=args.mp_port if args.mp else None,
             demo=args.mp_demo,
+            track_world=getattr(source, "world_on_spline", None),
         )
         session.start()
         reader = session.latest
@@ -48,6 +49,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
     store = TelemetryStore(reader)
     store.start()
     httpd = serve(store, args.host, args.port, mp_reader=mp_reader)
+    status_feed = None if session else StatusFeed(lambda: True, lambda: None)
+    if status_feed:
+        status_feed.start()
     print(f"HTTP telemetry: http://{args.host}:{args.port}/telemetry", flush=True)
     print(f"Dashboard:      http://{args.host}:{args.port}/", flush=True)
     if session:
@@ -69,6 +73,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print("\nStopping.")
     finally:
         store.stop()
+        if status_feed:
+            status_feed.stop()
         if session:
             session.stop()
         if hasattr(source, "close"):

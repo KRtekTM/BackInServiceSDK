@@ -14,6 +14,8 @@ def test_bisghost_lua_harness() -> None:
     for harness_name, expected in (
         ("ghost_harness.lua", "BisGhost harness passed"),
         ("ghost_motion_harness.lua", "BisGhost motion harness passed"),
+        ("ghost_world_harness.lua", "BisGhost world harness passed"),
+        ("ghost_room_harness.lua", "BisGhost room harness passed"),
     ):
         result = subprocess.run(
             [

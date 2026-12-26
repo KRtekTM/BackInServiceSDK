@@ -1,6 +1,6 @@
 local ue = require("ghost_unreal")
 local motion = require("ghost_motion")
-local train = {}
+local train = {MAX_PARTS = 60}
 
 local CLASSES = {
     "BP_Train_8171_C", "BP_Train_8171_vagon_C", "BP_Train_8172_C",
@@ -13,11 +13,51 @@ local ASSETS = {
     BP_Train_8171_vagon_C = "/Game/GEN2/ECS/final/BP_Train_8171_vagon.BP_Train_8171_vagon_C",
     BP_Train_Master_TM_NewOVRDRW_V2_C = "/Game/GEN2/ECS/final/BP_Train_Master_TM_NewOVRDRW_V2.BP_Train_Master_TM_NewOVRDRW_V2_C",
 }
+-- Component, actor, state, intensity while lit, and visible range. The other
+-- settings are copied from the vehicle; its intensity is zero while it is off.
 local LIGHTS = {
-    {"svetlo_dopredu", "SpotLight", "lights"}, {"svetlo_dopredu1", "SpotLight", "lights"},
-    {"doplnkova_shadowoff1", "PointLight", "saloon_light"},
+    {"svetlo_dopredu", "SpotLight", "low_beam", 0.1, 35000}, {"svetlo_dopredu1", "SpotLight", "low_beam", 0.1, 35000},
+    {"dalkove", "SpotLight", "high_beam", 0.0045, 35000}, {"dalkove_leve", "SpotLight", "high_beam", 0.0045, 35000},
+    {"doplnkova_shadowoff1", "PointLight", "saloon_light", 250, 4500},
+    {"doplnkova_shadowoff2", "PointLight", "saloon_light", 250, 4500},
+    {"doplnkova_shadowoff3", "PointLight", "saloon_light", 250, 4500},
+    {"doplnkova_shadowoff4", "PointLight", "saloon_light", 250, 4500},
+    {"doplnkova_shadowoff5", "PointLight", "saloon_light", 250, 4500},
+    {"cablight", "PointLight", "cab_light", 45, 4500}, {"cablight_filler", "PointLight", "cab_light", 60, 4500},
 }
-local NAME_FONT_PATH = "/Game/GEN3/FONT/Fira/FiraSans-Regular_Font1.FiraSans-Regular_Font1"
+-- Glowing lamp bodies the vehicle shows only while they are lit.
+local LAMPS = {
+    obrysove_svetlo = "low_beam", obrysove_svetlo1 = "low_beam", obrysove_svetlo_nap_kolejnice = "low_beam",
+    ecs_light_cone2 = "low_beam", ecs_light_cone3 = "low_beam",
+    brzdove_svetlo = "tail_lights", brzdove_svetlo1 = "tail_lights",
+}
+local LAMP_ORDER = {"brzdove_svetlo", "brzdove_svetlo1", "obrysove_svetlo", "obrysove_svetlo1",
+    "obrysove_svetlo_nap_kolejnice", "ECS_light_Cone2", "ECS_light_Cone3"}
+local LAMP_RANGE = 120000
+-- Lamps drawn as a part of a larger mesh: another material, or a parameter.
+local ECS_LAMPS = "/Game/GEN3/ECS/PARTS/LIGHTS/M_ECSpart_LIGHTS"
+local SWITCHES = {
+    ["sm_ecspart_17-3_svetla"] = {{slot = 0, field = "saloon_light",
+        on = ECS_LAMPS .. ".M_ECSpart_LIGHTS", off = ECS_LAMPS .. "_off.M_ECSpart_LIGHTS_off"}},
+    svetla = {{slot = 0, field = "saloon_light", parameter = "svitivost", material = "8171"}},
+    train = {
+        {slot = 1, field = "low_beam", parameter = "klopene", material = "8171_KastleNewTex"},
+        {slot = 1, field = "high_beam", parameter = "dalky", material = "8171_KastleNewTex"},
+        {slot = 1, field = "never", parameter = "destroy", material = "8171_KastleNewTex"},
+    },
+    ["8171_trojsvetlo"] = {{slot = 0, field = "never", parameter = "trojsvetlo", material = "8171_KastleNewTex"}},
+}
+local DESTINATION_BOARD = "door_front_front_BP1"
+-- TextRenderComponent draws only fonts with a pre-baked atlas. The game ships
+-- one with Czech letters, but it lacks some capitals and most punctuation.
+local CZECH_FONT = "/Game/GEN3/FONT/Fira/FiraSans-Regular_Font2.FiraSans-Regular_Font2"
+local LATIN_FONT = "/Engine/EngineFonts/RobotoDistanceField.RobotoDistanceField"
+local CZECH_GLYPHS = {}
+for _, code in utf8.codes(" ()+,-.0123456789:=ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz§´ÁÍÚáéíóúýČčďĚěŇňŘřŠšŤťŮůŽž") do
+    CZECH_GLYPHS[code] = true
+end
+local PLAIN = {["É"] = "E", ["Ý"] = "Y", ["Ď"] = "D", ["Ó"] = "O", ["Ľ"] = "L", ["ľ"] = "l", ["Ĺ"] = "L", ["ĺ"] = "l",
+    ["Ŕ"] = "R", ["ŕ"] = "r", ["Ô"] = "O", ["ô"] = "o", ["Ä"] = "A", ["ä"] = "a", ["/"] = "-", ["–"] = "-"}
 local primitive = {cube = true, sphere = true, cylinder = true, capsule = true, cone = true, plane = true}
 local origin = {x = 0, y = 0, z = 0}
 local unit_scale = {x = 1, y = 1, z = 1}
@@ -44,6 +84,19 @@ local function source_frame(actor)
     if point and rotation then return {point = point, rotation = rotation} end
 end
 
+-- Bogies hang on the actor root, not on the body, and the game moves the two
+-- independently. On AI trains it does not animate, the bogies can be metres to
+-- hundreds of metres away from the body. Such a vehicle must not become the
+-- template, or every ghost inherits the displaced and twisted undercarriage.
+local function assembled(actor, anchor)
+    for name, side in pairs({["whelltop 1"] = 1, ["whelltop 2"] = -1}) do
+        local pose = ue.relative_pose(ue.get(actor, name), anchor)
+        if pose and (math.abs(pose.point.x * side - 660) > 40 or math.abs(pose.point.y) > 5
+            or math.abs((pose.rotation.yaw + 90) % 180 - 90) > 1.5) then return false end
+    end
+    return true
+end
+
 local function materials(component, mesh)
     local out = {}
     local count = math.min(ue.result(component, "GetNumMaterials") or 0, 16)
@@ -65,6 +118,7 @@ end
 
 local function mesh_part(component, relative, scale, component_name, door)
     if not relative or motion.distance_squared(relative.point, origin) > 4000 ^ 2 then return nil end
+    if LAMPS[component_name] then return nil end
     local mesh = ue.get(component, "StaticMesh")
     if not ue.valid(mesh) or ue.get(component, "bHiddenInGame") == true or ue.get(component, "bVisible") == false then return nil end
     local name = (ue.name(mesh) or ""):lower()
@@ -88,8 +142,18 @@ local function mesh_part(component, relative, scale, component_name, door)
     elseif name:find("kastle", 1, true) or name:find("body", 1, true) or name:find("karoser", 1, true) then
         if score >= 180 then score = score + 1000 end
     end
-    if name:find("svetla", 1, true) then score = score + 450 end
-    local part = {mesh = mesh, name = name, pose = relative, scale = scale, score = score, source = component}
+    local switches
+    for _, switch in ipairs(SWITCHES[component_name] or {}) do
+        local material = ue.name(ue.result(mesh, "GetMaterial", switch.slot)) or ""
+        if not switch.material or material:find(switch.material, 1, true) then
+            switches = switches or {}
+            switches[#switches + 1] = switch
+        end
+    end
+    -- Lit windows are what a distant train is recognized by.
+    if name:find("svetla", 1, true) then score = score + 100000 end
+    local part = {mesh = mesh, name = name, pose = relative, scale = scale, score = score, source = component,
+        switches = switches}
     if door and (component_name:find("doorleft", 1, true) or component_name:find("doorright", 1, true)) then
         door.leaves[#door.leaves + 1] = part
     end
@@ -173,34 +237,70 @@ local function choose_parts(parts)
         if not seen[key] then
             seen[key] = true
             selected[#selected + 1] = part
-            if #selected == 44 then break end
+            if #selected == train.MAX_PARTS then break end
         end
     end
     return selected
 end
 
-local function make_model(selected, part_for)
+-- Signs reuse the appearance of the lettering on the original vehicle.
+local function sign(source, pose, scale, field, range)
+    local color = ue.get(source, "TextRenderColor")
+    local red, green, blue = ue.get(color, "R"), ue.get(color, "G"), ue.get(color, "B")
+    local measured = type(red) == "number" and type(green) == "number" and type(blue) == "number"
+    return {kind = "sign", pose = pose, field = field, range = range,
+        -- The attached copy has unit scale, the original often has not.
+        size = (tonumber(ue.get(source, "WorldSize")) or 16) * math.abs(scale and scale.x or 1),
+        font = ue.get(source, "Font"), material = ue.get(source, "TextMaterial"), color = measured and {R = red, G = green, B = blue, A = 255}
+            or {R = 255, G = 255, B = 255, A = 255},
+        spacing = tonumber(ue.get(source, "HorizSpacingAdjust")) or 0,
+        glyph_scale = tonumber(ue.get(source, "InvDefaultSize")),
+        horizontal = tonumber(ue.get(source, "HorizontalAlignment")) or 1,
+        vertical = tonumber(ue.get(source, "VerticalAlignment")) or 1}
+end
+
+local function lamp(source, pose, scale, name, ecs)
+    local mesh = ue.get(source, "StaticMesh")
+    if not ue.valid(mesh) then return nil end
+    local material = ue.result(source, "GetMaterial", 0)
+    if ue.name(ue.result(material, "GetClass")) == "MaterialInstanceDynamic" then material = ue.get(material, "Parent") end
+    if not ue.valid(material) then
+        material = name:find("Cone", 1, true) and ue.object("/Game/GlowMat/MM_GlowMat_Inst.MM_GlowMat_Inst") or nil
+    end
+    return {kind = "lamp", pose = pose, scale = scale or unit_scale, mesh = mesh, material = material,
+        field = LAMPS[name:lower()], range = LAMP_RANGE,
+        glow = ecs and name:find("obrysove", 1, true) and 5 or nil}
+end
+
+local function make_model(selected, part_for, class)
     local extras = {}
-    local board, sign_pose = part_for("Poradove_cislo")
-    if sign_pose then
-        extras[#extras + 1] = {kind = "sign", pose = sign_pose, field = "code",
-            size = ue.get(board, "WorldSize") or 16, font = ue.get(board, "Font")}
+    -- Lamps first: they are what the driver ahead or behind must see.
+    for _, name in ipairs(LAMP_ORDER) do
+        local source, pose, scale = part_for(name)
+        if pose then extras[#extras + 1] = lamp(source, pose, scale, name, class == "BP_Train_Master_TM_NewOVRDRW_V2_C") end
     end
-    local destination, destination_pose = part_for("VEVC_front")
-    if not destination_pose and sign_pose then
-        local point = sign_pose.point
-        destination_pose = {point = {x = point.x, y = point.y, z = point.z - 24}, rotation = sign_pose.rotation}
-    end
-    if destination_pose then
-        extras[#extras + 1] = {kind = "sign", pose = destination_pose, field = "destination",
-            size = 15, font = ue.get(destination, "Font") or ue.get(board, "Font")}
+    -- Each value has its own surface: the order number in the right window,
+    -- the destination on the board of the front door, and the car's own
+    -- number on the front and inside.
+    for _, item in ipairs({{"Poradove_cislo", "code", 28000}, {DESTINATION_BOARD .. "/TextRender", "destination", 28000},
+        {"VEVC_front", "number", 10000}, {"VEVC_inside", "number", 2500}}) do
+        local source, pose, scale = part_for(item[1])
+        if pose then extras[#extras + 1] = sign(source, pose, scale, item[2], item[3]) end
     end
     for _, definition in ipairs(LIGHTS) do
         local source, pose = part_for(definition[1])
         if pose then
+            local color = ue.get(source, "LightColor")
+            local red, green, blue = ue.get(color, "R"), ue.get(color, "G"), ue.get(color, "B")
             extras[#extras + 1] = {kind = "light", pose = pose, class = definition[2], field = definition[3],
-                intensity = math.max(0, tonumber(ue.get(source, "Intensity")) or 0),
-                radius = tonumber(ue.get(source, "AttenuationRadius")),
+                intensity = definition[4], range = definition[5],
+                units = tonumber(ue.get(source, "IntensityUnits")), falloff = tonumber(ue.get(source, "LightFalloffExponent")),
+                inverse_squared = ue.get(source, "bUseInverseSquaredFalloff"),
+                source_radius = tonumber(ue.get(source, "SourceRadius")),
+                color = type(red) == "number" and type(green) == "number" and type(blue) == "number"
+                    and {R = red, G = green, B = blue, A = 255} or nil,
+                use_temperature = ue.get(source, "bUseTemperature"), temperature = tonumber(ue.get(source, "Temperature")),
+                profile = ue.get(source, "IESTexture"), radius = tonumber(ue.get(source, "AttenuationRadius")),
                 inner = tonumber(ue.get(source, "InnerConeAngle")), outer = tonumber(ue.get(source, "OuterConeAngle"))}
         end
     end
@@ -267,7 +367,9 @@ local function collect_blueprint(task)
                 local part = mesh_part(component, pose, frame.scale, row.key, row.door)
                 if part then task.parts[#task.parts + 1] = part end
             end
-            task.details[row.key] = {component = component, pose = pose}
+            local detail = {component = component, pose = pose, scale = frame.scale}
+            task.details[row.key] = task.details[row.key] or detail
+            if row.door then task.details[row.door.name .. "/" .. row.key] = detail end
             blueprint_rows(task, ue.get(row.node, "ChildNodes"), frame, row.depth + 1, row.door)
             if row.key:find("door", 1, true) and row.depth < 8 then
                 local child = ue.get(component, "ChildActorClass")
@@ -302,7 +404,7 @@ local function sources(request)
     for _, class in ipairs(request.class and {request.class} or CLASSES) do
         for index, actor in ipairs(ue.find_all(class)) do
             if index > 64 then break end
-            if ue.valid(actor) and ue.key(ue.result(actor, "GetWorld")) == target_world
+            if ue.valid(actor) and ue.key(ue.world(actor)) == target_world
                 and matches_role(actor, class, request.role) then
                 candidates[#candidates + 1] = actor
             end
@@ -332,7 +434,10 @@ function train.build_template(now)
     local found
     if actor then
         local anchor = source_frame(actor)
-        if not anchor then worker.index, worker.task = worker.index + 1, nil; return end
+        if not anchor or not assembled(actor, anchor) then
+            worker.index, worker.task = worker.index + 1, nil
+            return
+        end
         if not worker.task then
             worker.task = {actors = {}, seen = {}, parts = {}, actor_index = 1, material_index = 1}
             queue_actor(worker.task, actor, 0)
@@ -340,8 +445,10 @@ function train.build_template(now)
         task = worker.task
         if not task.selected and not collect_parts(task, anchor) then return end
         part_for = function(name)
-            local component = ue.get(actor, name)
-            return component, ue.relative_pose(component, anchor)
+            local owner, child = actor, name:match("/(.+)$")
+            if child then owner = ue.get(ue.get(actor, name:match("^(.-)/")), "ChildActor") end
+            local component = ue.valid(owner) and ue.get(owner, child or name) or nil
+            return component, ue.relative_pose(component, anchor), motion.point(ue.result(component, "K2_GetComponentScale"))
         end
     else
         if not worker.fallback then worker.fallback = start_blueprint(worker.class, worker.role) end
@@ -350,7 +457,7 @@ function train.build_template(now)
             if not task.selected and not collect_blueprint(task) then return end
             part_for = function(name)
                 local row = task.details[name:lower()]
-                if row then return row.component, row.pose end
+                if row then return row.component, row.pose, row.scale end
             end
         end
     end
@@ -365,7 +472,7 @@ function train.build_template(now)
         end
         task.material_index = last + 1
         if last < #task.selected then return end
-        if last > 0 then found = make_model(task.selected, part_for) end
+        if last > 0 then found = make_model(task.selected, part_for, worker.class) end
     end
     if found then
         ready[worker.key] = found
@@ -389,7 +496,8 @@ function train.create(world, pose, model)
         ue.destroy(actor)
         return nil
     end
-    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, mesh_count = 0, collision = false}
+    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, switched = {},
+        mesh_count = 0, collision = false, details_at = 0}
 end
 
 local function set_actor_collision(actor, enabled)
@@ -397,7 +505,14 @@ local function set_actor_collision(actor, enabled)
     ue.call(actor, "SetActorEnableCollision", enabled)
     local component = ue.get(actor, "StaticMeshComponent")
     if ue.valid(component) then
-        ue.call(component, "SetCollisionEnabled", enabled and 2 or 0)
+        if enabled then
+            -- The same setup as the body of a train of the game: a vehicle that
+            -- blocks everything. Physics without queries (2) does not stop a
+            -- walking character.
+            ue.call(component, "SetCollisionObjectType", 6)
+            ue.call(component, "SetCollisionResponseToAllChannels", 2)
+        end
+        ue.call(component, "SetCollisionEnabled", enabled and 3 or 0)
         ue.call(component, "SetGenerateOverlapEvents", false)
     end
 end
@@ -405,7 +520,8 @@ end
 function train.set_collisions(slot, enabled)
     if slot.collision == enabled then return end
     slot.collision = enabled
-    set_actor_collision(slot.actor, enabled)
+    -- The root has no shape and must stay without collision: a root that
+    -- collides cannot be moved freely.
     for _, mesh in pairs(slot.meshes) do set_actor_collision(mesh.actor, enabled) end
 end
 
@@ -438,7 +554,7 @@ function train.add_mesh(world, slot)
         ue.destroy(actor)
         return false
     end
-    ue.call(component, "SetCollisionEnabled", slot.collision == true and 2 or 0)
+    ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetGenerateOverlapEvents", false)
     local ok, assigned = ue.call(component, "SetStaticMesh", part.mesh)
     if not ok or assigned == false then
@@ -447,6 +563,10 @@ function train.add_mesh(world, slot)
     end
     ue.call(actor, "SetActorScale3D", ue.xyz(part.scale))
     for _, item in ipairs(part.materials) do ue.call(component, "SetMaterial", item.slot, item.material) end
+    for _, switch in ipairs(part.switches or {}) do
+        slot.switched[#slot.switched + 1] = {component = component, definition = switch}
+        slot.details_at = 0
+    end
     slot.meshes[index] = {actor = actor, visible = true, door = part.door and part or nil}
     slot.mesh_count = index
     if slot.collision == true then set_actor_collision(actor, true) end
@@ -459,37 +579,92 @@ function train.text(component, text)
     return ok and value ~= nil and ue.call(component, "SetText", value)
 end
 
-function train.label(world, pose, text, size)
+-- Returns the atlas font that covers the text, and the text it can draw.
+local function sign_font(text, preferred)
+    if not utf8.len(text) then text = text:gsub("[\128-\255]", "") end
+    local latin = true
+    for _, code in utf8.codes(text) do latin = latin and code < 256 end
+    if latin then return ue.valid(preferred) and preferred or ue.object(LATIN_FONT), text end
+    local drawable = {}
+    for _, code in utf8.codes(text) do
+        local letter = utf8.char(code)
+        drawable[#drawable + 1] = CZECH_GLYPHS[code] and letter or PLAIN[letter] or ""
+    end
+    return ue.object(CZECH_FONT), table.concat(drawable)
+end
+
+local function set_sign_text(component, text, definition)
+    local font, drawable = sign_font(text, definition.font)
+    if font then ue.call(component, "SetFont", font) end
+    -- SetFont derives the glyph scale from the font; the signs of the game keep
+    -- the scale they were authored with, which is up to three times larger.
+    if definition.glyph_scale and ue.valid(definition.font) and ue.key(font) == ue.key(definition.font) then
+        pcall(function() component.InvDefaultSize = definition.glyph_scale end)
+    end
+    ue.call(component, "SetHorizSpacingAdjust", definition.spacing or 0)
+    ue.call(component, "SetWorldSize", definition.size)
+    return train.text(component, drawable)
+end
+
+function train.label(world, pose, text, definition)
     local actor = ue.spawn(world, "TextRenderActor", pose)
     if not actor then return nil end
     local component = ue.get(actor, "TextRender")
-    if not ue.valid(component) or not train.text(component, text) then
+    if not ue.valid(component) or not set_sign_text(component, text, definition) then
         ue.destroy(actor)
         return nil
     end
     ue.call(component, "SetMobility", 2)
-    -- The bundled RobotoDistanceField font has no Latin Extended glyphs, so
-    -- Czech player names and destination text become boxes. FiraSans Regular
-    -- is already shipped by the game and supports them.
-    local font = ue.object(NAME_FONT_PATH)
-    if font then ue.call(component, "SetFont", font) end
-    ue.call(component, "SetTextRenderColor", {R = 1, G = 1, B = 1, A = 1})
-    ue.call(component, "SetWorldSize", size)
-    ue.call(component, "SetHorizontalAlignment", 1)
-    ue.call(component, "SetVerticalAlignment", 1)
+    -- FColor channels are bytes: 1 is almost black, not full intensity.
+    ue.call(component, "SetTextRenderColor", definition.color)
+    -- The Czech font has a material of its own; others share the plain one.
+    if ue.valid(definition.material) and (ue.name(definition.font) or ""):find("Fira", 1, true) then
+        ue.call(component, "SetTextMaterial", definition.material)
+    end
+    ue.call(component, "SetHorizontalAlignment", definition.horizontal)
+    ue.call(component, "SetVerticalAlignment", definition.vertical)
     return {actor = actor, component = component, pose = pose, text = text, visible = true}
+end
+
+-- Several parameters of one slot share the instance.
+local function instance_of(component, slot, material)
+    if ue.name(ue.result(material, "GetClass")) == "MaterialInstanceDynamic" then return material end
+    return ue.result(component, "CreateDynamicMaterialInstance", slot, material, FName("None"))
+end
+
+local function set_parameter(component, slot, material, name, value)
+    local instance = instance_of(component, slot, material)
+    if ue.valid(instance) then ue.call(instance, "SetScalarParameterValue", FName(name), value) end
 end
 
 local function add_extra(world, slot, definition, value)
     if definition.kind == "sign" then
-        local label = train.label(world, slot.pose, value, definition.size)
+        local label = train.label(world, slot.pose, value, definition)
         if not label then return nil end
         if ue.attach(label.actor, slot.actor, definition.pose) then
-            if ue.valid(definition.font) then ue.call(label.component, "SetFont", definition.font) end
             return label
         end
         ue.destroy(label.actor)
         return nil
+    end
+    if definition.kind == "lamp" then
+        local actor = ue.spawn(world, "StaticMeshActor", slot.pose)
+        if not actor then return nil end
+        local component = ue.get(actor, "StaticMeshComponent")
+        if not ue.valid(component) or not ue.valid(definition.mesh) or not ue.attach(actor, slot.actor, definition.pose) then
+            ue.destroy(actor)
+            return nil
+        end
+        ue.call(component, "SetCollisionEnabled", 0)
+        ue.call(component, "SetGenerateOverlapEvents", false)
+        ue.call(component, "SetCastShadow", false)
+        ue.call(component, "SetStaticMesh", definition.mesh)
+        ue.call(actor, "SetActorScale3D", ue.xyz(definition.scale))
+        if ue.valid(definition.material) then
+            if definition.glow then set_parameter(component, 0, definition.material, "svitivost_0_5", definition.glow)
+            else ue.call(component, "SetMaterial", 0, definition.material) end
+        end
+        return {actor = actor, component = component, visible = true}
     end
     local actor = ue.spawn(world, definition.class, slot.pose)
     if not actor then return nil end
@@ -499,14 +674,41 @@ local function add_extra(world, slot, definition, value)
         return nil
     end
     ue.call(light, "SetCastShadows", false)
-    ue.call(light, "SetIntensity", definition.intensity > 0 and definition.intensity or 600)
-    if definition.radius then ue.call(light, "SetAttenuationRadius", math.min(definition.radius, 4500)) end
+    if definition.units then ue.call(light, "SetIntensityUnits", definition.units) end
+    if type(definition.inverse_squared) == "boolean" then
+        ue.call(light, "SetUseInverseSquaredFalloff", definition.inverse_squared)
+    end
+    if definition.falloff then ue.call(light, "SetLightFalloffExponent", definition.falloff) end
+    if definition.source_radius then ue.call(light, "SetSourceRadius", definition.source_radius) end
+    if definition.color then ue.call(light, "SetLightFColor", definition.color) end
+    if definition.use_temperature == true and definition.temperature then
+        ue.call(light, "SetUseTemperature", true)
+        ue.call(light, "SetTemperature", definition.temperature)
+    end
+    if ue.valid(definition.profile) then ue.call(light, "SetIESTexture", definition.profile) end
+    if definition.radius then ue.call(light, "SetAttenuationRadius", definition.radius) end
     if definition.inner then ue.call(light, "SetInnerConeAngle", definition.inner) end
     if definition.outer then ue.call(light, "SetOuterConeAngle", definition.outer) end
+    ue.call(light, "SetIntensity", definition.intensity)
     return {actor = actor, component = light, visible = true}
 end
 
-function train.update_details(world, slot, details, light, signs, dt, budget)
+local function apply_switch(item, lit)
+    local definition = item.definition
+    if definition.parameter then
+        if not ue.valid(item.instance) then
+            item.instance = instance_of(item.component, definition.slot, ue.result(item.component, "GetMaterial", definition.slot))
+        end
+        return ue.valid(item.instance)
+            and ue.call(item.instance, "SetScalarParameterValue", FName(definition.parameter), lit and 1 or 0)
+    end
+    local material = ue.object(lit and definition.on or definition.off)
+    return material ~= nil and ue.call(item.component, "SetMaterial", definition.slot, material)
+end
+
+-- Doors move every frame. Lamps, lights and signs are compared a few times a
+-- second, which nobody sees and which matters with dozens of trains.
+function train.update_details(world, slot, details, distance, light, now, dt, budget)
     for _, door in ipairs(slot.odds) do
         if door.visible then
             local part = door.door
@@ -521,20 +723,30 @@ function train.update_details(world, slot, details, light, signs, dt, budget)
             end
         end
     end
+    if now < slot.details_at then return budget end
+    local waiting = false
+    for _, item in ipairs(slot.switched) do
+        local lit = details[item.definition.field] == true
+        if item.lit ~= lit and apply_switch(item, lit) then item.lit = lit end
+    end
     for index, definition in ipairs(slot.model.extras) do
-        local value = details[definition.field]
-        local visible = (definition.kind == "light" and light and value == true)
-            or (definition.kind == "sign" and signs and type(value) == "string" and value ~= "")
-        local item = slot.extras[index]
-        if visible and item == nil and budget > 0 then
-            item = add_extra(world, slot, definition, value)
-            -- A failed spawn should be retried on a later frame, not latched
-            -- as a permanent missing sign or light.
-            slot.extras[index] = item
-            budget = budget - 1
+        local value, item = details[definition.field], slot.extras[index]
+        local range = definition.range * (item and item.visible and 1.1 or 1)
+        local visible = distance < range * range
+        if definition.kind == "sign" then visible = visible and type(value) == "string" and value ~= ""
+        else visible = visible and value == true and (light or definition.kind ~= "light") end
+        if visible and item == nil then
+            if budget > 0 then
+                item = add_extra(world, slot, definition, value)
+                -- A failed spawn should be retried on a later frame, not latched
+                -- as a permanent missing sign or light.
+                slot.extras[index] = item
+                budget = budget - 1
+            else waiting = true end
         end
         if item then
-            if visible and definition.kind == "sign" and value ~= item.text and train.text(item.component, value) then
+            if visible and definition.kind == "sign" and value ~= item.text
+                and set_sign_text(item.component, value, definition) then
                 item.text = value
             end
             if definition.kind == "light" and item.visible ~= visible then
@@ -543,6 +755,7 @@ function train.update_details(world, slot, details, light, signs, dt, budget)
             show(item, visible)
         end
     end
+    slot.details_at = waiting and now or now + 60 + slot.mesh_count % 8 * 5
     return budget
 end
 

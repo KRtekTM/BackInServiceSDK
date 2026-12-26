@@ -26,13 +26,17 @@ local function component(name, location, fields)
     local item = object(name, fields)
     function item:K2_GetComponentLocation() return location end
     function item:K2_GetComponentRotation() return angles() end
-    function item:K2_GetComponentScale() return vector(1, 1, 1) end
+    function item:K2_GetComponentScale() return vector(self.scale or 1, 1, 1) end
+    function item:SetWorldSize(value) self.size = value end
+    function item:SetIntensity(value) self.lit_intensity = value end
     function item:GetNumMaterials() return 0 end
     function item:SetMobility(value) assert(value == 2) end
-    function item:SetCollisionEnabled(value) assert(value == 0 or value == 2); self.collision = value end
+    function item:SetCollisionEnabled(value) assert(value == 0 or value == 3); self.collision = value end
     function item:SetStaticMesh(mesh) self.mesh = mesh; return true end
     function item:SetSkeletalMeshAsset(mesh) self.mesh = mesh end
     function item:SetText(text) self.text = assert(text.value) end
+    function item:SetFont(font) self.font = font end
+    function item:SetTextRenderColor(color) self.color = color end
     function item:K2_SetRelativeLocationAndRotation(point, _, sweep, hit, teleport)
         assert(sweep == false and type(hit) == "table" and teleport == true)
         self.relative = point
@@ -50,7 +54,12 @@ local function source_car(name, wagon)
     local source = object(name, {
         ["isWagon?"] = wagon,
         train = body,
-        Poradove_cislo = component("RouteBoard", vector(body_origin.X + 800), {WorldSize = 16}),
+        Poradove_cislo = component("RouteBoard", vector(body_origin.X + 800), {WorldSize = 26, scale = 0.5}),
+        VEVC_front = component("CarNumber", vector(body_origin.X + 990), {WorldSize = 8}),
+        door_front_front_BP1 = object("DoorBoard", {ChildActor = object("Door", {
+            TextRender = component("Destination", vector(body_origin.X + 995), {WorldSize = 3}),
+        })}),
+        brzdove_svetlo = component("TailLamp", vector(body_origin.X + 1000), {StaticMesh = object("Sphere_Tail")}),
         svetlo_dopredu = component("Headlight", vector(body_origin.X + 900), {Intensity = 1000}),
     })
     function source:K2_GetActorLocation() return origin end
@@ -102,6 +111,13 @@ function world:SpawnActor(kind, point, angle)
     end
     function actor:K2_SetActorLocationAndRotation(p, r, sweep, hit, teleport)
         assert(sweep == false and type(hit) == "table" and teleport == true)
+        return self:K2_TeleportTo(p, r, true)
+    end
+    function actor:K2_TeleportTo(p, r, free)
+        -- The engine refuses to teleport a car whose parts collide.
+        for _, child in ipairs(spawned) do
+            assert(free or child.parent ~= self or child.RootComponent.collision ~= 3, "a colliding car cannot teleport")
+        end
         self.point, self.angle = p, r
         return true
     end
@@ -114,20 +130,44 @@ function world:SpawnActor(kind, point, angle)
 end
 
 local camera = object("Camera", {
-    GetCameraLocation = function() return vector(20000) end,
+    GetCameraLocation = function() return vector(22000) end,
     GetCameraRotation = function() return angles() end,
 })
 local controller = object("playerController_C", {PlayerCameraManager = camera, GetWorld = function() return world end})
 sources.playerController_C = {controller}
+local game_instance = object("GameInstance")
+local viewport = {}
+StaticConstructObject = function(kind, outer)
+    assert(outer and outer.alive)
+    local item = object(kind.name, {kind = kind.name, outer = outer, Font = {OutlineSettings = {}}})
+    function item:AddToViewport() viewport[self] = true end
+    function item:RemoveFromParent() viewport[self] = nil end
+    function item:SetVisibility(value) self.visibility = value end
+    function item:SetAlignmentInViewport() end
+    function item:SetPositionInViewport(point, remove_scale) assert(remove_scale == false); self.position = point end
+    function item:SetText(text) self.text = assert(text.value) end
+    function item:SetFont(font) self.font = font end
+    return item
+end
+local layout = object("WidgetLayoutLibrary", {
+    ProjectWorldLocationToWidgetPosition = function(_, controller, point, screen)
+        assert(controller.alive)
+        screen.X, screen.Y = point.X / 100, point.Z
+        return true
+    end,
+})
 local statics = object("GameplayStatics", {
+    GetGameInstance = function() return game_instance end,
     GetRealTimeSeconds = function() return now / 1000 end,
     GetCurrentLevelName = function() return "TestWorld" end,
 })
+camera.PCOwner = controller
 FindAllOf = function(name) return sources[name] or {} end
 FindFirstOf = function(name) return (sources[name] or {})[1] end
 StaticFindObject = function(path)
     assert(not path:find("BasicShapes", 1, true), "primitive placeholders are forbidden")
     if path == "/Script/Engine.Default__GameplayStatics" then return statics end
+    if path == "/Script/UMG.Default__WidgetLayoutLibrary" then return layout end
     if path == "/Game/GEN2/ECS/final/BP_Train_8171_vagon.BP_Train_8171_vagon_C" then return blueprint end
     return class(path:match("%.([^%.]+)$") or path)
 end
@@ -140,14 +180,18 @@ LoopInGameThreadAfterFrames = function(frames, callback)
 end
 local read_file = io.open
 
+local function walking(x)
+    return string.format("%d,%d,1e9,%d,%.1f,50000,0,0,0,0", now, now, os.time() * 1000, x)
+end
+
 local function pose(x)
     return string.format('"world_position":{"x":%.1f,"y":50000,"z":0},"rotation":{"x":0,"y":0,"z":0}', x)
 end
 
 local function car(class_name, role, x, owned)
     -- Plain actor names can be identical even when the vehicles are distinct.
-    return string.format('{"name":"wagon","class_name":"%s","role":"%s","possessed":%s,"headlights_on":true,"route_code":"31",%s}',
-        class_name, role, tostring(owned), pose(x))
+    return string.format('{"name":"wagon","class_name":"%s","role":"%s","possessed":%s,"headlight_state":%d,"tail_lights_on":%s,"vehicle_number":"1001","route_code":"31","destination":"Depo Hostivař",%s}',
+        class_name, role, tostring(owned), owned and 1 or 0, tostring(not owned), pose(x))
 end
 
 local function feed(distance)
@@ -158,13 +202,15 @@ local function feed(distance)
             i, i, now, now, car(i == 1 and ecs or cab, "cab", x, true),
             car(wagon, "wagon", x - 2010, false), car(wagon, "wagon", x - 3770, false))
     end
-    peers[#peers + 1] = '{"player_id":"walk","player_avatar":{"mode":"onfoot",' .. pose(20820 + distance) .. '}}'
-    payload = '{"generated_ms":' .. os.time() * 1000 .. ',"modes":{"telemetry":true,"multiplayer":true},"config":{"train_collisions":true},"peers":[\n' .. table.concat(peers, ",\n") .. '\n]}\n'
+    -- One player in the compact form the SDK writes, the others as plain objects.
+    peers[#peers + 1] = '{"player_id":"walk","player_avatar":{"mode":"onfoot"},"consist":[],"train":{},"motion":['
+        .. walking(20820 + distance) .. ']}'
+    payload = '{"generated_ms":' .. os.time() * 1000 .. ',"modes":{"telemetry":true,"multiplayer":true},"config":{"train_collisions":true},"world":\nnull,"peers":[\n' .. table.concat(peers, ",\n") .. '\n]}\n'
 end
 
 io.open = function(_, mode)
     assert(mode == "rb")
-    return {read = function() return payload end, close = function() end}
+    return {read = function() return payload end, close = function() end, setvbuf = function() end, seek = function() return 0 end}
 end
 dofile(script_path)
 assert(captured_tick)
@@ -174,7 +220,13 @@ for frame = 1, 220 do
     now = now + 16
 end
 
-local body_count, class_counts, lit, sign, avatar, overlay, collision = 0, {}, false, false, false, false, false
+local czech_sign, labels = false, {}
+for item in pairs(viewport) do
+    local text = item.WidgetTree.RootWidget.text
+    assert(item.position and item.visibility == 3)
+    labels[text] = true
+end
+local body_count, class_counts, lit, sign, avatar, collision, number = 0, {}, false, false, false, false, false
 for _, actor in ipairs(spawned) do
     if actor.kind == "StaticMeshActor" and actor.parent then
         assert(actor.alive and actor.parent.alive and actor.RootComponent.relative)
@@ -183,18 +235,28 @@ for _, actor in ipairs(spawned) do
         class_counts[name] = (class_counts[name] or 0) + 1
         assert(actor.parent.point.X > 27000, "carriers should have moved with the updated feed")
         body_count = body_count + 1
-        collision = collision or actor.RootComponent.collision == 2
+        collision = collision or actor.RootComponent.collision == 3
     end
-    lit = lit or (actor.kind == "SpotLight" and actor.alive and actor.parent ~= nil)
-    sign = sign or (actor.kind == "TextRenderActor" and actor.alive and actor.parent and actor.RootComponent.text == "31")
-    if actor.kind == "TextRenderActor" and actor.alive and actor.parent then
-        local text = actor.RootComponent.text or ""
-        if text:find("SDK", 1, true) then overlay = true end
+    if actor.kind == "SpotLight" and actor.alive and actor.parent then
+        -- The brightness of a lit lamp, whatever the source car shows.
+        assert(actor.RootComponent.lit_intensity == 0.1)
+        lit = true
+    end
+    sign = sign or (actor.kind == "TextRenderActor" and actor.alive and actor.parent
+        and actor.RootComponent.text == "31" and actor.RootComponent.size == 13 and actor.RootComponent.relative.X == 800)
+    number = number or (actor.kind == "TextRenderActor" and actor.RootComponent.text == "1001"
+        and actor.RootComponent.size == 8 and actor.RootComponent.relative.X == 990)
+    if actor.kind == "TextRenderActor" and actor.alive and actor.RootComponent.text == "Depo Hostivař" then
+        -- Only an atlas font with Czech letters can draw this in the world.
+        assert(actor.RootComponent.size == 3 and actor.RootComponent.relative.X == 995)
+        assert(actor.RootComponent.font.name == "FiraSans-Regular_Font2")
+        czech_sign = true
     end
     avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == sources.SkeletalMesh[1])
 end
 assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
-assert(lit and sign and avatar and overlay and collision)
+assert(lit and sign and avatar and collision and czech_sign and number)
+assert(labels["SDK běží: telemetrie + multiplayer"] and labels["Hráč 1"] and labels["Hráč 30"])
 
 local saved_count = #spawned
 now = now + 300
@@ -203,5 +265,6 @@ assert(#spawned == saved_count)
 payload = '{"peers":[]}'
 for _ = 1, 210 do captured_tick(); now = now + 16 end
 for _, actor in ipairs(spawned) do assert(not actor.alive) end
+assert(next(viewport) == nil, "labels and overlay must disappear with the feed")
 io.open = read_file
 io.write("BisGhost harness passed\n")

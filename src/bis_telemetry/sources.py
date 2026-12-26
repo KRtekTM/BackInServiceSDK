@@ -37,6 +37,8 @@ LIVE_TRAIN_FIELDS = (
     "speed",
     "speed_limit",
     "destination",
+    "headlights_on",
+    "headlight_state",
 )
 
 

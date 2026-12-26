@@ -3,6 +3,8 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
+
 from bis_telemetry.mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, TrainTelemetry, Vec3
@@ -135,7 +137,7 @@ def test_demo_peer_uses_live_spline_sampler() -> None:
     assert demo["train"]["world_position"]["x"] == -305000.0
     assert demo["train"]["world_position"]["y"] == 874000.0
     assert demo["train"]["wheel_distance_front"] == 16500.0
-    assert [item["world_position"]["x"] for item in demo["consist"]] == [-305000.0, -306950.0, -308900.0]
+    assert [item["world_position"]["x"] for item in demo["consist"]] == [-305000.0, -307050.0, -309100.0]
     assert [item["world_position"]["y"] for item in demo["consist"]] == [874000.0, 874000.0, 874000.0]
     mapped = world_to_lonlat(-305000.0, 874000.0)
     assert mapped is not None
@@ -395,8 +397,9 @@ def test_relay_only_dashboard_keeps_remote_player_visible() -> None:
             players = [item for item in payload["players"] if item.get("player_id") == "remote-only"]
             assert len(players) == 1
             assert players[0]["has_state"] is True
+            assert players[0]["admin"] is True and payload["admin"]["name"] == "Vzdálený hráč"
             assert players[0]["train"]["class_name"] == state["train"]["class_name"]
-            assert players[0]["train"]["world_position"] == state["train"]["world_position"]
+            assert players[0]["train"]["world_position"] == pytest.approx(state["train"]["world_position"], abs=0.06)
             assert payload["relay_running"] is True
             assert payload["relay_connected"] is False
             assert payload["session_running"] is False
@@ -438,8 +441,9 @@ def test_relay_only_runtime_publishes_peer_states_to_ghost_file(monkeypatch, tmp
         assert peer["consist"]
         assert [item["possessed"] for item in peer["consist"]] == [True, False, False, False]
         assert peer["consist"][0]["class_name"] == "BP_Train_8171_C"
-        assert peer["consist"][0]["world_position"]["x"] == -303030.0
-        assert peer["consist"][0]["rotation"]["y"] == -120.0
+        # seq, three timestamps, the walking player, then six numbers per car.
+        assert len(peer["motion"]) == 4 + 6 + 6 * len(peer["consist"])
+        assert peer["motion"][10:16] == [-303030.0, 872000.0, 9550.0, 0, -120.0, 0]
         assert peer["consist"][0]["destination"] == "Nádraží Holešovice"
         assert peer["consist"][0]["headlights_on"] is True
     finally:
@@ -532,6 +536,7 @@ def test_mp_http_and_remote_file(tmp_path: Path, monkeypatch) -> None:
         assert payload["peers"][0]["player_id"] == "demo-peer"
         assert payload["players"]
         assert payload["players"][0]["demo"] is True
+        assert payload["players"][0]["admin"] is False
         assert payload["players"][0]["name"] == "Demo strojvedoucí"
         remote = json.loads((tmp_path / "mp_remote.json").read_text(encoding="utf-8"))
         assert remote["peers"][0]["name"] == "Demo strojvedoucí"
@@ -730,6 +735,8 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return False
         def world_state(self) -> None:
             return None
+        def admin(self) -> None:
+            return None
         def world_epoch(self) -> int:
             return 0
 
@@ -743,3 +750,147 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
         assert session.latest().trains == [driven]
     finally:
         session.stop()
+
+
+def test_demo_consist_follows_track_heading_with_reversed_rear_cab() -> None:
+    state = extract_local_state(mock_snapshot(now=1_700_000_000.0), "player-a", "A")
+    state["train"].update(spline_name="RouteSpline_3", wheel_distance_front=12000.0, spline_length_front=28000.0)
+    # Straight track along +Y while Move_Train_rotator still says yaw 0.
+    state["train"]["rotation"] = {"x": 0.0, "y": 0.0, "z": 0.0}
+
+    demo = demo_peer_state(
+        state, now=1.0, track_world=lambda name, distance: {"x": -305000.0, "y": 860000.0 + distance, "z": 9650.0}
+    )
+
+    cars = demo["consist"]
+    assert [round(car["render_rotation"]["y"]) for car in cars] == [90, 90, -90]
+    ys = [car["render_position"]["y"] for car in cars]
+    assert [ys[0] - ys[1], ys[1] - ys[2]] == [2050.0, 2050.0]
+    assert all(car["render_position"]["z"] == 9665.0 for car in cars)
+    assert demo["train"]["render_rotation"] == cars[0]["render_rotation"]
+
+
+def _wait_for(check, timeout: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if check():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def _feed_payload(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def test_status_feed_reports_telemetry_without_multiplayer(tmp_path: Path) -> None:
+    from bis_telemetry.mp import StatusFeed
+
+    path = tmp_path / "remote.json"
+    feed = StatusFeed(lambda: True, lambda: None, path)
+    feed.start()
+    try:
+        assert _wait_for(lambda: _feed_payload(path).get("modes") == {"telemetry": True, "multiplayer": False})
+    finally:
+        feed.stop()
+    assert not any((_feed_payload(path).get("modes") or {}).values())
+
+
+def test_status_feed_leaves_fresh_foreign_multiplayer_feed_alone(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed, StatusFeed
+
+    path = tmp_path / "remote.json"
+    GhostFeed(path).publish([], modes={"telemetry": True, "multiplayer": True})
+    own = _feed_payload(path)
+    assert not GhostFeed(path).foreign_session_active()
+    raw = path.read_bytes().replace(b'"writer":%d' % own["writer"], b'"writer":%d' % (own["writer"] + 1))
+    path.write_bytes(raw)
+    assert GhostFeed(path).foreign_session_active()
+
+    feed = StatusFeed(lambda: True, lambda: None, path)
+    feed.start()
+    time.sleep(0.4)
+    feed.stop()
+    assert path.read_bytes() == raw
+
+def test_administrator_role_passes_to_longest_connected_player_without_a_time_jump() -> None:
+    def wait_for(predicate) -> None:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not predicate():
+            time.sleep(0.01)
+        assert predicate()
+
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    clients = [MpClient("127.0.0.1", relay.port, f"room-{name}", name) for name in ("Adam", "Bára", "Cyril")]
+    first, second, third = clients
+    try:
+        assert relay.admin() is None
+        for client in clients:
+            client.start()
+            wait_for(lambda: client.connected)
+        wait_for(lambda: all((client.admin() or {}).get("name") == "Adam" for client in clients))
+        first.publish_world({"epoch": first.world_epoch(), "world_id": "StartMenu", "game_time_sec": 100.0,
+                             "signals": {}, "gates": {}})
+        time.sleep(0.2)
+        assert third.world_state() is None  # the menu is not a place to synchronise
+        first.publish_world({"epoch": first.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57600.0,
+                             "signals": {"1": 3}, "gates": {}})
+        wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57600.0)
+
+        first.stop()
+        wait_for(lambda: all((client.admin() or {}).get("name") == "Bára" for client in (second, third)))
+        assert relay.admin() == {"player_id": "room-Bára", "name": "Bára"}
+        wait_for(second.is_world_authority)
+        assert not third.is_world_authority()
+        # Every clock keeps running until the new administrator reports a time.
+        assert (third.world_state() or {}).get("game_time_sec") in (None, 57600.0)
+        second.publish_world({"epoch": second.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57610.0,
+                              "signals": {"1": 4}, "gates": {}})
+        wait_for(lambda: (third.world_state() or {}).get("game_time_sec") == 57610.0)
+        assert third.world_state()["signals"] == {"1": 4}
+    finally:
+        for client in clients:
+            client.stop()
+        relay.stop()
+
+
+def test_packed_updates_rebuild_the_state_even_when_some_are_lost() -> None:
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    packer = StatePacker()
+    full = extract_local_state(mock_snapshot(now=1_700_000_000.0), "p", "P")
+    received = expand_state(json.loads(json.dumps(packer.pack(full))))
+    base_size = len(json.dumps(packer.pack(full)))
+    updates = []
+    for step in range(1, 4):
+        state = json.loads(json.dumps(full))
+        state.update(dynamic=True, seq=step)
+        state["consist"][0]["world_position"] = state["consist"][0]["render_position"] = {
+            "x": -300000.0 + step, "y": 870000.0, "z": 9500.0}
+        state["consist"][0]["headlight_state"] = 2 if step == 1 else 1
+        updates.append(json.loads(json.dumps(packer.pack(state))))
+    assert len(json.dumps(updates[-1])) < base_size / 2
+    # The first two never arrive; the last one alone must be enough.
+    merged = merge_peer_state(received, expand_state(updates[-1]))
+    assert merged["consist"][0]["world_position"]["x"] == -299997.0
+    assert merged["consist"][0]["headlight_state"] == 1
+    assert merged["consist"][0]["class_name"] == full["consist"][0]["class_name"]
+
+
+def test_ghost_feed_is_complete_json_after_growing_and_shrinking(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed
+
+    path = tmp_path / "feed.json"
+    feed = GhostFeed(path)
+    for count in (3, 20, 0, 1):
+        feed.publish([{"player_id": f"p{i}", "seq": count} for i in range(count)],
+                     room={"admin": True, "admin_name": "Žofie"})
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        assert payload["frame"] == payload["frame_end"]
+        assert len(payload["peers"]) == count
+        assert payload["room"] == {"admin": True, "admin_name": "Žofie"}
+    feed.stop()

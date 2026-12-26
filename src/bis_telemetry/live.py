@@ -31,6 +31,7 @@ SHIPPING_EXE = "backinservice-win64-shipping.exe"
 FNAME_POOL_RVA = 0x8856948
 # Back in Service build 25714832, UE 5.5.4: FTransform3d on USceneComponent.
 COMPONENT_TO_WORLD_OFFSET = 0x1D0
+COMPONENT_FLAGS = {"bVisible"}
 TRAIN_CLASSES = {
     "BP_Train_8171_C",
     "BP_Train_8172_C",
@@ -289,6 +290,7 @@ class LiveReader:
         self.pool_block = -1
         self.pool_cursor = -1
         self.props_cache: dict[int, dict[str, tuple[int, int]]] = {}
+        self.flag_bits: dict[tuple[int, str], tuple[int, int]] = {}
         self.player_controller = 0
         self.clock_actor = 0
         self.timetable_actor = 0
@@ -551,7 +553,7 @@ class LiveReader:
             seen_fields: set[int] = set()
             while field and field not in seen_fields:
                 seen_fields.add(field)
-                field_blob = self.read(field, 0x48)
+                field_blob = self.read(field, 0x78)
                 if len(field_blob) < 0x48:
                     break
                 name = self.fnames.get(struct.unpack_from("<I", field_blob, 0x20)[0])
@@ -559,10 +561,51 @@ class LiveReader:
                 size = struct.unpack_from("<i", field_blob, 0x34)[0]
                 if name and name not in props:
                     props[name] = (offset, size)
+                    if name in COMPONENT_FLAGS and len(field_blob) >= 0x74:
+                        # FBoolProperty: ByteOffset and ByteMask of a bitfield.
+                        self.flag_bits[(class_ptr, name)] = (offset + field_blob[0x71], field_blob[0x72])
                 field = struct.unpack_from("<Q", field_blob, 0x18)[0]
             current = super_cls if super_cls > 0x10000 else 0
         self.props_cache[class_ptr] = props
         return props
+
+    def _component_state(self, actor: int, props: dict[str, tuple[int, int]], name: str) -> tuple[bool, float] | None:
+        """Whether a component of the vehicle is shown, and its light intensity."""
+        component = self.u64(actor + props[name][0]) if name in props else None
+        parsed = self._uobj(component) if component else None
+        if not parsed:
+            return None
+        cprops = self._class_props(parsed["class_ptr"])
+        bits = self.flag_bits.get((parsed["class_ptr"], "bVisible"))
+        raw = self.u8(component + bits[0]) if bits else None
+        if raw is None:
+            return None
+        intensity = self.f32(component + cprops["Intensity"][0]) if "Intensity" in cprops else None
+        return bool(raw & bits[1]), intensity or 0.0
+
+    def _read_lights(self, actor: int, props: dict[str, tuple[int, int]]) -> dict[str, Any]:
+        """Lights the vehicle really shows right now.
+
+        ``isHeadLight_ON?`` stays true on every car and ``headlight_state``
+        keeps its default on trailing cars, so neither describes the lamps.
+        """
+        low = self._component_state(actor, props, "svetlo_dopredu")
+        high = self._component_state(actor, props, "dalkove")
+        tail = self._component_state(actor, props, "brzdove_svetlo")
+        saloon = self._component_state(actor, props, "doplnkova_shadowoff1")
+        cab = self._component_state(actor, props, "cablight")
+        lights: dict[str, Any] = {}
+        if low is not None:
+            lit = low[0] and low[1] > 0.02
+            lights["headlight_state"] = 0 if not lit else 2 if high and high[0] and high[1] > 0.001 else 1
+            lights["headlights_on"] = lit
+        if tail is not None:
+            lights["tail_lights_on"] = tail[0]
+        if saloon is not None:
+            lights["saloon_light_on"] = saloon[0] and saloon[1] > 60.0
+        if cab is not None:
+            lights["cab_light_on"] = cab[0] and cab[1] > 1.0
+        return lights
 
     def _fname_value(self, addr: int) -> str | None:
         data = self.read(addr, 8)
@@ -935,6 +978,9 @@ class LiveReader:
                 setattr(train, dest, self.i32(pawn + tprops[src][0]))
         if "headlight_state" in tprops:
             train.headlight_state = self.u8(pawn + tprops["headlight_state"][0])
+        for dest, value in self._read_lights(pawn, tprops).items():
+            if hasattr(train, dest):
+                setattr(train, dest, value)
         for src, dest in TRAIN_NAMES.items():
             if src in tprops and getattr(train, dest) is None:
                 setattr(train, dest, self._fname_value(pawn + tprops[src][0]))
@@ -1058,6 +1104,12 @@ class LiveReader:
                     enabled = self.u8(addr + props[property_name][0])
                     if enabled is not None:
                         setattr(vehicle, field, bool(enabled))
+            for field, value in self._read_lights(addr, props).items():
+                setattr(vehicle, field, value)
+            if "Vevc Given" in props:
+                number = self.i32(addr + props["Vevc Given"][0]) if props["Vevc Given"][1] == 4 else self._fname_value(
+                    addr + props["Vevc Given"][0])
+                vehicle.vehicle_number = str(number) if number else None
             if vehicle.left_door_open is None and "IsLeftDoorOpen?" in props:
                 raw_left = self.u8(addr + props["IsLeftDoorOpen?"][0])
                 vehicle.left_door_open = None if raw_left is None else bool(raw_left)

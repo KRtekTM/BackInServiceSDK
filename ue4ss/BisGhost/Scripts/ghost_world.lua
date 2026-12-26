@@ -3,7 +3,19 @@ local motion = require("ghost_motion")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
 local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
-local DOOR_CLASS = "BP_PadlockWithDoor_C"
+-- Every control the player can open or close by hand, and how its Blueprint
+-- exposes it. The kind is part of the shared id, so keep it stable.
+local CONTROLS = {
+    {class = GATE_CLASS, kind = "gate"},
+    {class = "BP_vrata_C", kind = "depot", timeline = "DoorTimeline", state = "IsOpen"},
+    {class = "BP_PadlockWithDoor_C", kind = "door", timeline = "OpenDoor", state = "IsDoorOpen?", set_state = true},
+    {class = "BASE_DOOR_BLUEPRINT_C", kind = "base", timeline = "Timeline", state = "Door Is Open",
+        open = "Open Door", close = "Close Door"},
+    {class = "vratka_malo_FIX_C", kind = "wicket", timeline = "Timeline", state = "Door Is Open",
+        open = "Open Door", close = "Close Door"},
+    {class = "vratka_branka_DEJV_FIX1_C", kind = "wicket", timeline = "Timeline", state = "Door Is Open",
+        open = "Open Door", close = "Close Door"},
+}
 local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
 local signals, gates, signal_values, gate_values, changes, scan_index
@@ -25,7 +37,7 @@ function sync.reset()
 end
 
 local function belongs(actor)
-    return ue.valid(actor) and ue.key(ue.result(actor, "GetWorld")) == world_key
+    return ue.valid(actor) and ue.key(ue.world(actor)) == world_key
 end
 
 local function location_id(actor, kind)
@@ -60,17 +72,16 @@ local function discover(world)
         if item.key and not seen[item.key] then signals[#signals + 1] = item; seen[item.key] = true end
     end
     local found, gate_ids = {}, {}
-    for _, definition in ipairs({{GATE_CLASS, "gate"}, {DOOR_CLASS, "door"}}) do
-        local class, kind = definition[1], definition[2]
-        for _, actor in ipairs(ue.find_all(class)) do
-            local id = belongs(actor) and location_id(actor, kind)
+    for _, definition in ipairs(CONTROLS) do
+        for _, actor in ipairs(ue.find_all(definition.class)) do
+            local id = belongs(actor) and location_id(actor, definition.kind)
             if id then
                 if gate_ids[id] then found[id] = nil -- ambiguous placement
                 else
                     gate_ids[id] = true
                     local previous = gates[id]
                     found[id] = previous and ue.key(previous.actor) == ue.key(actor) and previous
-                        or {actor = actor, door = kind == "door"}
+                        or {actor = actor, control = definition}
                 end
             end
         end
@@ -104,24 +115,27 @@ local function update_signals(desired)
 end
 
 local function control_target(item)
-    local actor = item.actor
-    if item.door then
-        local timeline = ue.get(actor, "OpenDoor")
+    local actor, control = item.actor, item.control
+    if control.timeline then
+        -- The state flag flips only when the animation ends (21 s for a depot
+        -- gate), so a running animation already tells where it is heading.
+        local timeline = ue.get(actor, control.timeline)
         if ue.valid(timeline) and ue.result(timeline, "IsPlaying") == true then
             return ue.result(timeline, "IsReversing") == false
         end
-        return ue.get(actor, "IsDoorOpen?")
+        return ue.get(actor, control.state)
     end
     local closed = ue.get(actor, "gate_closed")
     if type(closed) == "boolean" then return not closed end
 end
 
 local function apply_control(item, target)
-    local actor = item.actor
-    if item.door then
-        local timeline = ue.get(actor, "OpenDoor")
+    local actor, control = item.actor, item.control
+    if control.open then return ue.call(actor, target and control.open or control.close) end
+    if control.timeline then
+        local timeline = ue.get(actor, control.timeline)
         if not ue.valid(timeline) or not ue.call(timeline, target and "Play" or "Reverse") then return false end
-        return pcall(function() actor["IsDoorOpen?"] = target end)
+        return not control.set_state or pcall(function() actor[control.state] = target end)
     end
     return ue.call(actor, target and "open_gate_1" or "close_gate_1")
 end
@@ -189,7 +203,10 @@ function sync.tick(world, payload, now, now_wall)
     local matching = state.world_id == level
     if (authority or matching) and now >= next_signals then
         next_signals = now + 25
-        update_signals(not authority and matching and type(state.signals) == "table" and state.signals or nil)
+        -- Without a fresh state (its owner is in the menu or just left) the
+        -- signals of the local game stay in charge.
+        local fresh = type(state.received_ms) ~= "number" or now_wall - state.received_ms < 5000
+        update_signals(not authority and matching and fresh and type(state.signals) == "table" and state.signals or nil)
     end
     if now >= next_controls then
         next_controls = now + 75

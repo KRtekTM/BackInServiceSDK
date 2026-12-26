@@ -1,0 +1,91 @@
+local ue = require("ghost_unreal")
+local menu = {}
+
+-- The level selection of the main menu. In a multiplayer room only the
+-- administrator picks the time; everybody else gets it from the room.
+local MENU_CLASS = "WBP_LevelSelectionMenu_BIS_C"
+local TIME_CONTROLS = {"WBP_Slider_hour", "WBP_ComboBox_min"}
+local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
+local ADMIN_TEXT = "Jste správce místnosti. Čas, který zde nastavíte, se použije pro všechny hráče v místnosti."
+local GUEST_TEXT = "Čas určuje správce místnosti, proto ho zde nelze změnit."
+local screen, note, locked, shown, next_poll
+
+function menu.reset()
+    -- The menu belongs to the old world; the engine removes it on travel.
+    screen, note, locked, shown, next_poll = nil, nil, false, nil, 0
+end
+
+local function find_screen()
+    if ue.valid(screen) then return screen end
+    screen, note, locked, shown = nil, nil, false, nil
+    for _, item in ipairs(ue.find_all(MENU_CLASS)) do
+        local path = ue.valid(item) and ue.result(item, "GetFullName") or ""
+        if path:find("Transient", 1, true) then screen = item end
+    end
+    return screen
+end
+
+local function create_note(owner)
+    local class = ue.object("/Script/UMG.TextBlock")
+    local canvas, tree = ue.get(owner, "MenuCanvasPanel"), ue.get(owner, "WidgetTree")
+    if not class or not ue.valid(canvas) or not ue.valid(tree) then return nil end
+    local ok, label = pcall(StaticConstructObject, class, tree)
+    if not ok or not ue.valid(label) then return nil end
+    pcall(function()
+        local font, asset = label.Font, ue.object(FONT)
+        if asset then font.FontObject = asset end
+        font.Size = 16
+        label:SetFont(font)
+        label:SetJustification(1)
+        label:SetAutoWrapText(true)
+    end)
+    -- Between "Mimořádné události" and "Hodina", where the menu has a gap.
+    local slot = ue.result(canvas, "AddChildToCanvas", label)
+    if not ue.valid(slot) then return nil end
+    ue.call(slot, "SetAnchors", {Minimum = {X = 0.5, Y = 0.5}, Maximum = {X = 0.5, Y = 0.5}})
+    ue.call(slot, "SetAlignment", {X = 0.5, Y = 0.5})
+    ue.call(slot, "SetPosition", {X = 0, Y = 242})
+    ue.call(slot, "SetSize", {X = 930, Y = 72})
+    return label
+end
+
+local function set_note(owner, text)
+    if text == shown then return end
+    if text and not ue.valid(note) then note = create_note(owner) end
+    if ue.valid(note) then
+        if text then
+            local ok, value = pcall(function() return FText(text) end)
+            if not ok or not ue.call(note, "SetText", value) then return end
+        end
+        ue.call(note, "SetVisibility", text and 3 or 1)
+        shown = text
+    end
+end
+
+local function set_locked(owner, value)
+    if value == locked then return end
+    for _, name in ipairs(TIME_CONTROLS) do ue.call(ue.get(owner, name), "SetIsEnabled", not value) end
+    locked = value
+end
+
+function menu.tick(level, payload, now)
+    if level ~= "StartMenu" or now < next_poll then return end
+    next_poll = now + 250
+    local owner = find_screen()
+    if not owner then return end
+    local room = type(payload.room) == "table" and payload.room or nil
+    set_locked(owner, room ~= nil and room.admin ~= true)
+    set_note(owner, room and (room.admin == true and ADMIN_TEXT or GUEST_TEXT) or nil)
+end
+
+-- Leaves the menu as the game made it.
+function menu.release()
+    if ue.valid(screen) then
+        set_locked(screen, false)
+        if ue.valid(note) then ue.call(note, "RemoveFromParent") end
+    end
+    menu.reset()
+end
+
+menu.reset()
+return menu
