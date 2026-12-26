@@ -30,6 +30,14 @@ local function component(name, location, fields)
     function item:SetWorldSize(value) self.size = value end
     function item:SetIntensity(value) self.lit_intensity = value end
     function item:GetNumMaterials() return 0 end
+    -- UE4SS returns an empty object for a missing material, and asking that
+    -- one for its class takes the whole game down, past any pcall.
+    function item:GetMaterial()
+        return {IsValid = function() return false end, GetClass = function()
+            print("GetClass of a missing material would crash the game")
+            os.exit(1)
+        end}
+    end
     function item:SetMobility(value) assert(value == 2) end
     function item:SetCollisionEnabled(value) assert(value == 0 or value == 3); self.collision = value end
     function item:SetStaticMesh(mesh) self.mesh = mesh; return true end

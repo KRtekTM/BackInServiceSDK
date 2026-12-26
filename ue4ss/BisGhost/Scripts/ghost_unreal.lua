@@ -46,6 +46,11 @@ function ue.name(object)
     end
 end
 
+-- Asking a missing object for its class crashes the game, past any pcall.
+function ue.class_name(object)
+    if ue.valid(object) then return ue.name(ue.result(object, "GetClass")) end
+end
+
 function ue.key(object)
     return ue.result(object, "GetAddress") or tostring(object)
 end

@@ -107,7 +107,7 @@ local function materials(component, mesh)
             if not ue.valid(default) or ue.key(default) ~= ue.key(material) then
                 -- A local material instance can change with the local train.
                 -- Use its parent rather than sharing live per-car parameters.
-                local class = ue.name(ue.result(material, "GetClass"))
+                local class = ue.class_name(material)
                 if class == "MaterialInstanceDynamic" then material = ue.get(material, "Parent") end
                 if ue.valid(material) then out[#out + 1] = {slot = slot, material = material} end
             end
@@ -208,7 +208,7 @@ local function collect_parts(task, anchor)
             for _, child_component in ipairs(ue.valid(actor) and ue.components(actor, "ChildActorComponent") or {}) do
                 local child = ue.get(child_component, "ChildActor")
                 if ue.valid(child) then
-                    local class = ue.name(ue.result(child, "GetClass")) or ""
+                    local class = ue.class_name(child) or ""
                     if not known[class] and not class:lower():find("bp_train", 1, true) then
                         local name = (ue.name(child_component) or class):lower()
                         local door = nil
@@ -268,7 +268,7 @@ local function lamp(source, pose, scale, name, ecs)
     local mesh = ue.get(source, "StaticMesh")
     if not ue.valid(mesh) then return nil end
     local material = ue.result(source, "GetMaterial", 0)
-    if ue.name(ue.result(material, "GetClass")) == "MaterialInstanceDynamic" then material = ue.get(material, "Parent") end
+    if ue.class_name(material) == "MaterialInstanceDynamic" then material = ue.get(material, "Parent") end
     if not ue.valid(material) then
         material = name:find("Cone", 1, true) and ue.object("/Game/GlowMat/MM_GlowMat_Inst.MM_GlowMat_Inst") or nil
     end
@@ -632,7 +632,7 @@ end
 
 -- Several parameters of one slot share the instance.
 local function instance_of(component, slot, material)
-    if ue.name(ue.result(material, "GetClass")) == "MaterialInstanceDynamic" then return material end
+    if ue.class_name(material) == "MaterialInstanceDynamic" then return material end
     return ue.result(component, "CreateDynamicMaterialInstance", slot, material, FName("None"))
 end
 
