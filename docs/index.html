@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Back in Service SDK – multiplayer a telemetrie pro metro</title>
-<meta name="description" content="Neoficiální komunitní SDK pro hru Back in Service: a Metro Driver. Multiplayer se společným světem, živá telemetrie soupravy, mapa pražského metra v prohlížeči a JSON pro vlastní hardware.">
+<title>Back in Service SDK – multiplayer a telemetrie pro simulátor metra</title>
+<meta name="description" content="Neoficiální komunitní SDK pro hru Back in Service: a Metro Driver. Přidává multiplayer, živé údaje o soupravě, mapu pražského metra v prohlížeči a data ve formátu JSON pro vlastní hardware.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://krtektm.github.io/BackInServiceSDK/">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="cs_CZ">
 <meta property="og:title" content="Back in Service SDK">
-<meta property="og:description" content="Multiplayer se společným světem a živá telemetrie z kabiny metra: dashboard s mapou a JSON pro vlastní hardware.">
+<meta property="og:description" content="Multiplayer a živé údaje z kabiny metra: přehled s mapou v prohlížeči a data pro vlastní hardware.">
 <meta property="og:url" content="https://krtektm.github.io/BackInServiceSDK/">
 <meta property="og:image" content="https://krtektm.github.io/BackInServiceSDK/img/og.jpg">
 <link rel="icon" type="image/png" href="img/icon.png">
@@ -145,7 +145,7 @@
 <body>
 <header class="wrap top">
   <a class="brand" href="#"><img src="img/icon.png" width="36" height="36" alt="">Back in Service SDK</a>
-  <nav aria-label="Hlavní">
+  <nav aria-label="Hlavní navigace">
     <a href="#multiplayer">Multiplayer</a>
     <a href="#telemetrie">Telemetrie</a>
     <a href="#hardware">Hardware</a>
@@ -157,142 +157,142 @@
 <main>
   <div class="wrap hero">
     <h1>Multiplayer a živá telemetrie pro Back in Service</h1>
-    <p class="lead">Komunitní SDK pro hru Back in Service: a Metro Driver. Potkávej na trati soupravy ostatních hráčů a měj rychlost, dveře i polohu vlaku v prohlížeči nebo na vlastním pultu.</p>
+    <p class="lead">Komunitní SDK pro hru Back in Service: a Metro Driver. Na trati potkáš soupravy ostatních hráčů a rychlost, stav dveří i polohu svého vlaku uvidíš v prohlížeči nebo na vlastním ovládacím pultu.</p>
     <div class="actions">
       <a class="btn main" href="https://github.com/KRtekTM/BackInServiceSDK/archive/refs/heads/master.zip">Stáhnout SDK (ZIP)</a>
       <a class="btn" href="#zacit">Jak začít</a>
     </div>
-    <p class="small">Pro Windows a hru ze Steamu, build 25714832. Neoficiální projekt, není spojený s vývojářem ani vydavatelem hry.</p>
-    <p class="small">Celé SDK je programované pomocí AI. Všechno je zatím pouze v češtině.</p>
+    <p class="small">Funguje ve Windows s verzí hry ze Steamu, build 25714832. Jde o neoficiální projekt, který není spojený s vývojářem ani vydavatelem hry.</p>
+    <p class="small">Celé SDK je naprogramované pomocí AI a zatím je dostupné pouze v češtině.</p>
   </div>
 
   <div class="track"><img src="img/81-71.svg" width="3195" height="88" alt="Bokorys pětivozové soupravy metra 81-71"></div>
 
   <section class="wrap" id="multiplayer">
-    <h2>Jezdi s ostatními v jednom metru</h2>
-    <p class="intro">SDK přidává do hry multiplayer. Každý řídí vlastní soupravu ve své hře a ostatní hráče vidí přímo na trati, ve stanicích i na mapě v prohlížeči.</p>
+    <h2>Jezdi v metru společně s ostatními hráči</h2>
+    <p class="intro">SDK přidává do hry multiplayer. Každý řídí vlastní soupravu ve své hře a ostatní hráče vidí přímo na trati, ve stanicích i na mapě v prohlížeči. Společnou místnost spouští jeden z hráčů, kterému říkáme hostitel.</p>
     <figure class="shot">
       <a href="img/hra-depo.webp"><img src="img/hra-depo.webp" width="1920" height="1080" alt="Depo ve hře: souprava hráče Jarda_80 s rozsvícenými světly a cílem Skalka, před ní strojvedoucí se jmenovkou Metrák Karel"></a>
-      <figcaption>Vlak a postava jiných hráčů v depu Hostivař. Snímky z multiplayeru jsou přímo ze hry, ostatní hráči na nich jsou simulovaní.</figcaption>
+      <figcaption>Souprava jednoho hráče a postava druhého v depu Hostivař. Snímky z multiplayeru pocházejí přímo ze hry, ostatní hráči jsou na nich simulovaní.</figcaption>
     </figure>
     <div class="facts">
       <div>
-        <h3>Skutečné soupravy</h3>
-        <p>Vlaky ostatních používají herní modely. Světla, dveře, cíl, pořadí i evidenční číslo odpovídají tomu, co má hráč ve své hře.</p>
+        <h3>Věrné soupravy</h3>
+        <p>Vlaky ostatních hráčů mají stejné modely jako soupravy ve hře. Světla, dveře, cílová stanice, pořadí i evidenční číslo odpovídají tomu, co má daný hráč ve své hře.</p>
       </div>
       <div>
         <h3>Hráči jako postavy</h3>
-        <p>Strojvedoucí v uniformě chodí, běhá, sedí a v kabině je na svém místě. Jméno je vidět až na 400 metrů, i s českou diakritikou.</p>
+        <p>Ostatní hráče vidíš jako strojvedoucí v uniformě, kteří chodí, běhají, sedí nebo řídí v kabině. Jejich jména se zobrazují až do vzdálenosti 400 metrů a mohou obsahovat českou diakritiku.</p>
       </div>
       <div>
         <h3>Jízda s ostatními</h3>
-        <p>Se zapnutými kolizemi nastoupíš otevřenými dveřmi do cizí soupravy a svezeš se. Ostatní tě vidí na tvém místě ve voze.</p>
+        <p>Když jsou zapnuté kolize souprav, můžeš otevřenými dveřmi nastoupit do soupravy jiného hráče a svézt se s ním. Ostatní tě uvidí ve voze přesně tam, kde jsi.</p>
       </div>
       <div>
         <h3>Společný svět</h3>
-        <p>Všem platí stejný čas a uzavřené stanice. Návěstidla reagují na soupravy všech hráčů. Vrata depa a tunelů, dveře a branky otevírá a zavírá kdokoliv pro všechny.</p>
+        <p>Všichni hráči mají stejný herní čas a stejné uzavřené stanice. Návěstidla reagují na soupravy všech hráčů. Když někdo otevře nebo zavře vrata, dveře či branku, změní se to u všech.</p>
       </div>
       <div>
         <h3>Správce místnosti</h3>
-        <p>První připojený hráč nastavuje čas a mimořádné události. Když odejde, role přejde na dalšího a provoz pokračuje bez skoku v čase.</p>
+        <p>Správcem se stane hráč, který se připojí jako první. Nastavuje herní čas a mimořádné události. Když odejde, převezme jeho roli další hráč a herní čas plynule běží dál.</p>
       </div>
       <div>
         <h3>Zprávy přímo ve hře</h3>
-        <p>Hra vypíše, kdo se připojil, kdo se srazil nebo komu zasáhl ARS. Hostitel si vybere, které zprávy se posílají.</p>
+        <p>Hra oznámí, kdo se připojil, čí soupravy se srazily nebo komu do jízdy zasáhlo zabezpečovací zařízení ARS. Hostitel vybírá, které zprávy se budou posílat.</p>
       </div>
       <div>
-        <h3>Srážky, které dávají smysl</h3>
-        <p>Náraz pocítí jen hráči, jejichž soupravy se srazily. Cizí překročení rychlosti ani postihy se tvé jízdy netýkají.</p>
+        <h3>Každý odpovídá za svou jízdu</h3>
+        <p>Náraz pocítí jen hráči, jejichž soupravy se srazily. Když někdo jiný překročí rychlost nebo dostane postih, tvou jízdu to neovlivní.</p>
       </div>
       <div>
         <h3>Plynulý pohyb</h3>
-        <p>Poloha se posílá až 30× za sekundu a hra ji dopočítává v každém snímku. Krátký výpadek spojení soupravu nesmaže.</p>
+        <p>Poloha souprav se posílá až 30krát za sekundu a hra pohyb mezi přijatými údaji plynule dopočítává. Při krátkém výpadku spojení souprava nezmizí.</p>
       </div>
       <div>
-        <h3>Provoz podle tebe</h3>
-        <p>Hostitel může všem vypnout AI vlaky a nechat trať jen hráčům, zapnout kolize souprav nebo rozsvítit tunely.</p>
+        <h3>Provoz určuje hostitel</h3>
+        <p>Hostitel může pro všechny hráče vypnout vlaky řízené počítačem, zapnout kolize souprav nebo rozsvítit světla v tunelech.</p>
       </div>
     </div>
 
     <div class="gallery">
       <figure>
         <a href="img/hra-stanice.webp"><img src="img/hra-stanice.webp" width="1600" height="900" loading="lazy" alt="Dva hráči se jmenovkami na nástupišti stanice Dejvická vedle soupravy s otevřenými dveřmi"></a>
-        <figcaption>Stanice Dejvická: hráči na nástupišti u vlaku s otevřenými dveřmi.</figcaption>
+        <figcaption>Hráči na nástupišti stanice Dejvická u soupravy s otevřenými dveřmi.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-tunel.webp"><img src="img/hra-tunel.webp" width="1600" height="900" loading="lazy" alt="Souprava hráče Jarda_80 v tunelu s rozsvícenými světly, cílem Skalka a pořadím 12"></a>
-        <figcaption>Tunel: souprava jiného hráče se světly, cílem a pořadím.</figcaption>
+        <figcaption>Souprava jiného hráče v tunelu. Má rozsvícená světla a na čele je vidět cílová stanice i pořadí.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-jizda.webp"><img src="img/hra-jizda.webp" width="1600" height="900" loading="lazy" alt="Dva hráči stojí uvnitř jedoucího vozu metra"></a>
-        <figcaption>Jízda v cizí soupravě: ostatní cestující vidíš na jejich místě ve voze.</figcaption>
+        <figcaption>Jízda v soupravě jiného hráče. Ostatní cestující vidíš ve voze tam, kde právě jsou.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-zpravy.webp"><img src="img/hra-zpravy.webp" width="720" height="405" loading="lazy" alt="Výřez obrazovky se zprávami: Hráč Bára se připojil. Hráč Jarda_80 přijel do stanice Dejvická. Novým správcem místnosti je hráč Metrák Karel."></a>
-        <figcaption>Zprávy z místnosti v levém horním rohu hry.</figcaption>
+        <figcaption>Zprávy z místnosti se zobrazují v levém horním rohu obrazovky.</figcaption>
       </figure>
       <figure class="swap">
         <div>
           <img src="img/hra-tunel-zhasnuty.webp" width="1600" height="900" loading="lazy" alt="Tmavý tunel, na jehož konci svítí jen stanice a zelené návěstidlo">
           <img src="img/hra-tunel-rozsviceny.webp" width="1600" height="900" loading="lazy" alt="Stejné místo v tunelu s rozsvícenými zářivkami, které osvětlují ostění, kabely i koleje">
         </div>
-        <figcaption>Stejné místo v tunelu bez světel a s volbou „Rozsvítit tunely“. Hostitel ji přepíná v launcheru i za jízdy a platí pro všechny hráče.</figcaption>
+        <figcaption>Stejné místo v tunelu se zhasnutými a rozsvícenými světly. Hostitel je přepíná volbou „Rozsvítit tunely“ v launcheru, a to i během jízdy. Změna se projeví u všech hráčů.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-menu-spravce.webp"><img src="img/hra-menu-spravce.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako správce a volbami času a mimořádných událostí"></a>
-        <figcaption>Správce místnosti nastavuje čas a mimořádné události.</figcaption>
+        <figcaption>Správce místnosti nastavuje herní čas a mimořádné události.</figcaption>
       </figure>
       <figure>
         <a href="img/hra-menu-hrac.webp"><img src="img/hra-menu-hrac.webp" width="1600" height="900" loading="lazy" alt="Menu hry s nadpisem Start multiplayer jako hráč a zamčenými volbami času a mimořádných událostí"></a>
-        <figcaption>Ostatní hráči mají stejné volby zamčené.</figcaption>
+        <figcaption>Ostatní hráči mají tyto volby uzamčené.</figcaption>
       </figure>
     </div>
 
     <figure class="shot">
       <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="2200" height="1000" loading="lazy" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Můstek a Flora"></a>
-      <figcaption>Ostatní hráče najdeš i na mapě v prohlížeči. Snímek ukazuje simulovaná data.</figcaption>
+      <figcaption>Ostatní hráče najdeš i na mapě v prohlížeči. Snímek zobrazuje simulovaná data.</figcaption>
     </figure>
   </section>
 
   <section class="wrap split" id="pripojeni">
     <div>
-      <h2>Připoj se přes vlastní místnost</h2>
+      <h2>Jak se připojit k ostatním</h2>
       <ol class="steps">
-        <li><h3>Všichni nainstalují oba mody</h3><p>Telemetrii i multiplayer, ve stejné verzi SDK.</p></li>
-        <li><h3>Hostitel spustí relay</h3><p>Jedním tlačítkem v launcheru. Relay poslouchá na portu TCP <code>27110</code>, který musí být pro ostatní dostupný.</p></li>
-        <li><h3>Každý připojí klienta</h3><p>Hráči zadají IP adresu hostitele a přezdívku. Hostitel se připojí na <code>127.0.0.1</code>.</p></li>
-        <li><h3>Usedni do kabiny</h3><p>Přivolaná souprava se ostatním hráčům objeví, až když si sedneš do její kabiny a tím ji aktivuješ. Že je aktivní, poznáš na <a href="#telemetrie">dashboardu</a>, kde se ukážou její údaje.</p></li>
+        <li><h3>Všichni si nainstalují oba mody</h3><p>Každý hráč potřebuje mod pro telemetrii i mod pro multiplayer. Všichni musí mít stejnou verzi SDK.</p></li>
+        <li><h3>Hostitel spustí relay</h3><p>Relay je server, který propojuje hráče. Spouští se jedním tlačítkem v launcheru. Port TCP <code>27110</code> na počítači hostitele musí být pro ostatní hráče dostupný.</p></li>
+        <li><h3>Hráči se připojí</h3><p>Každý v launcheru zadá IP adresu hostitele a svou přezdívku. Sám hostitel zadá adresu <code>127.0.0.1</code>.</p></li>
+        <li><h3>Usedni do kabiny</h3><p>Souprava, kterou si přivoláš, se ostatním hráčům objeví, až když usedneš do její kabiny, a tím ji aktivuješ. Hra ti to po načtení světa připomene. Aktivní soupravu poznáš podle toho, že se její údaje zobrazí na <a href="#telemetrie">dashboardu</a>.</p></li>
       </ol>
     </div>
     <figure>
-      <a href="img/multiplayer.webp"><img src="img/multiplayer.webp" width="1912" height="1076" loading="lazy" alt="Panel Multiplayer na dashboardu se třemi hráči, jejich rychlostí, cílem a stanicí"></a>
-      <figcaption>Dashboard ukazuje, kdo je v místnosti, kde jede a kdo ji spravuje. Hráči na snímku jsou simulovaní.</figcaption>
+      <a href="img/multiplayer.webp"><img src="img/multiplayer.webp" width="1912" height="1202" loading="lazy" alt="Panel Multiplayer na dashboardu se třemi hráči, jejich úrovní, zkušenostmi, penězi, rychlostí a cílem"></a>
+      <figcaption>Dashboard ukazuje, kdo je v místnosti, kde právě jede, jaké má zkušenosti a kdo je správcem. Hráči na snímku jsou simulovaní.</figcaption>
     </figure>
   </section>
 
   <section class="wrap" id="telemetrie">
     <h2>Živá telemetrie z kabiny</h2>
-    <p class="intro">Hodnoty ze hry máš v prohlížeči na druhé obrazovce nebo ve vlastním programu.</p>
+    <p class="intro">Údaje ze hry si můžeš zobrazit na dashboardu, tedy v přehledu, který se otevře v prohlížeči. Můžeš je použít i ve vlastním programu.</p>
     <figure class="shot">
       <a href="img/dashboard.webp"><img src="img/dashboard.webp" width="2200" height="1349" loading="lazy" alt="Dashboard v prohlížeči: vlevo mapa pražského metra s vlaky na lince A, vpravo souprava 81-71 a naměřené hodnoty"></a>
-      <figcaption>Dashboard s mapou, soupravou a hodnotami. Snímek ukazuje simulovaná data.</figcaption>
+      <figcaption>Dashboard s mapou, soupravou a naměřenými hodnotami. Snímek zobrazuje simulovaná data.</figcaption>
     </figure>
     <figure class="shot">
       <a href="img/mapa-navestidla.webp"><img src="img/mapa-navestidla.webp" width="2200" height="878" loading="lazy" alt="Přiblížená mapa mezi stanicemi Můstek a Muzeum: dvě soupravy na svých kolejích a očíslovaná návěstidla se zeleným, zelenožlutým a žlutým světlem"></a>
-      <figcaption>Po přiblížení mapa ukáže návěstidla s jejich světly a soupravy na jejich kolejích. K návěstidlům je potřeba mod pro multiplayer. Snímek ukazuje simulovaná data.</figcaption>
+      <figcaption>Po přiblížení se na mapě objeví návěstidla s aktuálními návěstmi a je vidět, na které koleji souprava jede. Návěstidla se zobrazují jen s nainstalovaným modem pro multiplayer. Snímek zobrazuje simulovaná data.</figcaption>
     </figure>
     <div class="facts">
       <div>
-        <h3>Číst jízdu</h3>
-        <p>Rychlost a limit, brzdy, levé a pravé dveře, stanice, cíl, cestující, herní čas nebo stav ARS. Buď přímo z paměti běžící hry, nebo přes mod pro UE4SS.</p>
+        <h3>Údaje o jízdě</h3>
+        <p>SDK čte rychlost a její limit, stav brzd a dveří, stanici, cíl, počet cestujících, herní čas i stav zařízení ARS. Údaje získává přímo z paměti spuštěné hry, nebo pomocí modu.</p>
       </div>
       <div>
-        <h3>Ukázat ji na mapě</h3>
-        <p>Dashboard kreslí linky A, B a C a na nich tvou soupravu. Mapu lze přibližovat, vlak sledovat, panely přeskládat a vzhled přepnout na světlý.</p>
+        <h3>Souprava na mapě</h3>
+        <p>Dashboard zobrazuje linky A, B a C a na nich tvou soupravu. Mapu můžeš přibližovat a nechat ji sledovat vlak. Panely si můžeš přeskládat a vzhled přepnout na světlý.</p>
       </div>
       <div>
-        <h3>Poslat ji dál</h3>
-        <p>Stejné hodnoty jsou k dispozici jako JSON přes HTTP nebo UDP. Pro vývoj stačí simulovaný zdroj, hra běžet nemusí.</p>
+        <h3>Data pro jiné programy</h3>
+        <p>Stejné údaje jsou dostupné ve formátu JSON přes HTTP nebo UDP. Při vývoji můžeš použít simulovaná data, takže hra nemusí být spuštěná.</p>
       </div>
     </div>
   </section>
@@ -300,12 +300,12 @@
   <section class="wrap split">
     <div>
       <h2>Všechno v jednom okně</h2>
-      <p>Launcher nainstaluje mody, spustí webserver, otevře dashboard a připojí multiplayer. Příkazový řádek k tomu nepotřebuješ.</p>
-      <p>Když jsou mody ve hře starší než SDK, launcher to pozná a nabídne aktualizaci. Odinstalace odebere UE4SS a mody, herní soubory nechá být.</p>
+      <p>Launcher je ovládací okno SDK. Nainstaluje mody, spustí webserver, otevře dashboard a připojí tě k multiplayeru. Příkazový řádek k tomu nepotřebuješ.</p>
+      <p>Když jsou mody ve hře starší než SDK, launcher to pozná a nabídne jejich aktualizaci. Při odinstalaci odstraní UE4SS i mody a původní soubory hry ponechá beze změny.</p>
     </div>
     <figure>
       <a href="img/launcher.webp"><img src="img/launcher.webp" width="982" height="611" loading="lazy" alt="Ovládací okno SDK se skupinami Instalace do hry, Telemetrický webserver, Multiplayer relay a Multiplayer klient"></a>
-      <figcaption>Launcher před první instalací.</figcaption>
+      <figcaption>Launcher před první instalací modů.</figcaption>
     </figure>
   </section>
 
@@ -313,34 +313,34 @@
     <h2>Jak začít</h2>
     <p class="intro">Potřebuješ Windows, hru Back in Service a <a href="https://www.python.org/downloads/windows/">Python 3.11 nebo novější</a> včetně součásti Tkinter.</p>
     <ol class="steps">
-      <li><h3>Stáhni a rozbal SDK</h3><p><a href="https://github.com/KRtekTM/BackInServiceSDK/archive/refs/heads/master.zip">ZIP z GitHubu</a> rozbal do libovolné složky mimo složku hry.</p></li>
-      <li><h3>Spusť <code>launcher.bat</code></h3><p>Otevře se ovládací okno a samo vyhledá nainstalovanou hru.</p></li>
-      <li><h3>Nainstaluj UE4SS s mody</h3><p>Hra musí být zavřená. Pro multiplayer nech zaškrtnuté obě volby. Pro samotnou telemetrii můžeš krok přeskočit, SDK pak čte hodnoty z paměti hry.</p></li>
-      <li><h3>Spusť hru a nastup do kabiny</h3><p>Hodnoty se začnou číst, jakmile řídíš soupravu.</p></li>
-      <li><h3>Spusť telemetrický webserver</h3><p>Tlačítko <b>Otevřít dashboard</b> pak otevře <code>http://127.0.0.1:27100/</code>. První snímek může trvat několik sekund. Do společné hry se pak <a href="#pripojeni">připojíš klientem</a>.</p></li>
+      <li><h3>Stáhni a rozbal SDK</h3><p>Stáhni si <a href="https://github.com/KRtekTM/BackInServiceSDK/archive/refs/heads/master.zip">ZIP z GitHubu</a> a rozbal ho do libovolné složky mimo složku hry.</p></li>
+      <li><h3>Spusť <code>launcher.bat</code></h3><p>Otevře se ovládací okno, které samo vyhledá nainstalovanou hru.</p></li>
+      <li><h3>Nainstaluj UE4SS a mody</h3><p>UE4SS je nástroj, který do hry načítá mody. Před instalací hru zavři. Pokud chceš hrát multiplayer, nech zaškrtnuté obě volby. Pokud ti stačí telemetrie, můžeš tento krok přeskočit a SDK bude číst údaje přímo z paměti hry.</p></li>
+      <li><h3>Spusť hru a usedni do kabiny</h3><p>Údaje se začnou načítat, jakmile převezmeš řízení soupravy.</p></li>
+      <li><h3>Spusť telemetrický webserver</h3><p>Tlačítkem <b>Otevřít dashboard</b> pak otevřeš stránku <code>http://127.0.0.1:27100/</code>. První údaje se na ní objeví během několika sekund. Pokud chceš hrát s ostatními, pokračuj <a href="#pripojeni">připojením k místnosti</a>.</p></li>
     </ol>
   </section>
 
   <section class="wrap">
-    <h2>Vyzkoušej ho bez hry</h2>
-    <p class="intro">V PowerShellu ve složce SDK spusť simulovanou jízdu a otevři <code>http://127.0.0.1:27100/</code>.</p>
+    <h2>Vyzkoušej si SDK bez hry</h2>
+    <p class="intro">Otevři PowerShell ve složce SDK, spusť simulovanou jízdu těmito příkazy a v prohlížeči otevři stránku <code>http://127.0.0.1:27100/</code>.</p>
     <div class="cmd"><button type="button">Kopírovat</button><pre tabindex="0"><code>$env:PYTHONPATH = "src"
 python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
   </section>
 
   <section class="wrap split top-align" id="hardware">
     <div>
-      <h2>Pro vlastní pult a displeje</h2>
-      <p>Hardware nebo program si o hodnoty řekne obyčejným HTTP dotazem. Ukázka v Pythonu je v souboru <a href="https://github.com/KRtekTM/BackInServiceSDK/blob/master/examples/poll_http.py"><code>examples/poll_http.py</code></a>.</p>
+      <h2>Připoj vlastní pult nebo displej</h2>
+      <p>Tvůj hardware nebo program získá údaje běžným požadavkem HTTP. Ukázku v Pythonu najdeš v souboru <a href="https://github.com/KRtekTM/BackInServiceSDK/blob/master/examples/poll_http.py"><code>examples/poll_http.py</code></a>.</p>
       <div class="scroll">
         <table>
-          <thead><tr><th scope="col">Kde</th><th scope="col">Co tam je</th></tr></thead>
+          <thead><tr><th scope="col">Adresa</th><th scope="col">Obsah</th></tr></thead>
           <tbody>
-            <tr><td><code>:27100/telemetry</code></td><td>poslední snímek jako JSON</td></tr>
-            <tr><td><code>:27100/map</code></td><td>podklady mapy</td></tr>
+            <tr><td><code>:27100/telemetry</code></td><td>poslední údaje ve formátu JSON</td></tr>
+            <tr><td><code>:27100/map</code></td><td>data pro mapu</td></tr>
             <tr><td><code>:27100/mp</code></td><td>stav multiplayeru</td></tr>
             <tr><td><code>:27100/health</code></td><td>stav spojení a verze</td></tr>
-            <tr><td>UDP <code>27101</code></td><td>průběžné vysílání po příkazu <code>broadcast</code></td></tr>
+            <tr><td>UDP <code>27101</code></td><td>průběžné vysílání údajů po příkazu <code>broadcast</code></td></tr>
           </tbody>
         </table>
       </div>
@@ -360,24 +360,24 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     <span class="k">"station_id"</span>: "8"
   }
 }</code></pre>
-      <figcaption>Zkrácený snímek ze simulovaného zdroje. Rychlost je v km/h.</figcaption>
+      <figcaption>Zkrácená ukázka údajů ze simulované jízdy. Rychlost je uvedená v km/h.</figcaption>
     </figure>
   </section>
 
   <section class="wrap">
     <h2>Dobré vědět</h2>
-    <details><summary>Bude SDK fungovat i po aktualizaci hry?</summary><p>Nemusí. Tato verze je určená pro Steam build 25714832. Hra nemá oficiální rozhraní pro telemetrii, takže změny ve hře mohou čtení rozbít.</p></details>
-    <details><summary>Odesílají se někam moje data?</summary><p>Telemetrie zůstává ve tvém počítači a neukládá se na disk. Webserver ve výchozím nastavení odpovídá jen na adrese 127.0.0.1. V multiplayeru se stav soupravy, postavy a přezdívka posílají na relay, ke které se připojíš, a přes ni ostatním hráčům.</p></details>
-    <details><summary>Proč ostatní nevidí soupravu, kterou jsem si přivolal?</summary><p>Souprava se ostatním objeví, až když usedneš do její kabiny. Do té doby není aktivní a vidíš ji jen ty. Po usednutí si na dashboardu ověř, že ukazuje údaje tvé soupravy.</p></details>
-    <details><summary>Co se mezi hráči nesdílí?</summary><p>Výhybky, protože AI vlaky mají v každé hře vlastní jízdní cesty. Osobní nápovědy hry se ostatním také neposílají.</p></details>
-    <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Instalace modů přidá do složky hry UE4SS, stažené z jeho oficiálního vydání na GitHubu a ověřené kontrolním součtem. V launcheru ho zase odinstaluješ.</p></details>
-    <details><summary>Windows odmítl přístup ke hře. Co s tím?</summary><p>Spusť launcher se stejnými právy jako hru. Když hra běží jako správce, musí tak běžet i launcher.</p></details>
+    <details><summary>Bude SDK fungovat i po aktualizaci hry?</summary><p>Nemusí. Tato verze je určená pro hru ze Steamu, build 25714832. Hra nemá oficiální rozhraní pro telemetrii, takže po její aktualizaci může čtení údajů přestat fungovat.</p></details>
+    <details><summary>Odesílají se někam moje údaje?</summary><p>Telemetrie zůstává ve tvém počítači a neukládá se na disk. Webserver je ve výchozím nastavení dostupný jen z tvého počítače. V multiplayeru se tvá přezdívka a stav tvé soupravy a postavy posílají ostatním hráčům přes server, ke kterému se připojíš.</p></details>
+    <details><summary>Proč ostatní nevidí mou přivolanou soupravu?</summary><p>Ostatním se objeví, až když usedneš do její kabiny. Do té doby není aktivní a vidíš ji jen ty. Po usednutí si na dashboardu ověř, že se zobrazují údaje tvé soupravy.</p></details>
+    <details><summary>Co hráči nemají společné?</summary><p>Polohu výhybek, protože vlaky řízené počítačem mají v každé hře vlastní jízdní cesty. Ostatní také neuvidí nápovědy, které hra zobrazuje tobě.</p></details>
+    <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Při instalaci modů do ní přibude UE4SS a vybrané mody. UE4SS se stahuje z oficiálního vydání na GitHubu a ověřuje se kontrolním součtem. V launcheru můžeš všechno zase odinstalovat.</p></details>
+    <details><summary>Co když Windows odmítnou přístup ke hře?</summary><p>Spusť launcher se stejnými oprávněními jako hru. Pokud hru spouštíš jako správce, spusť tak i launcher.</p></details>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <p>Neoficiální komunitní projekt. Není spojený s vývojářem ani vydavatelem hry Back in Service a není jimi schválený.</p>
+    <p>Neoficiální komunitní projekt. Není spojený s vývojářem ani vydavatelem hry Back in Service a nebyl jimi schválen.</p>
     <p>Mapa: © <a href="https://www.openstreetmap.org/copyright">přispěvatelé OpenStreetMap</a>, ODbL 1.0 (Metroteca). Bokorys 81-71: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.</p>
     <p><a href="https://github.com/KRtekTM/BackInServiceSDK">Zdrojový kód a dokumentace na GitHubu</a> · <a href="https://github.com/KRtekTM/BackInServiceSDK/issues">Nahlásit problém</a></p>
   </div>
@@ -398,7 +398,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         await navigator.clipboard.writeText(button.parentElement.querySelector("code").textContent);
         button.textContent = "Zkopírováno";
       } catch {
-        button.textContent = "Nejde zkopírovat";
+        button.textContent = "Kopírování selhalo";
       }
       setTimeout(() => { button.textContent = "Kopírovat"; }, 2000);
     });
