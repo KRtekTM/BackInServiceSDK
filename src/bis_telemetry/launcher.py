@@ -143,10 +143,20 @@ class LauncherApp(tk.Tk):
         height = self.winfo_reqheight()
         self.minsize(width, height)
         self.geometry(f"{width}x{height}")
+        for variable in (self.mod_scripts_var, self.status_var):
+            variable.trace_add("write", lambda *_args: self.after_idle(self._fit_height))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(200, self.refresh_status)
         if sys.platform == "win32":
             self.after(1000, self._refresh_button_icon_theme)
+
+    def _fit_height(self) -> None:
+        """Make room for a longer message, there is no spare space for it."""
+        self.update_idletasks()
+        needed = self.winfo_reqheight()
+        self.minsize(self.minsize()[0], needed)
+        if self.winfo_height() < needed:
+            self.geometry(f"{self.winfo_width()}x{needed}")
 
     def _build(self) -> None:
         icon_names = (
@@ -177,7 +187,8 @@ class LauncherApp(tk.Tk):
         root.pack(fill="both", expand=True)
         root.columnconfigure(0, weight=1)
         root.columnconfigure(1, weight=1)
-        root.rowconfigure(2, weight=1)
+        # The relay is as tall as the installation and the webserver together,
+        # the client needs a single row: no group is stretched over empty space.
         root.rowconfigure(3, weight=1)
 
         header = ttk.Frame(root)
@@ -185,7 +196,6 @@ class LauncherApp(tk.Tk):
         titles = ttk.Frame(header)
         titles.pack(side="left", fill="x", expand=True)
         ttk.Label(titles, text=PROJECT_NAME, font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        ttk.Label(titles, text="Telemetrický webserver, multiplayer relay a instalace UE4SS.").pack(anchor="w")
         ttk.Label(titles, textvariable=self.version_var).pack(anchor="w")
         self.launch_btn = self._make_icon_button(
             header,
@@ -209,21 +219,20 @@ class LauncherApp(tk.Tk):
         install = ttk.LabelFrame(root, text="Instalace do hry")
         install.grid(row=2, column=0, sticky="nsew", padx=(14, 7), pady=6)
         install.columnconfigure(0, weight=1)
-        install.rowconfigure(3, weight=1)
         ttk.Label(
             install,
             text="Instalace, aktualizace i odinstalace vyžadují zavřenou hru.",
         ).grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
-        ttk.Checkbutton(install, text="Telemetrie (čtení ze hry, stream v paměti)", variable=self.telemetry_var).grid(
-            row=1, column=0, sticky="w", padx=10, pady=2
-        )
-        ttk.Checkbutton(install, text="Multiplayer ghost ve hře", variable=self.ghost_var).grid(
-            row=2, column=0, sticky="w", padx=10, pady=2
-        )
+        components = ttk.Frame(install)
+        components.grid(row=1, column=0, sticky="w", padx=10, pady=2)
+        ttk.Checkbutton(
+            components, text="Telemetrie (čtení ze hry, stream v paměti)", variable=self.telemetry_var
+        ).pack(side="left", padx=(0, 16))
+        ttk.Checkbutton(components, text="Multiplayer ghost ve hře", variable=self.ghost_var).pack(side="left")
         ttk.Label(install, textvariable=self.mod_scripts_var, wraplength=440).grid(
-            row=3, column=0, sticky="ew", padx=10, pady=(4, 2)
+            row=3, column=0, sticky="new", padx=10, pady=(4, 2)
         )
         buttons = ttk.Frame(install)
         buttons.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
@@ -243,9 +252,9 @@ class LauncherApp(tk.Tk):
         self.uninstall_btn.pack(side="left", padx=8)
 
         server = ttk.LabelFrame(root, text="Telemetrický webserver a dashboard")
-        server.grid(row=2, column=1, sticky="nsew", padx=(7, 14), pady=6)
+        server.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
         server.columnconfigure(0, weight=1)
-        server.rowconfigure(2, weight=1)
+        server.rowconfigure(3, weight=1)
         ttk.Label(server, text="Snímky zůstávají v paměti a jdou do prohlížeče přes HTTP.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
@@ -264,7 +273,7 @@ class LauncherApp(tk.Tk):
         ttk.Entry(source_row, textvariable=self.port_var, width=8).pack(side="left", padx=8)
         ttk.Label(source_row, text="auto = UE4SS / live / mock").pack(side="left")
         server_btns = ttk.Frame(server)
-        server_btns.grid(row=3, column=0, sticky="ew", padx=10, pady=8)
+        server_btns.grid(row=3, column=0, sticky="sew", padx=10, pady=8)
         self.server_btn = self._make_icon_button(
             server_btns,
             "Spustit telemetrický webserver",
@@ -288,9 +297,9 @@ class LauncherApp(tk.Tk):
         self.open_btn.pack(side="left")
 
         self.relay_group = ttk.LabelFrame(root, text="Multiplayer relay")
-        self.relay_group.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
+        self.relay_group.grid(row=2, column=1, rowspan=2, sticky="nsew", padx=(7, 14), pady=6)
         self.relay_group.columnconfigure(0, weight=1)
-        self.relay_group.rowconfigure(4, weight=1)
+        self.relay_group.rowconfigure(7, weight=1)
         ttk.Label(self.relay_group, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
@@ -301,14 +310,8 @@ class LauncherApp(tk.Tk):
         ttk.Label(relay_row, text="Port").pack(side="left")
         ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8).pack(side="left", padx=8)
         ttk.Label(relay_row, text="0.0.0.0 = i z jiného počítače").pack(side="left")
-        self.demo_check = ttk.Checkbutton(
-            self.relay_group,
-            text="Zobrazit demo připojeného vzdáleného vlaku",
-            variable=self.demo_var,
-        )
-        self.demo_check.grid(row=3, column=0, sticky="w", padx=10, pady=2)
         world_row = ttk.Frame(self.relay_group)
-        world_row.grid(row=4, column=0, sticky="w", padx=10, pady=0)
+        world_row.grid(row=4, column=0, sticky="w", padx=10, pady=2)
         self.disable_ai_check = ttk.Checkbutton(
             world_row,
             text="Vypnout AI vlaky",
@@ -321,6 +324,12 @@ class LauncherApp(tk.Tk):
             variable=self.train_collisions_var,
         )
         self.train_collisions_check.pack(side="left")
+        self.demo_check = ttk.Checkbutton(
+            self.relay_group,
+            text="Zobrazit demo připojeného vzdáleného vlaku",
+            variable=self.demo_var,
+        )
+        self.demo_check.grid(row=5, column=0, sticky="w", padx=10, pady=2)
         notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
         notice_group.grid(row=6, column=0, sticky="ew", padx=10, pady=(6, 0))
         last_row = (len(NOTICE_LABELS) - 1) // 2
@@ -330,7 +339,7 @@ class LauncherApp(tk.Tk):
                 row=index // 2, column=index % 2, sticky="w", padx=8, pady=(0, 6 if index // 2 == last_row else 0)
             )
         relay_btns = ttk.Frame(self.relay_group)
-        relay_btns.grid(row=7, column=0, sticky="ew", padx=10, pady=8)
+        relay_btns.grid(row=7, column=0, sticky="sew", padx=10, pady=8)
         self.relay_btn = self._make_icon_button(
             relay_btns,
             "Spustit multiplayer relay",
@@ -340,41 +349,40 @@ class LauncherApp(tk.Tk):
         self.relay_btn.pack(side="left")
 
         self.client_group = ttk.LabelFrame(root, text="Multiplayer klient")
-        self.client_group.grid(row=3, column=1, sticky="nsew", padx=(7, 14), pady=6)
+        self.client_group.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
         self.client_group.columnconfigure(0, weight=1)
-        self.client_group.rowconfigure(4, weight=1)
         ttk.Label(self.client_group, text="Připojí tohoto hráče k relay tady, nebo na jiném počítači.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         client_row = ttk.Frame(self.client_group)
-        client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
+        client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=(4, 8))
         ttk.Label(client_row, text="Adresa relay").pack(side="left")
-        ttk.Entry(client_row, textvariable=self.client_host_var, width=14).pack(side="left", padx=8)
+        ttk.Entry(client_row, textvariable=self.client_host_var, width=14).pack(
+            side="left", fill="x", expand=True, padx=8
+        )
         ttk.Label(client_row, text="Port").pack(side="left")
         ttk.Entry(client_row, textvariable=self.client_port_var, width=8).pack(side="left", padx=8)
-        name_row = ttk.Frame(self.client_group)
-        name_row.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
-        ttk.Label(name_row, text="Přezdívka").pack(side="left")
-        ttk.Entry(name_row, textvariable=self.name_var, width=18).pack(side="left", padx=8)
+        ttk.Label(client_row, text="Přezdívka").pack(side="left", padx=(8, 0))
+        ttk.Entry(client_row, textvariable=self.name_var, width=18).pack(
+            side="left", fill="x", expand=True, padx=8
+        )
         self.reload_name_btn = self._make_icon_button(
-            name_row,
+            client_row,
             "Načíst ze hry",
             "profile",
             self._reload_name,
         )
         self.reload_name_btn.pack(side="left")
-        client_btns = ttk.Frame(self.client_group)
-        client_btns.grid(row=5, column=0, sticky="ew", padx=10, pady=8)
         self.client_btn = self._make_icon_button(
-            client_btns,
+            client_row,
             "Připojit klienta",
             "connect",
             self._toggle_client,
         )
-        self.client_btn.pack(side="left")
+        self.client_btn.pack(side="left", padx=(8, 0))
 
         footer = ttk.Frame(root)
-        footer.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 10))
+        footer.grid(row=5, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 10))
         ttk.Label(footer, textvariable=self.status_var, wraplength=940).pack(anchor="w")
 
     def _make_icon_button(

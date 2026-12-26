@@ -8,6 +8,12 @@ from bis_telemetry.notices import NOTICE_KINDS
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
 
+@pytest.fixture(autouse=True)
+def _own_settings(monkeypatch, tmp_path) -> None:
+    """Neither read nor change the settings of the person running the tests."""
+    monkeypatch.setenv("BIS_TELEMETRY_HOME", str(tmp_path / "launcher-home"))
+
+
 def _button_image_names(button) -> tuple[str, ...]:
     return tuple(str(name) for name in button.cget("image"))
 
@@ -99,8 +105,24 @@ def test_launcher_window_builds() -> None:
         assert app.name_var.get()
         assert app.winfo_height() <= app.winfo_reqheight() + 8
         assert app.winfo_width() >= 980
-        assert app.winfo_height() <= 680  # fits a 768 pixel high screen
+        assert app.winfo_height() <= 600  # compact, fits a 768 pixel high screen
+        for group in (app.relay_group, app.client_group):
+            assert group.winfo_height() <= group.winfo_reqheight() + 16  # no empty space
         assert app._selected_notices() == set(NOTICE_KINDS) - {"arrivals"}
+    finally:
+        app.destroy()
+
+
+def test_launcher_grows_for_a_long_message() -> None:
+    app = LauncherApp()
+    try:
+        app.update()
+        before = app.winfo_height()
+        app.mod_scripts_var.set("Skripty je potřeba aktualizovat. " * 12)
+        app.update()
+        app.update()
+        assert app.winfo_height() > before
+        assert app.winfo_height() >= app.winfo_reqheight()
     finally:
         app.destroy()
 
