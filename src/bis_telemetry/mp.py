@@ -1898,7 +1898,7 @@ class MpClient:
                             if message.get("type") == "refused":
                                 name = _as_str(message.get("name")) or self.name
                                 self.refused = self.last_error = (
-                                    f"Přezdívku {name} už používá jiný hráč v místnosti. Zvolte si jinou."
+                                    f"Přezdívku {name} už používá jiný hráč v místnosti. Zvol si jinou."
                                     if message.get("reason") == "name_taken"
                                     else "Relay připojení odmítlo."
                                 )

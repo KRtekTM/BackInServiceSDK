@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.47</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.48</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -139,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.47</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.48</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -151,7 +151,7 @@
     </div>
   </header>
   <div class="edit-note" id="editNote">
-    <span>Režim úprav: panely přetáhněte za úchyt do libovolného sloupce. Odebráním sloupce se jeho panely přesunou do sousedního; nadpisem panel sbalíte nebo rozbalíte.</span>
+    <span>Režim úprav: panely přetáhni za úchyt do libovolného sloupce. Odebráním sloupce se jeho panely přesunou do sousedního; nadpisem panel sbalíš nebo rozbalíš.</span>
     <button type="button" id="addColumn">＋ Přidat sloupec</button>
   </div>
   <main id="board">
@@ -182,7 +182,7 @@
             <button type="button" id="zoomPlayer" title="Vycentrovat na soupravu">◎</button>
             <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
           </div>
-          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapnete sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíte. Po přiblížení se ukážou návěstidla. Hover zvýrazní vlak i spárovaného hráče.</div>
+          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapneš sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíš. Po přiblížení se ukážou návěstidla. Hover zvýrazní vlak i spárovaného hráče.</div>
           <div class="tooltip" id="tooltip"></div>
         </div>
         <p class="attr" id="attr"></p>
@@ -2127,7 +2127,7 @@
 
         const train = player.train || {};
         const station = stationLabel(train.station_id) || train.station_id || "—";
-        const role = (player.self ? "vy" : player.demo ? "ukázka" : "relay") + (player.admin ? " · správce místnosti" : "");
+        const role = (player.self ? "ty" : player.demo ? "ukázka" : "relay") + (player.admin ? " · správce místnosti" : "");
         const consist = player.consist_count || train.wagon_count;
         card.querySelector(".peer-name").textContent = player.name || playerId || "—";
         card.querySelector(".peer-role").textContent = role;

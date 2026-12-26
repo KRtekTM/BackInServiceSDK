@@ -683,7 +683,7 @@ class LauncherApp(tk.Tk):
             install_button_icon = "refresh"
             install_action_available = True
         elif not telemetry_selected and not ghost_selected:
-            install_button_text = "Vyberte skript k instalaci"
+            install_button_text = "Vyber skript k instalaci"
             install_button_icon = "select"
             install_action_available = False
         elif missing_selected and removal_selected:

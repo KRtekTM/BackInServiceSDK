@@ -8,7 +8,7 @@ local SHOW_MS = 8000
 local MAX_LINES = 6
 local POLL_MS = 250
 local MAX_SAID = 8
-local NEEDS_CAB = "Vítejte v multiplayeru.\nOstatní hráči uvidí vaši soupravu, až usednete do její kabiny.\nAktivní soupravu poznáte na dashboardu."
+local NEEDS_CAB = "Vítej v multiplayeru.\n\nOstatní hráči uvidí tvoji soupravu, až usedneš do její kabiny.\nAktivní soupravu poznáš na dashboardu."
 local NEEDS_CAB_AFTER_MS = 3000 -- the game may seat the player right after loading
 local NEEDS_CAB_SHOW_MS = 15000
 local item, retry_at, next_poll, on_screen

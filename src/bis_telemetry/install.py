@@ -245,7 +245,7 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
 
 def _require_game_closed() -> None:
     if find_shipping_pid() is not None:
-        raise RuntimeError("Nejdřív ukončete hru. Instalace i odinstalace potřebují zavřenou hru.")
+        raise RuntimeError("Nejdřív ukonči hru. Instalace i odinstalace potřebují zavřenou hru.")
 
 
 def _sha256(path: Path) -> str:
@@ -365,7 +365,7 @@ def install_ue4ss(
     require_closed: bool = True,
 ) -> InstallStatus:
     if not telemetry and not ghost:
-        raise RuntimeError("Vyberte telemetrii, multiplayer, nebo obojí.")
+        raise RuntimeError("Vyber telemetrii, multiplayer, nebo obojí.")
     if require_closed:
         _require_game_closed()
     win64 = game_win64 or game_win64_dir()
@@ -420,7 +420,7 @@ def update_installed_mods(
         raise RuntimeError("Složka hry Back in Service se nenašla.")
     status = inspect_install(win64)
     if not status.ue4ss_installed:
-        raise RuntimeError("UE4SS není nainstalované; použijte běžnou instalaci.")
+        raise RuntimeError("UE4SS není nainstalované; použij běžnou instalaci.")
     source_mods = mods_dir or bundled_mods_dir()
     mods_root = _mods_dir(win64)
     requested = (
@@ -432,7 +432,7 @@ def update_installed_mods(
         if not enabled:
             continue
         if not installed:
-            raise RuntimeError(f"Mod {name} není nainstalovaný; použijte běžnou instalaci.")
+            raise RuntimeError(f"Mod {name} není nainstalovaný; použij běžnou instalaci.")
         outdated = _mod_scripts_outdated(mods_root / name, source_mods / name)
         if outdated is None:
             raise RuntimeError(f"Aktuálnost skriptů {name} nelze ověřit; aktualizace byla zrušena.")

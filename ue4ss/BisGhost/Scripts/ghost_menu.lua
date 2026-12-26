@@ -8,7 +8,7 @@ local menu = {}
 local MENU_CLASS = "WBP_LevelSelectionMenu_BIS_C"
 local ROOM_CONTROLS = {"WBP_ComboBox_mu", "WBP_Slider_hour", "WBP_ComboBox_min"}
 local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
-local ADMIN_TEXT = "Jste správce místnosti. Čas a mimořádné události, které zde nastavíte, se použijí pro všechny hráče v místnosti."
+local ADMIN_TEXT = "Jsi správce místnosti. Čas a mimořádné události, které zde nastavíš, se použijí pro všechny hráče v místnosti."
 local ADMIN_TITLE, GUEST_TITLE = "Start multiplayer jako správce", "Start multiplayer jako hráč"
 local GUEST_TEXT = "Čas a mimořádné události určuje správce místnosti, proto je zde nelze změnit."
 local screen, note, locked, shown, next_poll, own_title

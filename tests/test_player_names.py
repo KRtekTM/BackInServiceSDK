@@ -132,7 +132,7 @@ def test_launcher_reports_a_taken_name_and_opens_the_fields(host, monkeypatch) -
             return bool(errors)
 
         assert _wait(refused, 8)
-        assert errors == ["Přezdívku ondra už používá jiný hráč v místnosti. Zvolte si jinou."]
+        assert errors == ["Přezdívku ondra už používá jiný hráč v místnosti. Zvol si jinou."]
         assert app.mp_var.get() is False and app.runtime.running
         assert "přezdívka je obsazená" in app.client_var.get()
 
