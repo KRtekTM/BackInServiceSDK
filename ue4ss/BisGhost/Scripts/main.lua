@@ -12,16 +12,17 @@ local PEER_MAX_EXTRAPOLATION_MS = 300
 local MAX_PEER_SAMPLES = 8
 local MAX_GHOST_SPEED_CM_S = 6000.0
 local REMOTE_READ_INTERVAL_MS = 50
-local MARKER_Z_OFFSET = 250.0
-local MARKER_SCALE = 1.0
 local PEER_LOSS_GRACE_MS = 1500
 local WORLD_LOSS_GRACE_MS = 3000
 local DATA_LOSS_TIMEOUT_MS = 5000
 local TRANSFORM_LOSS_GRACE_MS = 2500
-local LABEL_Z_OFFSET = 300.0
+local LABEL_Z_OFFSET = 400.0
 local LABEL_WORLD_SIZE = 130.0
-local MAX_STATIC_MESH_PARTS = 512
-local MAX_TEMPLATE_ACTORS = 24
+local LABEL_FONT_ASSETS = {
+    "/Engine/Fonts/RobotoDistanceField.RobotoDistanceField",
+    "/Engine/Fonts/Roboto.Roboto",
+}
+local MAX_TEMPLATE_ACTORS = 256
 local MAX_CHILD_ACTOR_DEPTH = 3
 local MAX_CONSIST_TEMPLATE_DEPTH = 4
 local LOCATION_EPSILON_CM = 2.0
@@ -29,7 +30,6 @@ local ROTATION_EPSILON_DEG = 0.2
 -- A car slot is rebuilt only after its class stays different this long, so
 -- a single flickering payload cannot destroy/respawn the whole car.
 local SLOT_CLASS_CHANGE_GRACE_MS = 400
-local MARKER_SUPPRESS_AFTER_CARS_MS = 1500
 local TEMPLATE_SOURCE_CLASSES = {
     -- Prefer individual cars before train-level Blueprint actors. This avoids
     -- accidentally using a whole multi-car actor as the fallback for each car.
@@ -39,34 +39,28 @@ local TEMPLATE_SOURCE_CLASSES = {
     "BP_Train_Master_TM_NewOVRDRW_V2_C",
     "BP_train_master_BASE_C",
 }
-local MARKER_ASSETS = {
-    "/Engine/BasicShapes/Cube.Cube",
-}
 local AVATAR_BODY_ASSETS = {
-    "/Engine/BasicShapes/Cylinder.Cylinder",
     "/Engine/BasicShapes/Capsule.Capsule",
-    "/Engine/BasicShapes/Cube.Cube",
-}
-local AVATAR_HEAD_ASSETS = {
-    "/Engine/BasicShapes/Sphere.Sphere",
     "/Engine/BasicShapes/Cylinder.Cylinder",
-    "/Engine/BasicShapes/Cube.Cube",
+}
+local AVATAR_MATERIAL_ASSETS = {
+    "/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial",
 }
 local ghosts = {}
 local car_templates = {}
 local car_template_retry_ms = {}
-local marker_mesh = nil
-local marker_mesh_retry_ms = 0
 local avatar_body_mesh = nil
-local avatar_head_mesh = nil
+local avatar_material = nil
+local avatar_material_retry_ms = 0
 local avatar_body_mesh_retry_ms = 0
-local avatar_head_mesh_retry_ms = 0
-local marker_class = nil
-local marker_class_retry_ms = 0
+local mesh_actor_class = nil
+local mesh_actor_class_retry_ms = 0
 local text_actor_class = nil
 local text_actor_class_retry_ms = 0
 local text_render_component_class = nil
 local text_render_component_class_retry_ms = 0
+local label_font = nil
+local label_font_retry_ms = 0
 local player_camera_manager = nil
 local player_controller = nil
 local camera_lookup_retry_ms = 0
@@ -330,6 +324,9 @@ local function world_ready()
     return nil
 end
 
+local CONSIST_CAR_SPACING_CM = 1950.0
+local CONSIST_SPACING_TOLERANCE = 0.15
+
 local function plausible_world(x, y)
     return x ~= nil and y ~= nil and (math.abs(x) > 1000 or math.abs(y) > 1000)
 end
@@ -351,25 +348,6 @@ local function load_asset(path)
     return nil
 end
 
-local function get_marker_mesh()
-    if valid(marker_mesh) then
-        return marker_mesh
-    end
-    if now_ms() < marker_mesh_retry_ms then
-        return nil
-    end
-    marker_mesh_retry_ms = now_ms() + 5000
-    for _, path in ipairs(MARKER_ASSETS) do
-        marker_mesh = load_asset(path)
-        if valid(marker_mesh) then
-            print("[BisGhost] using visible marker mesh " .. path)
-            return marker_mesh
-        end
-    end
-    warn_once("mesh-missing", "Engine cube mesh could not be loaded; no diagnostic marker can be shown yet.")
-    return nil
-end
-
 local function get_avatar_body_mesh()
     if valid(avatar_body_mesh) then return avatar_body_mesh end
     if now_ms() < avatar_body_mesh_retry_ms then return nil end
@@ -385,33 +363,33 @@ local function get_avatar_body_mesh()
     return nil
 end
 
-local function get_avatar_head_mesh()
-    if valid(avatar_head_mesh) then return avatar_head_mesh end
-    if now_ms() < avatar_head_mesh_retry_ms then return nil end
-    avatar_head_mesh_retry_ms = now_ms() + 5000
-    for _, path in ipairs(AVATAR_HEAD_ASSETS) do
-        avatar_head_mesh = load_asset(path)
-        if valid(avatar_head_mesh) then
-            print("[BisGhost] using avatar head mesh " .. path)
-            return avatar_head_mesh
+local function get_avatar_material()
+    if valid(avatar_material) then return avatar_material end
+    if now_ms() < avatar_material_retry_ms then return nil end
+    avatar_material_retry_ms = now_ms() + 5000
+    for _, path in ipairs(AVATAR_MATERIAL_ASSETS) do
+        avatar_material = load_asset(path)
+        if valid(avatar_material) then
+            print("[BisGhost] using avatar material " .. path)
+            return avatar_material
         end
     end
-    warn_once("avatar-head-mesh-missing", "no basic avatar head mesh could be loaded.")
+    warn_once("avatar-material-missing", "no basic avatar material could be loaded; BasicShapes defaults may be used.")
     return nil
 end
 
-local function get_marker_class()
-    if valid(marker_class) then
-        return marker_class
+local function get_mesh_actor_class()
+    if valid(mesh_actor_class) then
+        return mesh_actor_class
     end
-    if now_ms() < marker_class_retry_ms then
+    if now_ms() < mesh_actor_class_retry_ms then
         return nil
     end
-    marker_class_retry_ms = now_ms() + 5000
+    mesh_actor_class_retry_ms = now_ms() + 5000
     local ok, found = pcall(StaticFindObject, "/Script/Engine.StaticMeshActor")
     if ok and valid(found) then
-        marker_class = found
-        return marker_class
+        mesh_actor_class = found
+        return mesh_actor_class
     end
     warn_once("actor-class-missing", "Engine.StaticMeshActor class was not found; cannot spawn ghost meshes.")
     return nil
@@ -429,10 +407,8 @@ local function destroy_ghost(key)
     if type(ghost) ~= "table" then
         return
     end
-    destroy_actor(ghost.marker)
     destroy_actor(ghost.label)
     destroy_actor(ghost.avatar_body)
-    destroy_actor(ghost.avatar_head)
     for _, slot in pairs(ghost.cars or {}) do
         if type(slot) == "table" then
             if type(slot.parts) == "table" then
@@ -870,7 +846,7 @@ local function components_by_class(actor, component_class)
     if not valid(actor) or not valid(component_class) then return {} end
     local items, seen = {}, {}
     local function add(collection)
-        for _, component in ipairs(array_items(collection, 512)) do
+        for _, component in ipairs(array_items(collection, 100000)) do
             local key = object_key(component)
             if valid(component) and not seen[key] then
                 seen[key] = true
@@ -899,6 +875,14 @@ local function components_by_class(actor, component_class)
     return items
 end
 
+local function component_is_visible(component)
+    local hidden_in_game = member(component, "bHiddenInGame")
+    if hidden_in_game == true then return false end
+    local visible = member(component, "bVisible")
+    if visible == false then return false end
+    return true
+end
+
 local function collect_static_mesh_components(
     actor,
     path,
@@ -906,24 +890,13 @@ local function collect_static_mesh_components(
     seen_actors,
     seen_components,
     out,
-    excluded_actors,
-    overflow
+    excluded_actors
 )
     local actor_key = object_key(actor)
-    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor_key]
-        or (overflow and overflow.value) then
+    if not valid(actor) or depth > MAX_CHILD_ACTOR_DEPTH or seen_actors[actor_key] then
         return
     end
     seen_actors[actor_key] = true
-
-    local function mark_overflow()
-        if overflow then overflow.value = true end
-        warn_once(
-            "mesh-part-cap-" .. path,
-            "static mesh component limit reached while collecting " .. path
-                .. "; refusing to use an incomplete car template."
-        )
-    end
 
     local candidates, candidate_set = {}, {}
     local function add_candidates(items)
@@ -951,20 +924,15 @@ local function collect_static_mesh_components(
     if valid(root) then
         add_candidates({ root })
         local children_ok, children = pcall(function() return root:GetChildrenComponents(true) end)
-        if children_ok then add_candidates(array_items(children, 512)) end
+        if children_ok then add_candidates(array_items(children, 100000)) end
     end
 
     for _, component in ipairs(candidates) do
-        if overflow and overflow.value then return end
         local component_key = object_key(component)
         if not seen_components[component_key] then
             seen_components[component_key] = true
             local mesh = member(component, "StaticMesh")
-            if valid(mesh) then
-                if #out >= MAX_STATIC_MESH_PARTS then
-                    mark_overflow()
-                    return
-                end
+            if valid(mesh) and component_is_visible(component) then
                 out[#out + 1] = {
                     component = component,
                     key = path .. "/" .. actor_object_name(component),
@@ -993,11 +961,9 @@ local function collect_static_mesh_components(
                             seen_actors,
                             seen_components,
                             out,
-                            excluded_actors,
-                            overflow
+                            excluded_actors
                         )
                     end
-                    if overflow and overflow.value then return end
                 end
             end
         end
@@ -1009,6 +975,24 @@ local function collect_static_mesh_components(
             "this car has SkeletalMeshComponents; BisGhost only copies static meshes to avoid spawning animated/gameplay actors."
         )
     end
+end
+
+local function mesh_size_score(mesh, component_scale)
+    local score = 0.0
+    local ok, bounds = pcall(function() return mesh:GetBounds() end)
+    if ok and bounds then
+        local radius = tonumber(member(bounds, "SphereRadius"))
+        if radius ~= nil and radius > score then score = radius end
+        local extent = vector_from(member(bounds, "BoxExtent"))
+        if extent then
+            score = math.max(score, (extent.x or 0) + (extent.y or 0) + (extent.z or 0))
+        end
+    end
+    if score <= 0 and component_scale then
+        local sx, sy, sz = math.abs(component_scale.x or 1), math.abs(component_scale.y or 1), math.abs(component_scale.z or 1)
+        score = math.max(sx, sy, sz)
+    end
+    return score
 end
 
 local function make_component_template(actor, component, component_key, anchor, source_rotation)
@@ -1066,8 +1050,48 @@ local function make_component_template(actor, component, component_key, anchor, 
         yaw = component_rotation.yaw - source_rotation.yaw,
         roll = component_rotation.roll - source_rotation.roll,
         scale = component_scale,
+        size_score = mesh_size_score(mesh, component_scale),
+        source_index = component_key,
         materials = materials,
     }
+end
+
+local function component_part_key(part)
+    local function q(value, step)
+        return math.floor((tonumber(value) or 0.0) / step + 0.5)
+    end
+    local materials = {}
+    for _, material in ipairs(part.materials or {}) do
+        materials[#materials + 1] = tostring(material.slot) .. ":" .. object_key(material.material)
+    end
+    table.sort(materials)
+    return table.concat({
+        object_key(part.mesh),
+        q(part.offset_x, 0.5), q(part.offset_y, 0.5), q(part.offset_z, 0.5),
+        q(part.pitch, 0.1), q(part.yaw, 0.1), q(part.roll, 0.1),
+        q(part.scale.x, 0.001), q(part.scale.y, 0.001), q(part.scale.z, 0.001),
+        table.concat(materials, ","),
+    }, "|")
+end
+
+local function dedupe_component_parts(parts)
+    local deduped = {}
+    local seen = {}
+    for _, part in ipairs(parts) do
+        if type(part) == "table" and (part.size_score or 0.0) > 0.0 then
+            local key = component_part_key(part)
+            if not seen[key] then
+                seen[key] = true
+                deduped[#deduped + 1] = part
+            end
+        end
+    end
+    table.sort(deduped, function(left, right)
+        local left_score, right_score = left.size_score or 0.0, right.size_score or 0.0
+        if left_score ~= right_score then return left_score > right_score end
+        return (left.source_index or 0) < (right.source_index or 0)
+    end)
+    return deduped
 end
 
 local function make_car_template(
@@ -1128,7 +1152,6 @@ local function make_car_template(
     end
 
     local components = {}
-    local overflow = { value = false }
     collect_static_mesh_components(
         actor,
         actor_object_name(actor),
@@ -1136,10 +1159,8 @@ local function make_car_template(
         {},
         {},
         components,
-        excluded_actors,
-        overflow
+        excluded_actors
     )
-    if overflow.value then return nil end
     if #components == 0 then
         warn_once(
             "template-components-" .. actor_object_name(actor),
@@ -1165,7 +1186,7 @@ local function make_car_template(
         end
     end
     if not anchor then
-        -- Keep the static mesh visible rather than giving up to the cube. With
+        -- Keep the static mesh visible rather than giving up. With
         -- no source transform, per-part offsets collapse to the car anchor.
         anchor = { x = 0, y = 0, z = 0 }
         warn_once(
@@ -1179,8 +1200,12 @@ local function make_car_template(
     local parts = {}
     for _, entry in ipairs(components) do
         local template = make_component_template(actor, entry.component, entry.key, anchor, source_rotation)
-        if template then parts[#parts + 1] = template end
+        if template then
+            template.source_index = #parts + 1
+            parts[#parts + 1] = template
+        end
     end
+    parts = dedupe_component_parts(parts)
     if #parts == 0 then
         warn_once(
             "template-no-valid-mesh-" .. actor_object_name(actor),
@@ -1264,7 +1289,7 @@ local function get_fallback_car_template(actor, role, expected_class)
     end
     warn_once("fallback-template-missing-" .. fallback_key,
         "no static " .. role .. " car template from family " .. tostring(family or "unknown")
-            .. " was found among loaded train actors; only the small diagnostic marker can be shown until one becomes available.")
+            .. " was found among loaded train actors; the peer will remain without a consist until a real vehicle template becomes available.")
     return nil
 end
 
@@ -1331,7 +1356,7 @@ local function get_car_template(class_name, fallback_actor, role)
     warn_once(
         "car-template-" .. class_name,
         string.format(
-            "no static-mesh template for %s (loaded actors: %d); see preceding template-component warnings. The diagnostic marker is not a car representation.",
+            "no static-mesh template for %s (loaded actors: %d); see preceding template-component warnings. No primitive placeholder is drawn.",
             class_name .. " (" .. role .. ")",
             #candidates
         )
@@ -1340,7 +1365,7 @@ local function get_car_template(class_name, fallback_actor, role)
 end
 
 local function create_mesh_actor(world, mesh, location, rotation, scale, materials)
-    local actor_type = get_marker_class()
+    local actor_type = get_mesh_actor_class()
     if not valid(actor_type) or not valid(mesh) then
         return nil
     end
@@ -1383,7 +1408,9 @@ end
 local function destroy_car_slot(ghost, index)
     local slot = ghost.cars[index]
     if type(slot) == "table" then
-        if type(slot.parts) == "table" then
+        if slot.hierarchy then
+            destroy_actor(slot.root_actor or slot.actor)
+        elseif type(slot.parts) == "table" then
             for _, part in pairs(slot.parts) do
                 if type(part) == "table" then destroy_actor(part.actor) end
             end
@@ -1396,6 +1423,7 @@ end
 
 local function slot_has_actors(slot)
     if type(slot) ~= "table" then return false end
+    if slot.hierarchy then return valid(slot.root_actor or slot.actor) end
     if type(slot.parts) ~= "table" then return valid(slot.actor) end
     for _, part in pairs(slot.parts) do
         if type(part) == "table" and valid(part.actor) then return true end
@@ -1439,8 +1467,7 @@ local function set_part_transform(slot, transform)
     end
 end
 
-local AVATAR_BODY_SCALE = { X = 0.42, Y = 0.42, Z = 1.65 }
-local AVATAR_HEAD_SCALE = { X = 0.32, Y = 0.32, Z = 0.32 }
+local AVATAR_BODY_SCALE = { x = 0.42, y = 0.42, z = 1.65 }
 local AVATAR_MAX_SPEED_CM_S = 700.0
 
 local function normalize_player_avatar(peer)
@@ -1518,6 +1545,8 @@ end
 local function update_player_avatar(world, ghost, avatar, now)
     local body_mesh = get_avatar_body_mesh()
     if not valid(body_mesh) then return false end
+    local material = get_avatar_material()
+    local materials = valid(material) and { { slot = 0, material = material } } or nil
 
     local rotation = {
         Pitch = avatar.rotation.pitch,
@@ -1556,39 +1585,6 @@ local function update_player_avatar(world, ghost, avatar, now)
     set_part_transform(body_slot, body_transform)
     ghost.avatar_body_location, ghost.avatar_body_rotation = body_slot.location, body_slot.rotation
 
-    local head_mesh = get_avatar_head_mesh()
-    if not valid(ghost.avatar_head) then
-        if not valid(head_mesh) then return true end
-        if now < (ghost.avatar_head_retry_ms or 0) then return true end
-        ghost.avatar_head_retry_ms = now + 1000
-        ghost.avatar_head = create_mesh_actor(
-            world,
-            head_mesh,
-            {
-                X = avatar.world_position.x,
-                Y = avatar.world_position.y,
-                Z = avatar.world_position.z + 178.0,
-            },
-            rotation,
-            AVATAR_HEAD_SCALE,
-            nil
-        )
-        ghost.avatar_head_location, ghost.avatar_head_rotation = nil, nil
-        if valid(ghost.avatar_head) then ghost.avatar_head_retry_ms = 0 end
-    end
-    if valid(ghost.avatar_head) then
-        local head_transform = {
-            location = {
-                X = avatar.world_position.x,
-                Y = avatar.world_position.y,
-                Z = avatar.world_position.z + 178.0,
-            },
-            rotation = rotation,
-        }
-        local head_slot = { actor = ghost.avatar_head, location = ghost.avatar_head_location, rotation = ghost.avatar_head_rotation }
-        set_part_transform(head_slot, head_transform)
-        ghost.avatar_head_location, ghost.avatar_head_rotation = head_slot.location, head_slot.rotation
-    end
     ghost.avatar_last_good_ms = now
     return true
 end
@@ -1619,6 +1615,40 @@ local function infer_consist_track_yaws(cars)
             if math.abs(dx) + math.abs(dy) > 1.0 then
                 local tangent_yaw = math.deg(atan2(dy, dx))
                 car.rotation.yaw = aligned_track_yaw(tangent_yaw, car.rotation.yaw)
+            end
+        end
+    end
+end
+
+local function regularize_consist_spacing(cars)
+    for index = 2, #cars do
+        local previous = cars[index - 1].world_position
+        local current = cars[index].world_position
+        if previous and plausible_world(previous.x, previous.y) then
+            local use_track_direction = false
+            local dx, dy, distance = 0.0, 0.0, 0.0
+            if current and plausible_world(current.x, current.y) then
+                dx = current.x - previous.x
+                dy = current.y - previous.y
+                distance = math.sqrt(dx * dx + dy * dy)
+            end
+            if distance < CONSIST_CAR_SPACING_CM * (1.0 - CONSIST_SPACING_TOLERANCE)
+                or distance > CONSIST_CAR_SPACING_CM * (1.0 + CONSIST_SPACING_TOLERANCE) then
+                if distance <= 1.0 then
+                    local yaw = cars[index - 1].rotation.yaw or 0.0
+                    use_track_direction = true
+                    dx = -math.cos(math.rad(yaw))
+                    dy = -math.sin(math.rad(yaw))
+                    distance = 1.0
+                end
+                local scale = CONSIST_CAR_SPACING_CM / distance
+                local previous_z = current and current.z or previous.z or 0.0
+                cars[index].world_position = {
+                    x = previous.x + dx * scale,
+                    y = previous.y + dy * scale,
+                    z = previous_z,
+                }
+                warn_once("consist-spacing-regularized", "received consist positions were outside the natural car spacing; adjacent cars were canonicalized to 1950 cm.")
             end
         end
     end
@@ -1673,6 +1703,7 @@ local function normalize_consist(peer)
         }
     end
     infer_consist_track_yaws(cars)
+    regularize_consist_spacing(cars)
     return cars
 end
 
@@ -1918,6 +1949,124 @@ local function component_transform(car, rotation, template)
     }
 end
 
+local function relative_part_transform(transform, root_transform, root_scale, part_scale)
+    local dx, dy = transform.location.X - root_transform.location.X, transform.location.Y - root_transform.location.Y
+    local angle = math.rad(root_transform.rotation.Yaw)
+    local function divide(value, base)
+        if base == nil or math.abs(base) < 0.000001 then return value or 1.0 end
+        return (value or 1.0) / base
+    end
+    return {
+        location = {
+            X = dx * math.cos(angle) + dy * math.sin(angle),
+            Y = -dx * math.sin(angle) + dy * math.cos(angle),
+            Z = transform.location.Z - root_transform.location.Z,
+        },
+        rotation = {
+            Pitch = transform.rotation.Pitch - root_transform.rotation.Pitch,
+            Yaw = transform.rotation.Yaw - root_transform.rotation.Yaw,
+            Roll = transform.rotation.Roll - root_transform.rotation.Roll,
+        },
+        scale = {
+            x = divide(part_scale.x, root_scale.x),
+            y = divide(part_scale.y, root_scale.y),
+            z = divide(part_scale.z, root_scale.z),
+        },
+    }
+end
+
+local function create_attached_mesh_component(actor, root_component, part_template, transform, root_transform, root_scale)
+    local component_class = get_static_mesh_component_class()
+    if not valid(component_class) or actor == nil or actor.AddComponentByClass == nil then
+        return nil
+    end
+    local relative = relative_part_transform(transform, root_transform, root_scale, part_template.scale)
+    local empty_transform = {
+        Rotation = { X = 0.0, Y = 0.0, Z = 0.0, W = 1.0 },
+        Translation = { X = 0.0, Y = 0.0, Z = 0.0 },
+        Scale3D = { X = 1.0, Y = 1.0, Z = 1.0 },
+    }
+    local created_ok, component = pcall(function()
+        return actor:AddComponentByClass(component_class, true, empty_transform, false)
+    end)
+    if not created_ok or not valid(component) then return nil end
+    pcall(function() component:FinishAddComponent() end)
+    local mesh_ok = pcall(function() component:SetStaticMesh(part_template.mesh) end)
+    if not mesh_ok then return nil end
+    pcall(function() component:SetMobility(2) end)
+    pcall(function() component:SetCollisionEnabled(0) end)
+    pcall(function() component:SetGenerateOverlapEvents(false) end)
+    pcall(function() component:SetVisibility(true, true) end)
+    pcall(function() component:SetHiddenInGame(false, true) end)
+    pcall(function() component:SetRelativeScale3D({ X = relative.scale.x, Y = relative.scale.y, Z = relative.scale.z }) end)
+    pcall(function()
+        component:K2_SetRelativeLocationAndRotation(
+            relative.location,
+            relative.rotation,
+            false
+        )
+    end)
+    local attach_ok, attached = pcall(function()
+        return component:K2_AttachToComponent(root_component, "None", 0, 0, 0, false)
+    end)
+    if not attach_ok or attached == false then return nil end
+    for _, item in ipairs(part_template.materials or {}) do
+        pcall(function() component:SetMaterial(item.slot, item.material) end)
+    end
+    return component
+end
+
+local function create_hierarchy_car_slot(world, car, rotation, template)
+    if type(template) ~= "table" or type(template.parts) ~= "table" or #template.parts < 1 then
+        return nil
+    end
+    local root_template = template.parts[1]
+    local root_transform = component_transform(car, rotation, root_template)
+    local actor = create_mesh_actor(
+        world,
+        root_template.mesh,
+        root_transform.location,
+        root_transform.rotation,
+        { x = 1, y = 1, z = 1 },
+        root_template.materials
+    )
+    if not valid(actor) then return nil end
+    local root_component = member(actor, "StaticMeshComponent")
+    if not valid(root_component) then
+        destroy_actor(actor)
+        return nil
+    end
+    pcall(function()
+        root_component:SetRelativeScale3D({
+            X = root_template.scale.x or 1.0,
+            Y = root_template.scale.y or 1.0,
+            Z = root_template.scale.z or 1.0,
+        })
+    end)
+    local slot = {
+        actor = actor,
+        root_actor = actor,
+        root_component = root_component,
+        hierarchy = true,
+        template = template,
+        class_name = car.class_name,
+        location = copy_location(root_transform.location),
+        rotation = copy_rotation(root_transform.rotation),
+    }
+    for index = 2, #template.parts do
+        local part_template = template.parts[index]
+        local transform = component_transform(car, rotation, part_template)
+        local component = create_attached_mesh_component(
+            actor, root_component, part_template, transform, root_transform, root_template.scale
+        )
+        if not valid(component) then
+            destroy_actor(actor)
+            return nil
+        end
+    end
+    return slot
+end
+
 local function update_car(world, fallback_actor, ghost, index, car, now)
     local template, rotation = car_transform(car, fallback_actor)
     local slot = ghost.cars[index]
@@ -1929,7 +2078,7 @@ local function update_car(world, fallback_actor, ghost, index, car, now)
         return slot_has_actors(slot)
     end
 
-    if type(slot) ~= "table" or type(slot.parts) ~= "table" then
+    if type(slot) ~= "table" or (not slot.hierarchy and type(slot.parts) ~= "table") then
         destroy_car_slot(ghost, index)
         slot = { parts = {}, class_name = car.class_name }
         ghost.cars[index] = slot
@@ -1952,6 +2101,32 @@ local function update_car(world, fallback_actor, ghost, index, car, now)
     else
         slot.pending_class = nil
         slot.pending_class_since_ms = nil
+    end
+
+    if slot.hierarchy then
+        if slot.template ~= template then
+            destroy_car_slot(ghost, index)
+            slot = { parts = {}, class_name = car.class_name }
+            ghost.cars[index] = slot
+        else
+            local root_transform = component_transform(car, rotation, template.parts[1])
+            set_part_transform(slot, root_transform)
+            slot.last_good_ms = now
+            return true
+        end
+    end
+
+    if not slot.hierarchy_unavailable or now >= (slot.hierarchy_retry_ms or 0) then
+        local hierarchy_slot = create_hierarchy_car_slot(world, car, rotation, template)
+        if valid(hierarchy_slot and hierarchy_slot.root_actor) then
+            destroy_car_slot(ghost, index)
+            ghost.cars[index] = hierarchy_slot
+            slot = hierarchy_slot
+            slot.last_good_ms = now
+            return true
+        end
+        slot.hierarchy_unavailable = true
+        slot.hierarchy_retry_ms = now + 5000
     end
 
     local any_visible = false
@@ -2106,6 +2281,21 @@ local function get_text_component(actor)
     return nil
 end
 
+local function get_label_font()
+    if valid(label_font) then return label_font end
+    if now_ms() < label_font_retry_ms then return nil end
+    label_font_retry_ms = now_ms() + 5000
+    for _, path in ipairs(LABEL_FONT_ASSETS) do
+        label_font = load_asset(path)
+        if valid(label_font) then
+            print("[BisGhost] using label font " .. path)
+            return label_font
+        end
+    end
+    warn_once("label-font-missing", "no Roboto label font could be loaded; Czech diacritics may fallback to replacement glyphs.")
+    return nil
+end
+
 local function set_label_text(component, text)
     -- UE4SS exposes FText as a callable userdata (not a Lua function).
     -- Passing the raw Lua string to UTextRenderComponent:SetText(FText) can
@@ -2133,7 +2323,16 @@ local function create_label(world, text, location)
         return nil
     end
     local component = get_text_component(actor)
-    if not valid(component) or not set_label_text(component, text) then
+    if not valid(component) then
+        destroy_actor(actor)
+        return nil
+    end
+    local font = get_label_font()
+    if valid(font) then
+        pcall(function() component:SetFont(font) end)
+        pcall(function() component.Font = font end)
+    end
+    if not set_label_text(component, text) then
         destroy_actor(actor)
         return nil
     end
@@ -2199,34 +2398,6 @@ local function update_label(world, ghost, text, location, now)
     ghost.label_last_good_ms = now
 end
 
-local function update_marker(world, ghost, location, rotation, now)
-    local mesh = get_marker_mesh()
-    if not valid(mesh) then return false end
-    if not valid(ghost.marker) then
-        if now < (ghost.marker_retry_ms or 0) then return false end
-        ghost.marker_retry_ms = now + 1000
-        ghost.marker = create_mesh_actor(world, mesh, location, rotation,
-            { x = MARKER_SCALE, y = MARKER_SCALE, z = MARKER_SCALE }, nil)
-        ghost.marker_location, ghost.marker_rotation = nil, nil
-        if valid(ghost.marker) then ghost.marker_retry_ms = 0 end
-        if valid(ghost.marker) then
-            print("[BisGhost] diagnostic fallback marker spawned; this is not a car representation")
-        end
-    end
-    if not valid(ghost.marker) then return false end
-    if location_changed(ghost.marker_location, location) then
-        local ok, result = pcall(function()
-            return ghost.marker:K2_SetActorLocation(location, false, {}, false)
-        end)
-        if ok and result ~= false then ghost.marker_location = copy_location(location) end
-    end
-    if rotation_changed(ghost.marker_rotation, rotation) then
-        local ok, result = pcall(function() return ghost.marker:K2_SetActorRotation(rotation, false) end)
-        if ok and result ~= false then ghost.marker_rotation = copy_rotation(rotation) end
-    end
-    return true
-end
-
 local function update_peer(world, context, key, peer, ghost, now)
     local train = type(peer.train) == "table" and peer.train or {}
     local cars = normalize_consist(peer)
@@ -2239,13 +2410,11 @@ local function update_peer(world, context, key, peer, ghost, now)
         if not avatar_ok then
             warn_once("avatar-update-" .. key, "failed updating the player avatar for " .. tostring(peer.name or peer.player_id or key) .. ": " .. tostring(avatar_error))
         end
-    elseif valid(ghost.avatar_body) or valid(ghost.avatar_head) then
+    elseif valid(ghost.avatar_body) then
         if now - (ghost.avatar_last_good_ms or now) >= TRANSFORM_LOSS_GRACE_MS then
             destroy_actor(ghost.avatar_body)
-            destroy_actor(ghost.avatar_head)
-            ghost.avatar_body, ghost.avatar_head = nil, nil
+            ghost.avatar_body = nil
             ghost.avatar_body_location, ghost.avatar_body_rotation = nil, nil
-            ghost.avatar_head_location, ghost.avatar_head_rotation = nil, nil
         end
     end
     local label_text = tostring(peer.name or peer.player_id or key)
@@ -2275,27 +2444,8 @@ local function update_peer(world, context, key, peer, ghost, now)
     end
     for _, index in ipairs(obsolete) do destroy_car_slot(ghost, index) end
 
-    local base = vector_from(train.world_position)
-    if (not base or not plausible_world(base.x, base.y)) and cars[1] then base = cars[1].world_position end
     if displayed > 0 then
-        ghost.cars_visible_until_ms = now + MARKER_SUPPRESS_AFTER_CARS_MS
-        destroy_actor(ghost.marker)
-        ghost.marker = nil
-        ghost.marker_location, ghost.marker_rotation = nil, nil
-    elseif base and plausible_world(base.x, base.y)
-        and now >= (ghost.cars_visible_until_ms or 0) then
-        -- Brief template dropouts must not flash the diagnostic cube over
-        -- a consist that was visible moments ago.
-        local rotation = rotator_from(train.rotation) or { pitch = 0, yaw = 0, roll = 0 }
-        update_marker(world, ghost,
-            { X = base.x, Y = base.y, Z = base.z + MARKER_Z_OFFSET },
-            { Pitch = rotation.pitch, Yaw = rotation.yaw, Roll = rotation.roll },
-            now)
-    else
-        destroy_actor(ghost.marker)
-        ghost.marker = nil
-        ghost.marker_location, ghost.marker_rotation = nil, nil
-        warn_once("position-missing", "a peer has no usable world_position; it will not be drawn.")
+        ghost.cars_visible_until_ms = now + 1500
     end
 
     if displayed > 0 and (ghost.last_displayed ~= displayed or ghost.last_count ~= #cars) then
@@ -2380,7 +2530,7 @@ local function tick()
             seen[key] = true
             local ghost = ghosts[key]
             if type(ghost) ~= "table" then
-                ghost = { cars = {}, marker = nil, label = nil }
+                ghost = { cars = {}, label = nil }
                 ghosts[key] = ghost
             end
             ghost.last_seen_ms = now

@@ -153,6 +153,7 @@ local world = {}
 function world:SpawnActor(_class, location, rotation)
     local actor = {
         alive = true,
+        components = {},
         location = { X = location.X, Y = location.Y, Z = location.Z },
         rotation = { Pitch = rotation.Pitch, Yaw = rotation.Yaw, Roll = rotation.Roll },
     }
@@ -166,8 +167,36 @@ function world:SpawnActor(_class, location, rotation)
         self.StaticMesh = mesh
         return true
     end
+    function component:SetRelativeScale3D(value) self.relative_scale = value end
     function component:SetMaterial() end
     actor.StaticMeshComponent = component
+    actor.components[#actor.components + 1] = component
+    function actor:AddComponentByClass(_component_class, _manual_attachment, _relative_transform, _deferred_finish)
+        local mesh_component = {}
+        function mesh_component:IsValid() return true end
+        function mesh_component:FinishAddComponent() end
+        function mesh_component:SetStaticMesh(mesh)
+            self.StaticMesh = mesh
+            return true
+        end
+        function mesh_component:SetMobility() end
+        function mesh_component:SetCollisionEnabled() end
+        function mesh_component:SetGenerateOverlapEvents() end
+        function mesh_component:SetVisibility() end
+        function mesh_component:SetHiddenInGame() end
+        function mesh_component:SetRelativeScale3D(value) self.relative_scale = value end
+        function mesh_component:K2_SetRelativeLocationAndRotation(location, rotation, _sweep)
+            self.relative_location = location
+            self.relative_rotation = rotation
+        end
+        function mesh_component:K2_AttachToComponent(_parent, _socket, _location_rule, _rotation_rule, _scale_rule, _weld)
+            self.attached = true
+            return true
+        end
+        function mesh_component:SetMaterial() end
+        self.components[#self.components + 1] = mesh_component
+        return mesh_component
+    end
     function actor:IsValid() return self.alive end
     function actor:K2_SetActorLocation(value)
         self.location = { X = value.X, Y = value.Y, Z = value.Z }
@@ -218,8 +247,8 @@ local function peer_state(stamp, front_x, front_y, yaw)
             name, class_name, role, possessed and "true" or "false", x, y, yaw
         )
     end
-    local middle_x = front_x - 2000
-    local rear_x = front_x - 4000
+    local middle_x = front_x - 3389
+    local rear_x = front_x - 6778
     return string.format(
         '{"peers":[{"player_id":"remote","name":"Remote","timestamp_ms":%d,' ..
         '"train":{"class_name":"%s","wagon_count":3,' ..
@@ -240,29 +269,27 @@ assert(type(captured_tick) == "function", "BisGhost did not register its game-th
 
 payload_text = peer_state(1000, 20000, 50000, 0)
 captured_tick()
-assert(#spawned == 8, "one source car template should produce two parts for each of three cars plus one player avatar")
+assert(#spawned == 4, "one source car template should use a single hierarchical root for each of three cars plus one player avatar (count=" .. tostring(#spawned) .. ")")
 for _, actor in ipairs(spawned) do
     assert(actor.StaticMeshComponent.StaticMesh ~= root_mesh,
         "a train-level mesh must not be copied into every per-car ghost slot")
 end
-assert(spawned[3].location.X == 20000, "front body should be anchored at the front car position")
-assert(spawned[4].location.X == 20250, "front chassis should preserve its component offset")
-assert(spawned[4].location.Y == 50000, "source yaw must be removed before applying the remote car yaw")
-assert(spawned[5].location.X == 18000, "middle body should be anchored at the middle car position")
-assert(spawned[7].location.X == 16000, "rear body should be anchored at the rear car position")
-assert(spawned[3].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
-assert(spawned[5].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
+assert(spawned[2].location.X == 20000, "front root should be anchored at the front car position")
+assert(math.abs(spawned[2].components[2].relative_location.X - 216.5064) < 0.01, "front chassis should preserve its component offset")
+assert(spawned[3].location.X == 18050, "middle root should be canonicalized from a suspiciously large received spacing")
+assert(spawned[4].location.X == 16100, "rear root should be canonicalized from a suspiciously large received spacing")
+assert(spawned[2].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
+assert(spawned[3].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
     "wagon and cab slots should use their role-specific source car templates")
 local function angle_distance(left, right)
     return math.abs((left - right + 180) % 360 - 180)
 end
-assert(angle_distance(spawned[3].rotation.Yaw, 30) < 0.01,
+assert(angle_distance(spawned[2].rotation.Yaw, 30) < 0.01,
     "a component's local yaw must be preserved when source and remote headings differ")
-assert(angle_distance(spawned[4].rotation.Yaw, 0) < 0.01,
+assert(angle_distance(spawned[2].components[2].relative_rotation.Yaw, -30) < 0.01,
     "the chassis must inherit the remote car heading, not the template source heading")
 assert(spawned[1].location.X == 20100, "avatar body should be anchored at the peer position")
 assert(spawned[1].location.Z == 190, "avatar body should be lifted above its foot position")
-assert(spawned[2].location.Z == 278, "avatar head should be above the body")
 assert(angle_distance(spawned[1].rotation.Yaw, 45) < 0.01, "avatar should preserve player yaw")
 
 payload_text = peer_state(1100, 20100, 50000, 0)
@@ -270,14 +297,14 @@ current_time = 1100
 captured_tick()
 current_time = 1133
 captured_tick()
-local smoothed_x = spawned[3].location.X
+local smoothed_x = spawned[2].location.X
 assert(smoothed_x > 20000 and smoothed_x < 20100,
     "intermediate game-thread ticks should interpolate between network snapshots")
 
 payload_text = peer_state(3000, 28000, 50000, 0)
 current_time = 3000
 captured_tick()
-local recovered_x = spawned[3].location.X
+local recovered_x = spawned[2].location.X
 assert(recovered_x > smoothed_x and recovered_x - smoothed_x <= 601,
     "a late snapshot must be approached at bounded speed instead of teleporting the consist")
 
