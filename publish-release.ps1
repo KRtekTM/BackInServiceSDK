@@ -7,6 +7,36 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+function Wait-BeforeWindowCloses {
+    # A window opened for this script from Explorer closes at its end, with the message in it.
+    try {
+        $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
+        $parent = Get-Process -Id $self.ParentProcessId -ErrorAction Stop
+        if ($parent.ProcessName -eq "explorer" -and $self.CommandLine -like "*publish-release.ps1*") {
+            Read-Host "Stiskni Enter a okno se zavře" | Out-Null
+        }
+    } catch {
+        Write-Verbose "Okno nečeká: $_"
+    }
+}
+
+function Move-Whole([System.IO.FileSystemInfo]$Item, [string]$Directory) {
+    # Not Move-Item: in PowerShell 7 it copies a folder it cannot rename and
+    # leaves it half moved when a file inside is in use.
+    $target = Join-Path $Directory $Item.Name
+    if ($Item.PSIsContainer) {
+        [System.IO.Directory]::Move($Item.FullName, $target)
+    } else {
+        [System.IO.File]::Move($Item.FullName, $target)
+    }
+}
+
+trap {
+    Write-Host "Release se nepodařilo vytvořit: $_" -ForegroundColor Red
+    Wait-BeforeWindowCloses
+    break
+}
+
 $repoRoot = [System.IO.Path]::GetFullPath($PSScriptRoot)
 $repoComparison = $repoRoot.TrimEnd([char[]]@("\", "/"))
 $separator = [System.IO.Path]::DirectorySeparatorChar
@@ -79,7 +109,6 @@ $runId = [guid]::NewGuid().ToString("N")
 $releaseName = Split-Path -Leaf $releasePath
 $stagePath = Join-Path $outputParent (".{0}.staging-{1}" -f $releaseName, $runId)
 $backupPath = Join-Path $outputParent (".{0}.previous-{1}" -f $releaseName, $runId)
-$previousMoved = $false
 
 try {
     New-Item -ItemType Directory -Path $stagePath | Out-Null
@@ -166,7 +195,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.55
+# Back in Service neoficiální komunitní SDK 25714832.0.2.56
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 
@@ -204,37 +233,49 @@ Mapová data: stanice a linky © OpenStreetMap contributors, ODbL 1.0 (Metroteca
         throw "Vytvořený release obsahuje neočekávaně málo souborů ($fileCount)."
     }
 
-    if ($existingOutput) {
-        Move-Item -LiteralPath $releasePath -Destination $backupPath
-        $previousMoved = $true
+    # The folder itself stays: Windows refuses to rename it while the launcher
+    # runs from it or a terminal is open in it. Its contents can be swapped.
+    if (-not $existingOutput) {
+        New-Item -ItemType Directory -Path $releasePath | Out-Null
+    }
+    New-Item -ItemType Directory -Path $backupPath | Out-Null
+    $newNames = @()
+    try {
+        foreach ($item in @(Get-ChildItem -LiteralPath $releasePath -Force)) {
+            Move-Whole $item $backupPath
+        }
+        foreach ($item in @(Get-ChildItem -LiteralPath $stagePath -Force)) {
+            Move-Whole $item $releasePath
+            $newNames += $item.Name
+        }
+    } catch {
+        $publishError = $_
+        try {
+            foreach ($name in $newNames) {
+                Remove-Item -LiteralPath (Join-Path $releasePath $name) -Recurse -Force
+            }
+            foreach ($item in @(Get-ChildItem -LiteralPath $backupPath -Force)) {
+                Move-Whole $item $releasePath
+            }
+            # Without -Recurse: it must be empty by now.
+            [System.IO.Directory]::Delete($backupPath)
+        } catch {
+            throw "Předchozí release se nepodařilo celý vrátit, jeho zbytek je v: $backupPath. Podrobnosti: $publishError"
+        }
+        throw "Nový release se nepodařilo publikovat, předchozí zůstal beze změny. Nejspíš některý soubor ve složce používá jiný program: zavři launcher, editor i Průzkumníka nad složkou release a zkus to znovu. Podrobnosti: $publishError"
     }
 
     try {
-        Move-Item -LiteralPath $stagePath -Destination $releasePath
+        Remove-Item -LiteralPath $backupPath -Recurse -Force
     } catch {
-        if ($previousMoved -and (Test-Path -LiteralPath $backupPath) -and -not (Test-Path -LiteralPath $releasePath)) {
-            try {
-                Move-Item -LiteralPath $backupPath -Destination $releasePath
-                $previousMoved = $false
-            } catch {
-                Write-Warning "Nový release se nepodařilo publikovat. Předchozí release zůstal zachován v: $backupPath"
-            }
-        }
-        throw
-    }
-
-    if ($previousMoved) {
-        try {
-            Remove-Item -LiteralPath $backupPath -Recurse -Force
-            $previousMoved = $false
-        } catch {
-            Write-Warning "Nový release je hotový, ale starou zálohu se nepodařilo odstranit: $backupPath"
-            $previousMoved = $false
-        }
+        Write-Warning "Nový release je hotový, ale starou zálohu se nepodařilo odstranit: $backupPath"
     }
 
     Write-Host "Release publikován do: $releasePath"
     Write-Host "Souborů: $fileCount"
+    if ($existingOutput) {
+        Write-Host "Pokud launcher z téhle složky běží, restartuj ho, ať načte novou verzi."
+    }
 } finally {
     if (Test-Path -LiteralPath $stagePath) {
         try {
@@ -244,3 +285,5 @@ Mapová data: stanice a linky © OpenStreetMap contributors, ODbL 1.0 (Metroteca
         }
     }
 }
+
+Wait-BeforeWindowCloses
