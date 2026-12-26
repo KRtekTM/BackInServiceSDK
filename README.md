@@ -6,6 +6,8 @@ Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK j
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
+<img width="980" height="579" alt="image" src="https://github.com/user-attachments/assets/91dfe1b1-7ff2-4784-91f9-222fc5489cde" />
+
 ## Co umí
 
 - mock zdroj pro vývoj hardwaru bez spuštěné hry
