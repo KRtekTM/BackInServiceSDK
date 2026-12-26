@@ -237,3 +237,56 @@ assert.strictEqual(name(game, null), "Ondra");
 assert.strictEqual(name(null, null), "—");
 '''
     subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10)
+
+
+def test_map_knows_every_signal_of_the_game() -> None:
+    signals = load_map()["game_signals"]
+    keys = [item["key"] for item in signals]
+    assert len(keys) == len(set(keys)) == 114
+    # A number used twice in the game has a key by its place, as in telemetry.
+    assert all(item["key"] == str(item["id"]) or item["key"].startswith("signal:") for item in signals)
+
+
+def test_dashboard_shows_signals_and_their_aspects_when_zoomed_in() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is unavailable; skipping the executable dashboard signal test.")
+    root = Path(__file__).resolve().parents[1]
+    probe = r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const start = script.indexOf("    // What the lamps of a signal show");
+const end = script.indexOf("    // A line of the real network belongs", start);
+assert(start >= 0 && end > start, "drawSignals() was not found");
+let fills = [];
+const context = {
+  mapData: { game_signals: [
+    { key: "1505", id: 1505, world_x: 100, world_y: 100, heading: 0 },
+    { key: "8502", id: 8502, world_x: 300, world_y: 300, axis: 90 },
+    { key: "signal:1:2:3", id: 8551, world_x: 300, world_y: 300, axis: 90 },
+    { key: "9999", id: 9999, world_x: 90000, world_y: 90000, heading: 0 },
+  ] },
+  latest: { signals: { "1505": 4, "8502": 5 } },
+  view: { scale: 100 }, drawnSignals: [],
+  canvas: { clientWidth: 1000, clientHeight: 800 },
+  ctx: { save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, stroke() {},
+    fill() { fills.push(this.fillStyle); }, fillText(text) { fills.push(text); }, measureText: () => ({ width: 24 }) },
+  projectedPosition: value => ({ x: value.world_position.x, y: value.world_position.y }),
+};
+vm.createContext(context);
+vm.runInContext(script.slice(start, end) + "\nglobalThis.api = { drawSignals, findSignalAt, signalTooltipHtml };", context);
+context.api.drawSignals({ text: "#abc" });
+assert.strictEqual(fills.length, 0, "hidden in the overview");
+context.view.scale = 600;
+context.api.drawSignals({ text: "#abc" });
+assert.deepStrictEqual(fills, ["#abc", "#2ecc40", "#ffd21f", "#ff3b30", "#8a8f98", "1505", "8502", "8551"]);
+const second = context.drawnSignals[2];
+assert(Math.abs(second.x - 300) < 0.01 && second.y < 295, "signals on one post are drawn along their track");
+assert(/8502.*stůj/.test(context.api.signalTooltipHtml(context.api.findSignalAt(301, 301))));
+assert(/8551.*nehlásí/.test(context.api.signalTooltipHtml(context.api.findSignalAt(second.x, second.y - 2))));
+assert.strictEqual(context.api.findSignalAt(600, 600), null);
+'''
+    subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10, encoding="utf-8")

@@ -1,5 +1,5 @@
 {
-  "attribution": "Stanice, linky a Vltava: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje a ID stanic: živé čtení Back in Service 24. 12. 2026.",
+  "attribution": "Stanice, linky a Vltava: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje, ID stanic a návěstidla: živé čtení Back in Service 24. a 26. 12. 2026.",
   "transform": {
     "lat0": 50.08,
     "lon0": 14.45,
@@ -13388,6 +13388,806 @@
           50.0703268
         ]
       ]
+    }
+  ],
+  "game_signals": [
+    {
+      "key": "signal:12251:-18092:749",
+      "id": 1,
+      "world_x": 122515,
+      "world_y": -180924,
+      "heading": 272
+    },
+    {
+      "key": "signal:12305:-18092:749",
+      "id": 1,
+      "world_x": 123053,
+      "world_y": -180924,
+      "heading": 272
+    },
+    {
+      "key": "signal:12358:-18092:749",
+      "id": 1,
+      "world_x": 123583,
+      "world_y": -180924,
+      "heading": 272
+    },
+    {
+      "key": "signal:12414:-18092:751",
+      "id": 1,
+      "world_x": 124141,
+      "world_y": -180924,
+      "heading": 272
+    },
+    {
+      "key": "1482",
+      "id": 1482,
+      "world_x": -350707,
+      "world_y": 860810,
+      "heading": 212
+    },
+    {
+      "key": "1483",
+      "id": 1483,
+      "world_x": -364569,
+      "world_y": 830944,
+      "heading": 274
+    },
+    {
+      "key": "1484",
+      "id": 1484,
+      "world_x": -366483,
+      "world_y": 796390,
+      "heading": 269
+    },
+    {
+      "key": "1485",
+      "id": 1485,
+      "world_x": -360170,
+      "world_y": 756647,
+      "heading": 280
+    },
+    {
+      "key": "1486",
+      "id": 1486,
+      "world_x": -326868,
+      "world_y": 702860,
+      "heading": 309
+    },
+    {
+      "key": "1487",
+      "id": 1487,
+      "world_x": -307849,
+      "world_y": 679502,
+      "heading": 309
+    },
+    {
+      "key": "1488",
+      "id": 1488,
+      "world_x": -288484,
+      "world_y": 657207,
+      "heading": 312
+    },
+    {
+      "key": "1489",
+      "id": 1489,
+      "world_x": -269413,
+      "world_y": 624220,
+      "heading": 303
+    },
+    {
+      "key": "1490",
+      "id": 1490,
+      "world_x": -237797,
+      "world_y": 582995,
+      "heading": 296
+    },
+    {
+      "key": "1491",
+      "id": 1491,
+      "world_x": -222762,
+      "world_y": 550772,
+      "heading": 296
+    },
+    {
+      "key": "1492",
+      "id": 1492,
+      "world_x": -216217,
+      "world_y": 536779,
+      "heading": 306
+    },
+    {
+      "key": "1493",
+      "id": 1493,
+      "world_x": -200755,
+      "world_y": 481942,
+      "heading": 265
+    },
+    {
+      "key": "1494",
+      "id": 1494,
+      "world_x": -206945,
+      "world_y": 436567,
+      "heading": 270
+    },
+    {
+      "key": "1495",
+      "id": 1495,
+      "world_x": -208521,
+      "world_y": 425070,
+      "heading": 270
+    },
+    {
+      "key": "1496",
+      "id": 1496,
+      "world_x": -207836,
+      "world_y": 379024,
+      "heading": 286
+    },
+    {
+      "key": "1497",
+      "id": 1497,
+      "world_x": -209047,
+      "world_y": 329739,
+      "heading": 256
+    },
+    {
+      "key": "1498",
+      "id": 1498,
+      "world_x": -212498,
+      "world_y": 318564,
+      "heading": 256
+    },
+    {
+      "key": "1499",
+      "id": 1499,
+      "world_x": -229489,
+      "world_y": 285051,
+      "heading": 245
+    },
+    {
+      "key": "1500",
+      "id": 1500,
+      "world_x": -235566,
+      "world_y": 251099,
+      "heading": 270
+    },
+    {
+      "key": "1501",
+      "id": 1501,
+      "world_x": -235580,
+      "world_y": 234092,
+      "heading": 270
+    },
+    {
+      "key": "1502",
+      "id": 1502,
+      "world_x": -235563,
+      "world_y": 222425,
+      "heading": 270
+    },
+    {
+      "key": "1503",
+      "id": 1503,
+      "world_x": -231743,
+      "world_y": 202289,
+      "heading": 290
+    },
+    {
+      "key": "1504",
+      "id": 1504,
+      "world_x": -174548,
+      "world_y": 163108,
+      "heading": 324
+    },
+    {
+      "key": "1505",
+      "id": 1505,
+      "world_x": -164889,
+      "world_y": 156056,
+      "heading": 324
+    },
+    {
+      "key": "1506",
+      "id": 1506,
+      "world_x": -143569,
+      "world_y": 130499,
+      "heading": 315
+    },
+    {
+      "key": "1507",
+      "id": 1507,
+      "world_x": -125623,
+      "world_y": 113485,
+      "heading": 320
+    },
+    {
+      "key": "1508",
+      "id": 1508,
+      "world_x": -116423,
+      "world_y": 105923,
+      "heading": 324
+    },
+    {
+      "key": "1509",
+      "id": 1509,
+      "world_x": -85711,
+      "world_y": 90230,
+      "heading": 342
+    },
+    {
+      "key": "1510",
+      "id": 1510,
+      "world_x": -55826,
+      "world_y": 59900,
+      "heading": 301
+    },
+    {
+      "key": "1511",
+      "id": 1511,
+      "world_x": -50800,
+      "world_y": 49184,
+      "heading": 308
+    },
+    {
+      "key": "1512",
+      "id": 1512,
+      "world_x": -37519,
+      "world_y": 7644,
+      "heading": 301
+    },
+    {
+      "key": "1513",
+      "id": 1513,
+      "world_x": 2612,
+      "world_y": -17096,
+      "heading": 346
+    },
+    {
+      "key": "1514",
+      "id": 1514,
+      "world_x": 14266,
+      "world_y": -20814,
+      "heading": 346
+    },
+    {
+      "key": "1515",
+      "id": 1515,
+      "world_x": 49853,
+      "world_y": -28719,
+      "heading": 345
+    },
+    {
+      "key": "1516",
+      "id": 1516,
+      "world_x": 73600,
+      "world_y": -52279,
+      "heading": 298
+    },
+    {
+      "key": "1517",
+      "id": 1517,
+      "world_x": 78058,
+      "world_y": -63145,
+      "heading": 298
+    },
+    {
+      "key": "1518",
+      "id": 1518,
+      "world_x": 95399,
+      "world_y": -92151,
+      "heading": 328
+    },
+    {
+      "key": "1519",
+      "id": 1519,
+      "world_x": 124089,
+      "world_y": -139893,
+      "heading": 274
+    },
+    {
+      "key": "1520",
+      "id": 1520,
+      "world_x": 124122,
+      "world_y": -155955,
+      "heading": 269
+    },
+    {
+      "key": "4500",
+      "id": 4500,
+      "world_x": 121466,
+      "world_y": -155773,
+      "heading": 90
+    },
+    {
+      "key": "4501",
+      "id": 4501,
+      "world_x": 121927,
+      "world_y": -143342,
+      "heading": 93
+    },
+    {
+      "key": "4502",
+      "id": 4502,
+      "world_x": 94713,
+      "world_y": -93840,
+      "heading": 151
+    },
+    {
+      "key": "4503",
+      "id": 4503,
+      "world_x": 75242,
+      "world_y": -64589,
+      "heading": 119
+    },
+    {
+      "key": "4504",
+      "id": 4504,
+      "world_x": 70797,
+      "world_y": -53628,
+      "heading": 119
+    },
+    {
+      "key": "4505",
+      "id": 4505,
+      "world_x": 47769,
+      "world_y": -31328,
+      "heading": 165
+    },
+    {
+      "key": "4506",
+      "id": 4506,
+      "world_x": 13157,
+      "world_y": -23729,
+      "heading": 166
+    },
+    {
+      "key": "4507",
+      "id": 4507,
+      "world_x": 2034,
+      "world_y": -20198,
+      "heading": 166
+    },
+    {
+      "key": "4508",
+      "id": 4508,
+      "world_x": -40350,
+      "world_y": 6102,
+      "heading": 123
+    },
+    {
+      "key": "4509",
+      "id": 4509,
+      "world_x": -53619,
+      "world_y": 47788,
+      "heading": 127
+    },
+    {
+      "key": "4510",
+      "id": 4510,
+      "world_x": -58592,
+      "world_y": 58399,
+      "heading": 127
+    },
+    {
+      "key": "4511",
+      "id": 4511,
+      "world_x": -86740,
+      "world_y": 87452,
+      "heading": 163
+    },
+    {
+      "key": "4512",
+      "id": 4512,
+      "world_x": -118380,
+      "world_y": 103975,
+      "heading": 147
+    },
+    {
+      "key": "4513",
+      "id": 4513,
+      "world_x": -127452,
+      "world_y": 111426,
+      "heading": 147
+    },
+    {
+      "key": "4514",
+      "id": 4514,
+      "world_x": -146348,
+      "world_y": 130403,
+      "heading": 128
+    },
+    {
+      "key": "4515",
+      "id": 4515,
+      "world_x": -166862,
+      "world_y": 153415,
+      "heading": 157
+    },
+    {
+      "key": "4516",
+      "id": 4516,
+      "world_x": -176450,
+      "world_y": 160461,
+      "heading": 157
+    },
+    {
+      "key": "4517",
+      "id": 4517,
+      "world_x": -228388,
+      "world_y": 191080,
+      "heading": 136
+    },
+    {
+      "key": "4518",
+      "id": 4518,
+      "world_x": -238695,
+      "world_y": 222138,
+      "heading": 95
+    },
+    {
+      "key": "4519",
+      "id": 4519,
+      "world_x": -238673,
+      "world_y": 234107,
+      "heading": 90
+    },
+    {
+      "key": "4520",
+      "id": 4520,
+      "world_x": -231585,
+      "world_y": 288403,
+      "heading": 58
+    },
+    {
+      "key": "4521",
+      "id": 4521,
+      "world_x": -215487,
+      "world_y": 319621,
+      "heading": 86
+    },
+    {
+      "key": "4522",
+      "id": 4522,
+      "world_x": -212128,
+      "world_y": 330421,
+      "heading": 86
+    },
+    {
+      "key": "4523",
+      "id": 4523,
+      "world_x": -211133,
+      "world_y": 378873,
+      "heading": 110
+    },
+    {
+      "key": "4524",
+      "id": 4524,
+      "world_x": -211598,
+      "world_y": 425774,
+      "heading": 91
+    },
+    {
+      "key": "4525",
+      "id": 4525,
+      "world_x": -210058,
+      "world_y": 437025,
+      "heading": 88
+    },
+    {
+      "key": "4526",
+      "id": 4526,
+      "world_x": -203829,
+      "world_y": 482694,
+      "heading": 88
+    },
+    {
+      "key": "4527",
+      "id": 4527,
+      "world_x": -218946,
+      "world_y": 535150,
+      "heading": 124
+    },
+    {
+      "key": "4528",
+      "id": 4528,
+      "world_x": -224019,
+      "world_y": 545984,
+      "heading": 114
+    },
+    {
+      "key": "4529",
+      "id": 4529,
+      "world_x": -238988,
+      "world_y": 578144,
+      "heading": 116
+    },
+    {
+      "key": "4530",
+      "id": 4530,
+      "world_x": -262319,
+      "world_y": 610550,
+      "heading": 132
+    },
+    {
+      "key": "4531",
+      "id": 4531,
+      "world_x": -281170,
+      "world_y": 643222,
+      "heading": 118
+    },
+    {
+      "key": "4532",
+      "id": 4532,
+      "world_x": -297976,
+      "world_y": 665249,
+      "heading": 132
+    },
+    {
+      "key": "4533",
+      "id": 4533,
+      "world_x": -325606,
+      "world_y": 699285,
+      "heading": 132
+    },
+    {
+      "key": "4534",
+      "id": 4534,
+      "world_x": -364511,
+      "world_y": 754361,
+      "heading": 115
+    },
+    {
+      "key": "4535",
+      "id": 4535,
+      "world_x": -368215,
+      "world_y": 793827,
+      "heading": 89
+    },
+    {
+      "key": "4550",
+      "id": 4550,
+      "world_x": -367174,
+      "world_y": 818539,
+      "heading": 85
+    },
+    {
+      "key": "4551",
+      "id": 4551,
+      "world_x": -356342,
+      "world_y": 858081,
+      "heading": 49
+    },
+    {
+      "key": "8001",
+      "id": 8001,
+      "world_x": 123582,
+      "world_y": -167726,
+      "heading": 92
+    },
+    {
+      "key": "8002",
+      "id": 8002,
+      "world_x": 123058,
+      "world_y": -167726,
+      "heading": 92
+    },
+    {
+      "key": "8003",
+      "id": 8003,
+      "world_x": 122514,
+      "world_y": -167726,
+      "heading": 92
+    },
+    {
+      "key": "8004",
+      "id": 8004,
+      "world_x": 121992,
+      "world_y": -167726,
+      "heading": 93
+    },
+    {
+      "key": "8009",
+      "id": 8009,
+      "world_x": 121981,
+      "world_y": -155922,
+      "heading": 269
+    },
+    {
+      "key": "8160",
+      "id": 8160,
+      "world_x": -238229,
+      "world_y": 222191,
+      "heading": 270
+    },
+    {
+      "key": "8201",
+      "id": 8201,
+      "world_x": -226514,
+      "world_y": 555629,
+      "heading": 300
+    },
+    {
+      "key": "8209",
+      "id": 8209,
+      "world_x": -235853,
+      "world_y": 574698,
+      "heading": 115
+    },
+    {
+      "key": "8250",
+      "id": 8250,
+      "world_x": -221039,
+      "world_y": 547205,
+      "heading": 116
+    },
+    {
+      "key": "8260",
+      "id": 8260,
+      "world_x": -218611,
+      "world_y": 535480,
+      "heading": 296
+    },
+    {
+      "key": "8320",
+      "id": 8320,
+      "world_x": -308546,
+      "world_y": 678941,
+      "heading": 309
+    },
+    {
+      "key": "8340",
+      "id": 8340,
+      "world_x": -304895,
+      "world_y": 673566,
+      "heading": 308
+    },
+    {
+      "key": "8370",
+      "id": 8370,
+      "world_x": -303400,
+      "world_y": 675131,
+      "heading": 316
+    },
+    {
+      "key": "8380",
+      "id": 8380,
+      "world_x": -296281,
+      "world_y": 666578,
+      "heading": 129
+    },
+    {
+      "key": "8390",
+      "id": 8390,
+      "world_x": -290182,
+      "world_y": 655855,
+      "heading": 302
+    },
+    {
+      "key": "8395",
+      "id": 8395,
+      "world_x": -325135,
+      "world_y": 699709,
+      "heading": 132
+    },
+    {
+      "key": "8401",
+      "id": 8401,
+      "world_x": -365533,
+      "world_y": 805721,
+      "heading": 275
+    },
+    {
+      "key": "8501",
+      "id": 8501,
+      "world_x": -307854,
+      "world_y": 872616,
+      "axis": 16
+    },
+    {
+      "key": "8502",
+      "id": 8502,
+      "world_x": -307791,
+      "world_y": 873224,
+      "axis": 16
+    },
+    {
+      "key": "8503",
+      "id": 8503,
+      "world_x": -308003,
+      "world_y": 873622,
+      "axis": 16
+    },
+    {
+      "key": "8504",
+      "id": 8504,
+      "world_x": -308122,
+      "world_y": 874039,
+      "axis": 16
+    },
+    {
+      "key": "8505",
+      "id": 8505,
+      "world_x": -308246,
+      "world_y": 874471,
+      "axis": 18
+    },
+    {
+      "key": "8506",
+      "id": 8506,
+      "world_x": -309019,
+      "world_y": 874816,
+      "axis": 16
+    },
+    {
+      "key": "8520",
+      "id": 8520,
+      "world_x": -327336,
+      "world_y": 870609,
+      "axis": 14
+    },
+    {
+      "key": "8521",
+      "id": 8521,
+      "world_x": -333295,
+      "world_y": 868302,
+      "axis": 17
+    },
+    {
+      "key": "signal:-30766:87267:955",
+      "id": 8551,
+      "world_x": -307665,
+      "world_y": 872670,
+      "axis": 16
+    },
+    {
+      "key": "signal:-30779:87322:955",
+      "id": 8551,
+      "world_x": -307791,
+      "world_y": 873224,
+      "axis": 16
+    },
+    {
+      "key": "8552",
+      "id": 8552,
+      "world_x": -308003,
+      "world_y": 873622,
+      "axis": 16
+    },
+    {
+      "key": "8553",
+      "id": 8553,
+      "world_x": -308122,
+      "world_y": 874039,
+      "axis": 16
+    },
+    {
+      "key": "8554",
+      "id": 8554,
+      "world_x": -308246,
+      "world_y": 874471,
+      "axis": 18
+    },
+    {
+      "key": "8555",
+      "id": 8555,
+      "world_x": -309019,
+      "world_y": 874816,
+      "axis": 16
+    },
+    {
+      "key": "8571",
+      "id": 8571,
+      "world_x": -346087,
+      "world_y": 865015,
+      "axis": 26
+    },
+    {
+      "key": "808080",
+      "id": 808080,
+      "world_x": -218588,
+      "world_y": 547803,
+      "heading": 296
     }
   ],
   "game_line_ids": [

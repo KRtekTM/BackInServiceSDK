@@ -4,6 +4,7 @@ local events = require("ghost_events")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local notices = require("ghost_notices")
+local traffic = require("ghost_traffic")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
 local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
@@ -21,9 +22,13 @@ local CONTROLS = {
         open = "Open Door", close = "Close Door"},
 }
 local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
+-- How long a change made by this game stays before the room's state returns.
+local LOCAL_SIGNAL_MS = 1500
+local REQUEST_MS = 4000
 local world_since = 0
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
 local signals, gates, signal_values, gate_values, changes, scan_index, sublevels
+local signal_requests, applied_requests, in_room
 local event_version = os.time() * 1000
 local last_export
 
@@ -39,7 +44,9 @@ function sync.reset()
     next_discovery, next_controls, next_signals, next_export, scan_index = 0, 0, 0, 0, 1
     signals, gates, signal_values, gate_values, changes = {}, {}, {}, {}, {}
     sublevels = {}
+    signal_requests, applied_requests = {}, nil
     events.reset()
+    traffic.reset()
     share("")
 end
 
@@ -90,7 +97,9 @@ local function discover(world)
     if type(name) == "string" and #name <= 100 and name:match("^[%w_./-]+$") then level = name end
     if not belongs(clock) then clock = ue.find_first("GLOBAL_TIME_C") end
     local signal_ids, placements = {}, {}
-    signals, signal_values, scan_index = {}, {}, 1
+    local known, values = {}, {}
+    for _, item in ipairs(signals) do known[item.key] = item end
+    signals, scan_index = {}, 1
     for _, actor in ipairs(ue.find_all(SIGNAL_CLASS)) do
         local usable, package = false, nil
         if belongs(actor) then usable, package = residence(actor, levels) end
@@ -105,8 +114,17 @@ local function discover(world)
         -- Most signals have a unique Blueprint ID. Some map placements share
         -- that ID, so use each actor's fixed location in those cases.
         item.key = signal_ids[item.id] == 1 and tostring(item.id) or location_id(item.actor, "signal")
-        if item.key and not seen[item.key] then signals[#signals + 1] = item; seen[item.key] = true end
+        if item.key and not seen[item.key] then
+            local previous = known[item.key]
+            if previous and ue.key(previous.actor) == ue.key(item.actor) then
+                previous.package, item = item.package, previous
+            end
+            signals[#signals + 1], seen[item.key] = item, true
+            -- Keep what is known: the others must not see signals vanish.
+            values[item.key] = signal_values[item.key]
+        end
     end
+    signal_values = values
     local found, gate_ids = {}, {}
     for _, definition in ipairs(CONTROLS) do
         for _, actor in ipairs(ue.find_all(definition.class)) do
@@ -129,23 +147,75 @@ local function discover(world)
     for id in pairs(gate_values) do if not gates[id] then gate_values[id] = nil end end
 end
 
-local function update_signals(desired)
+local function find_signal(id)
+    for _, item in ipairs(signals) do
+        if item.id == id and ue.valid(item.actor) then return item.actor end
+    end
+end
+
+local function set_signal(item, state)
+    -- The game event remote_navest_set goes through the local signal manager
+    -- and can ignore a remote state. Set the aspect and let the Blueprint
+    -- update its own lamps.
+    if pcall(function() item.actor.State = state end) then
+        item.seen = state
+        signal_values[item.key] = state
+        ue.call(item.actor, "set_state_to_lights")
+    end
+end
+
+local function aspect(value)
+    return type(value) == "number" and value % 1 == 0 and value >= 0 and value <= 31
+end
+
+local function update_signals(desired, now)
     -- Spread sampling and Blueprint calls across frames in the subway world.
     for _ = 1, math.min(#signals, 24) do
         local item = signals[scan_index]
         scan_index = scan_index % #signals + 1
-        if ue.valid(item.actor) then
-            local state = ue.get(item.actor, "State")
-            if type(state) == "number" then
-                signal_values[item.key] = state
-                local remote_state = desired and desired[item.key]
-                if type(remote_state) == "number" and remote_state % 1 == 0
-                    and remote_state >= 0 and remote_state <= 31 and remote_state ~= state then
-                    -- The game event remote_navest_set goes through the local
-                    -- signal manager and can ignore a remote state. Set the
-                    -- aspect and let the Blueprint update its own lamps.
-                    if pcall(function() item.actor.State = remote_state end) then
-                        ue.call(item.actor, "set_state_to_lights")
+        local state = ue.valid(item.actor) and ue.get(item.actor, "State")
+        if type(state) == "number" then
+            local remote = desired and desired[item.key]
+            if item.seen ~= nil and state ~= item.seen then item.closed_at = (state == 5 or state == 6) and now or nil end
+            if desired and item.seen ~= nil and state ~= item.seen then
+                -- This game changed the signal: its train passed, or its
+                -- dispatcher answered. The administrator's game follows in a
+                -- moment, so don't return the old aspect meanwhile.
+                item.local_until = now + LOCAL_SIGNAL_MS
+                if item.granted or traffic.routing() and ue.get(item.actor, "obratove_navestidlo") == true then
+                    item.granted = state ~= 5 and state ~= 6 or nil
+                    event_version = event_version + 1
+                    signal_requests[item.key] = {event_version, state, now + REQUEST_MS}
+                    item.local_until = now + REQUEST_MS
+                end
+            end
+            if item.closed_at and (now - item.closed_at > 1000 or traffic.passed(item.id, item.actor, now)) then item.closed_at = nil end
+            item.seen, signal_values[item.key] = state, state
+            if aspect(remote) then
+                if remote == state then item.local_until = nil
+                elseif traffic.at_head(item.id) and (remote == 5 or remote == 6)
+                    or now >= (item.local_until or 0) and not traffic.at_head(item.id) then
+                    item.granted = nil
+                    set_signal(item, remote)
+                end
+            end
+        end
+    end
+end
+
+-- Routes the dispatcher set in the games of the others. The administrator's
+-- game shows them and publishes them with all its other signals.
+local function apply_requests(requests)
+    local first = applied_requests == nil
+    applied_requests = applied_requests or {}
+    for key, request in pairs(type(requests) == "table" and requests or {}) do
+        local revision, state = request[1], request[2]
+        if type(revision) == "number" and revision ~= applied_requests[key] and aspect(state) then
+            applied_requests[key] = revision
+            if not first then
+                for _, item in ipairs(signals) do
+                    if item.key == key and ue.valid(item.actor) and ue.get(item.actor, "State") ~= state then
+                        set_signal(item, state)
                     end
                 end
             end
@@ -244,19 +314,33 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     -- In a room this game reports itself even while the administrator is still
     -- in the menu and there is no world to share yet.
     if not authority and type(state.world_id) ~= "string" and type(payload.room) ~= "table" then
-        if next_discovery ~= 0 then sync.reset(); world_key = key end
+        if in_room then traffic.release(); sync.reset(); world_key, in_room = key, false end
+        -- Without a room only the map of the dashboard needs the signals.
+        forget_hidden()
+        if now >= next_discovery then discover(world); next_discovery = now + 4000 end
+        if level and now >= next_signals then
+            next_signals = now + 100
+            update_signals(nil, now)
+        end
+        if level and #signals > 0 and now >= next_export then
+            next_export = now + 250
+            share('"signals":' .. fields(signal_values, tostring))
+        end
         return
     end
+    if not in_room then sync.reset(); world_key, in_room = key, true end
     forget_hidden()
     if now >= next_discovery then discover(world); next_discovery = now + 4000 end
     if not level then return end
     local matching = state.world_id == level
+    traffic.tick(world_key, payload.peers, level, now, find_signal, context)
+    if authority then apply_requests(matching and state.signal_requests) end
     if (authority or matching) and now >= next_signals then
         next_signals = now + 25
         -- Without a fresh state (its owner is in the menu or just left) the
         -- signals of the local game stay in charge.
         local fresh = type(state.received_ms) ~= "number" or now_wall - state.received_ms < 5000
-        update_signals(not authority and matching and fresh and type(state.signals) == "table" and state.signals or nil)
+        update_signals(not authority and matching and fresh and type(state.signals) == "table" and state.signals or nil, now)
     end
     if now >= next_controls then
         next_controls = now + 75
@@ -277,9 +361,11 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
         local seat = ride.export()
         next_export = now + (seat ~= "" and 50 or 125)
         local active = events.read(world)
+        for id, request in pairs(signal_requests) do if now > request[3] then signal_requests[id] = nil end end
         local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
-        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. seat .. ',"signals":' .. fields(signal_values, tostring)
+        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. seat .. traffic.export() .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
+            .. ',"signal_changes":' .. fields(signal_requests, function(value) return string.format("[%d,%d]", value[1], value[2]) end)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))
     end
 end

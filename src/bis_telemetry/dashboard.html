@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.38</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.39</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -89,7 +89,7 @@
     .consist-stage { overflow-x: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
     .train-row { display: flex; align-items: stretch; gap: 0; width: 100%; }
     .car-slice {
-      flex: 1 1 0; aspect-ratio: 636 / 87.5; background-color: #fff; background-repeat: no-repeat;
+      flex: 1 1 0; aspect-ratio: 636 / 87.5; background-repeat: no-repeat;
       border-radius: 4px; min-width: 0;
     }
     .car-slice.possessed { outline: 2.5px solid var(--accent); }
@@ -139,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.38</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.39</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -182,7 +182,7 @@
             <button type="button" id="zoomPlayer" title="Vycentrovat na soupravu">◎</button>
             <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
           </div>
-          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapnete sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíte. Hover zvýrazní vlak i spárovaného hráče.</div>
+          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapnete sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíte. Po přiblížení se ukážou návěstidla. Hover zvýrazní vlak i spárovaného hráče.</div>
           <div class="tooltip" id="tooltip"></div>
         </div>
         <p class="attr" id="attr"></p>
@@ -266,6 +266,7 @@
     let jsonStamp = 0;
     let layoutDrag = null;
     let drawnTrains = [];
+    let drawnSignals = [];
     let cachedTrackMap = null;
     let cachedTrackGeometry = [];
     const LAT0 = 50.08;
@@ -1266,6 +1267,7 @@
       const colors = themeColors();
       const w = canvas.clientWidth, h = canvas.clientHeight;
       drawnTrains = [];
+      drawnSignals = [];
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1335,9 +1337,103 @@
         ctx.fillText(river.name || "řeka", p.x + 6, p.y - 6);
       }
       for (const line of mapData.metro_lines || []) drawLineLabels(line, colors);
+      drawSignals(colors);
       for (const train of mapTrainGroups()) drawTrainGroup(train, colors);
       ctx.restore();
       if (mapPointer && !drag) updateHoverAt(mapPointer.x, mapPointer.y);
+    }
+
+    // What the lamps of a signal show, by the state number of the game.
+    const GREEN = "#2ecc40", YELLOW = "#ffd21f", RED = "#ff3b30";
+    const SIGNAL_ASPECTS = {
+      1: { lamps: [GREEN], text: "zelená · volno" },
+      2: { lamps: [GREEN, YELLOW], text: "zelená a žlutá" },
+      3: { lamps: [YELLOW], text: "žlutá" },
+      4: { lamps: [GREEN, YELLOW], text: "zelená a žlutá · výstraha" },
+      5: { lamps: [RED], text: "červená · stůj" },
+      6: { lamps: [YELLOW], text: "žlutá · úsek za návěstidlem je obsazený", occupied: true },
+    };
+    const SIGNALS_PX_PER_KM = 160;
+    const SIGNAL_LABELS_PX_PER_KM = 500;
+
+    function drawSignals(colors) {
+      if (view.scale < SIGNALS_PX_PER_KM) return;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const states = latest && latest.signals || {};
+      const size = Math.min(6.5, 3.5 + view.scale / 900);
+      const labels = [];
+      ctx.save();
+      ctx.font = "11px Segoe UI, sans-serif";
+      ctx.lineWidth = 1.2;
+      for (const signal of mapData.game_signals || []) {
+        const p = projectedPosition({ world_position: { x: signal.world_x, y: signal.world_y } });
+        if (!p || p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+        // Of the depot signals only the axis of the track is known.
+        const course = (signal.heading ?? signal.axis) * Math.PI / 180;
+        const ahead = projectedPosition({ world_position: {
+          x: signal.world_x + 10000 * Math.cos(course), y: signal.world_y + 10000 * Math.sin(course),
+        } });
+        const angle = Math.atan2(ahead.y - p.y, ahead.x - p.x);
+        // Two signals on one post, or posts closer than the drawing: one
+        // behind the other, along their own track.
+        const at = { x: p.x, y: p.y };
+        while (drawnSignals.some(item => Math.hypot(item.x - at.x, item.y - at.y) < size * 2)) {
+          at.x -= Math.cos(angle) * size;
+          at.y -= Math.sin(angle) * size;
+        }
+        const aspect = SIGNAL_ASPECTS[states[signal.key]];
+        const lamps = aspect ? aspect.lamps : ["#8a8f98"];
+        if (signal.heading != null) {
+          // The arrow is the direction of the trains the signal is for.
+          ctx.beginPath();
+          ctx.fillStyle = colors.text;
+          ctx.moveTo(at.x + Math.cos(angle) * (size + 5), at.y + Math.sin(angle) * (size + 5));
+          ctx.lineTo(at.x + Math.cos(angle + 0.75) * (size + 1), at.y + Math.sin(angle + 0.75) * (size + 1));
+          ctx.lineTo(at.x + Math.cos(angle - 0.75) * (size + 1), at.y + Math.sin(angle - 0.75) * (size + 1));
+          ctx.fill();
+        }
+        lamps.forEach((lamp, index) => {
+          const from = -Math.PI / 2 + index * 2 * Math.PI / lamps.length;
+          ctx.beginPath();
+          ctx.fillStyle = lamp;
+          ctx.moveTo(at.x, at.y);
+          ctx.arc(at.x, at.y, size, from, from + 2 * Math.PI / lamps.length);
+          ctx.fill();
+        });
+        ctx.beginPath();
+        ctx.strokeStyle = aspect && aspect.occupied ? RED : "#111";
+        ctx.lineWidth = aspect && aspect.occupied ? 2 : 1.2;
+        ctx.arc(at.x, at.y, size, 0, Math.PI * 2);
+        ctx.stroke();
+        drawnSignals.push({ x: at.x, y: at.y, size, signal, aspect });
+      }
+      for (const { x, y, signal } of view.scale >= SIGNAL_LABELS_PX_PER_KM ? drawnSignals : []) {
+        const text = String(signal.id), width = ctx.measureText(text).width;
+        // On either side, where neither a lamp nor another number is.
+        for (const left of [x + size + 7, x - size - 7 - width]) {
+          if (labels.some(item => left < item.x + item.w + 3 && item.x < left + width + 3 && Math.abs(item.y - y) < 12)
+              || drawnSignals.some(item => item.x + size > left && item.x - size < left + width && Math.abs(item.y - y) < size + 5)) continue;
+          labels.push({ x: left, y, w: width });
+          ctx.fillStyle = colors.text;
+          ctx.fillText(text, left, y + 4);
+          break;
+        }
+      }
+      ctx.restore();
+    }
+
+    function findSignalAt(x, y) {
+      let best = null, bestDist = Infinity;
+      for (const item of drawnSignals) {
+        const dist = Math.hypot(item.x - x, item.y - y);
+        if (dist < item.size + 4 && dist < bestDist) { best = item; bestDist = dist; }
+      }
+      return best;
+    }
+
+    function signalTooltipHtml(item) {
+      return `<strong>Návěstidlo ${item.signal.id}</strong><br>` +
+        (item.aspect ? item.aspect.text : "stav hra nehlásí");
     }
 
     // A line of the real network belongs to the game where its stations and
@@ -1483,11 +1579,12 @@
       const best = findTrainAt(x, y);
       setHoveredTrain(best ? trainMapId(best) : null);
       if (!drag) canvas.style.cursor = best ? "pointer" : "";
-      if (!best) {
+      const signal = best ? null : findSignalAt(x, y);
+      if (!best && !signal) {
         tooltip.style.display = "none";
         return null;
       }
-      tooltip.innerHTML = tooltipHtml(best);
+      tooltip.innerHTML = best ? tooltipHtml(best) : signalTooltipHtml(signal);
       tooltip.style.display = "block";
       tooltip.style.left = Math.min(x + 14, wrap.clientWidth - 230) + "px";
       tooltip.style.top = Math.max(8, y - 12) + "px";

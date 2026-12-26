@@ -378,6 +378,14 @@ class TelemetrySnapshot:
     ride: dict[str, Any] | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
+    # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
+    signal_changes: dict[str, Any] = field(default_factory=dict)
+    # Section of the line every train of this game is in, by train number, and
+    # the track layouts where its dispatcher is just setting a route.
+    sections: dict[str, int] = field(default_factory=dict)
+    # Signal the front of the own train has passed while its end has not.
+    head: int | None = None
+    routing: list[str] = field(default_factory=list)
     gates: dict[str, bool] = field(default_factory=dict)
     gate_changes: dict[str, list[int | bool]] = field(default_factory=dict)
 
@@ -409,6 +417,10 @@ class TelemetrySnapshot:
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
+            signal_changes=dict(payload["signal_changes"]) if isinstance(payload.get("signal_changes"), dict) else {},
+            head=payload["head"] if type(payload.get("head")) is int else None,
+            sections=dict(payload["sections"]) if isinstance(payload.get("sections"), dict) else {},
+            routing=list(payload["routing"]) if isinstance(payload.get("routing"), list) else [],
             gates=dict(payload["gates"]) if isinstance(payload.get("gates"), dict) else {},
             gate_changes=dict(payload["gate_changes"]) if isinstance(payload.get("gate_changes"), dict) else {},
         )

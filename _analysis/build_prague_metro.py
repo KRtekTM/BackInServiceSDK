@@ -246,7 +246,7 @@ def main():
     rivers = fetch_rivers()
 
     payload = {
-        "attribution": "Stanice, linky a Vltava: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje a ID stanic: živé čtení Back in Service 24. 12. 2026.",
+        "attribution": "Stanice, linky a Vltava: © OpenStreetMap contributors, ODbL 1.0 (Metroteca). Herní koleje, ID stanic a návěstidla: živé čtení Back in Service 24. a 26. 12. 2026.",
         "transform": {
             "lat0": LAT0,
             "lon0": LON0,
@@ -266,6 +266,8 @@ def main():
         "game_line_ids": ORDER,
     }
     out = ROOT / "data" / "prague_metro.json"
+    # The signals were read from the running game separately; keep them.
+    payload["game_signals"] = json.loads(out.read_text(encoding="utf-8"))["game_signals"]
     out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print("wrote", out, "stations", len(game_stations), "tracks", len(game_tracks))
     for sid, name, gx, gy, px, py in pairs:

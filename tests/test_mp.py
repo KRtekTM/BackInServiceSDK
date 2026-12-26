@@ -1,4 +1,5 @@
 import json
+import socket
 import threading
 import time
 from pathlib import Path
@@ -232,6 +233,91 @@ def test_relay_assigns_world_authority_to_first_connected_client() -> None:
         first.stop()
         second.stop()
         relay.stop()
+
+
+def test_players_who_connect_at_once_agree_on_the_administrator() -> None:
+    from bis_telemetry.mp import MP_SCHEMA, encode_message
+
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    # Accepted first, introduced second: a plain socket makes the order certain.
+    early = socket.create_connection(("127.0.0.1", relay.port))
+    client = MpClient("127.0.0.1", relay.port, "player", "Player")
+    try:
+        deadline = time.monotonic() + 3
+        while not relay._clients and time.monotonic() < deadline:
+            time.sleep(0.01)
+        client.start()
+        while not client.connected and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert client.is_world_authority()
+        early.sendall(encode_message({"schema": MP_SCHEMA, "type": "hello", "player_id": "early", "name": "Early"}))
+        early.settimeout(3)
+        welcome = next(item for item in map(json.loads, early.makefile("rb")) if item.get("type") == "welcome")
+        assert welcome["selected_world_host_id"] == "player"
+        assert relay.admin()["name"] == "Player"
+        assert client.is_world_authority()
+    finally:
+        early.close()
+        client.stop()
+        relay.stop()
+
+
+def test_route_of_a_guest_reaches_the_administrator_and_expires(monkeypatch) -> None:
+    def wait_for(predicate) -> None:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not predicate():
+            time.sleep(0.01)
+        assert predicate()
+
+    monkeypatch.setattr("bis_telemetry.mp.SIGNAL_REQUEST_S", 0.5)
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    host, guest = MpClient("127.0.0.1", relay.port, "host", "Host"), MpClient("127.0.0.1", relay.port, "guest", "Guest")
+    world = {"epoch": 0, "world_id": "Metromap_03_23", "signals": {"8004": 5}, "gates": {}}
+    host.start()
+    try:
+        wait_for(host.is_world_authority)
+        guest.start()
+        wait_for(lambda: guest.connected)
+        host.publish_world(world)
+        wait_for(lambda: (guest.world_state() or {}).get("signals") == {"8004": 5})
+        guest.publish_signal_changes("Metromap_03_23", {"8004": 3, "unknown": 1})
+        wait_for(lambda: (host.world_state() or {}).get("signal_requests"))
+        ((key, (revision, state)),) = host.world_state()["signal_requests"].items()
+        assert (key, state) == ("8004", 3) and revision > 0
+        assert guest.world_state()["signals"] == {"8004": 5}, "only the administrator's game changes signals"
+        host.publish_world({**world, "signals": {"8004": 3}})
+        wait_for(lambda: guest.world_state()["signals"] == {"8004": 3})
+        time.sleep(0.6)
+        host.publish_world(world)
+        wait_for(lambda: host.world_state()["signals"] == {"8004": 5})
+        assert host.world_state()["signal_requests"] == {}
+    finally:
+        host.stop()
+        guest.stop()
+        relay.stop()
+
+
+def test_section_of_the_own_train_reaches_the_other_games(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    data = mock_snapshot(now=1_700_000_000.0).to_dict()
+    data["train"]["evc"] = "45456669"
+    snapshot = TelemetrySnapshot.from_dict({**data, "connected": True, "routing": ["80", "bad id", 5], "head": 4500,
+                                            "sections": {"1937.83": 1505, "45456669": 8004}})
+    state = extract_local_state(snapshot, "guest", "Guest")
+    assert state["train"]["traffic"] == {"section": 8004, "head": 4500, "busy": ["80"]}
+    peer = expand_state(json.loads(json.dumps(StatePacker().pack(state))))
+    feed = GhostFeed(tmp_path / "feed.json")
+    feed.publish([peer], own_id="host")
+    shown = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))["peers"][0]
+    assert shown["train"]["traffic"] == {"section": 8004, "head": 4500, "busy": ["80"]}
+    feed.stop()
+    snapshot.multiplayer_train_owned = False
+    # On foot at a phone: no train, but the dispatcher may be setting a route.
+    assert extract_local_state(snapshot, "guest", "Guest")["train"]["traffic"] == {"section": None, "head": 4500, "busy": ["80"]}
 
 
 def test_guest_controls_survive_host_change_and_reach_late_joiner() -> None:

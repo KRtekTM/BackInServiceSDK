@@ -47,6 +47,9 @@ MENU_WORLDS = {"StartMenu"}
 MP_GHOST_INTERVAL_S = 1 / 60
 MP_WORLD_INTERVAL_S = 0.15
 MAX_WORLD_OBJECTS = 4096
+MAX_SIGNAL_ASPECT = 31
+# How long the administrator's game may take to show a route of another player.
+SIGNAL_REQUEST_S = 5.0
 MAX_RELAY_OUTBOUND_BYTES = 4_000_000
 DEMO_OFFSET_CM = 4500.0
 DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
@@ -180,6 +183,23 @@ def world_values(values: Any, value_type: type) -> dict[str, Any]:
             if isinstance(key, str) and 0 < len(key) <= 100 and type(value) is value_type}
 
 
+def signal_requests(values: Any) -> dict[str, int]:
+    return {key: value for key, value in world_values(values, int).items() if 0 <= value <= MAX_SIGNAL_ASPECT}
+
+
+def train_traffic(snapshot: TelemetrySnapshot, train: TrainTelemetry) -> dict[str, Any] | None:
+    """What the signalling of the other games needs to know about this train.
+
+    ``section`` is the number of the last signal the whole train has passed,
+    ``head`` the next one when only its front has, ``busy`` the track layouts
+    where the dispatcher of this game is just setting a route.
+    """
+    sections = world_values(snapshot.sections, int)
+    section = next((sections[name] for name in (train.evc, train.consist_id) if name in sections), None)
+    busy = [item for item in snapshot.routing[:16] if isinstance(item, str) and re.fullmatch(r"\w{1,8}", item)]
+    return {"section": section, "head": snapshot.head, "busy": busy}
+
+
 def extract_local_state(
     snapshot: TelemetrySnapshot,
     player_id: str,
@@ -243,6 +263,7 @@ def extract_local_state(
             "map_lon": lon,
             "map_lat": lat,
             "crash": snapshot.crash,
+            "traffic": train_traffic(snapshot, train) if snapshot.connected else None,
         },
         "consist": [consist_vehicle_state(item) for item in snapshot.consist] if has_train else [],
     }
@@ -254,7 +275,7 @@ def extract_local_state(
 # with many peers in the room. Receivers (relay + MpClient) keep the latest
 # full state per peer and merge dynamics into it before exposing peers.
 
-_TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "route_code", "wagon_count", "crash")
+_TRAIN_STATIC_KEYS = ("consist_id", "name", "class_name", "evc", "destination", "route_code", "wagon_count", "crash", "traffic")
 _TRAIN_DYNAMIC_KEYS = (
     "speed", "speed_cm_s", "speed_limit", "door_open", "left_door_open", "right_door_open",
     "headlights_on", "headlight_state", "direction_smer1", "station_id", "spline_name", "spline_length_front",
@@ -792,7 +813,7 @@ class GhostFeed:
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
                 "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",
-                "crash",
+                "crash", "traffic",
             ))
             render_peer["consist"] = [
                 self._pose(car, ("class_name", "name", "role", "possessed",
@@ -947,6 +968,9 @@ class MpRelay:
         self._room_gates: dict[str, bool] = {}
         self._gate_revisions: dict[str, int] = {}
         self._signal_revisions: dict[str, int] = {}
+        # Routes set by the dispatchers of other games: signal -> revision, aspect, time.
+        self._signal_requests: dict[str, tuple[int, int, float]] = {}
+        self._joined = 0
         self._gate_sent_revisions: dict[str, int] = {}
         self._world_full_revision = 0
         self._world_frames: dict[int, bytes] = {}
@@ -1124,7 +1148,10 @@ class MpRelay:
         """The room as it is now: its clock runs between the reports, too."""
         if self._world is None:
             return None
-        return {**self._world, "game_time_sec": self._clock.time(time.monotonic()), "clock_behind": self._clock.behind}
+        now = time.monotonic()
+        self._signal_requests = {key: item for key, item in self._signal_requests.items() if now - item[2] < SIGNAL_REQUEST_S}
+        return {**self._world, "game_time_sec": self._clock.time(now), "clock_behind": self._clock.behind,
+                "signal_requests": {key: [revision, state] for key, (revision, state, _) in self._signal_requests.items()}}
 
     def _world_frame_locked(self, revision: int) -> bytes:
         """The world for a recipient that has ``revision``: only what changed since."""
@@ -1189,6 +1216,7 @@ class MpRelay:
                 # The old connection of a returning player may still be open.
                 known = info.get("player_id") == player_id or self._connected_locked(player_id, exclude=client)
                 info["player_id"] = player_id
+                self._joined_locked(info)
                 info["name"] = name
                 info["wire"] = message.get("wire") == WIRE_VERSION
                 # The welcome carries everything known so far.
@@ -1228,11 +1256,15 @@ class MpRelay:
             if kind == "gate_changes":
                 self._handle_gate_changes_locked(info, message)
                 return
+            if kind == "signal_changes":
+                self._handle_signal_changes_locked(info, message)
+                return
             if kind == "state":
                 player_id = info.get("player_id") or _as_str(message.get("player_id"))
                 if not player_id:
                     return
                 info["player_id"] = player_id
+                self._joined_locked(info)
                 name = _as_str(message.get("name"))
                 if name and name != info.get("name") and self._name_taken_locked(name, player_id):
                     name = None  # renamed in the game to a name of somebody else
@@ -1313,6 +1345,7 @@ class MpRelay:
             self._room_gates.clear()
             self._gate_revisions.clear()
             self._gate_sent_revisions.clear()
+            self._signal_requests.clear()
             self._room_world_id = world_id
         for key, open_state in world_values(message.get("gates"), bool).items():
             if key not in self._room_gates and len(self._room_gates) < MAX_WORLD_OBJECTS:
@@ -1333,6 +1366,21 @@ class MpRelay:
         # New clients with a world identifier need the accepted gate state even
         # as clock authority. Older clients don't publish interactive changes.
         self._broadcast_world_locked(state, exclude=None if world_id else client)
+
+    def _handle_signal_changes_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
+        """A dispatcher set a route in the game of a player: the administrator's game shows it."""
+        if (not info.get("player_id") or info["player_id"] == self._selected_world_host_locked() or not self._world
+                or message.get("world_id") != self._room_world_id or message.get("epoch") != self._world_epoch):
+            return
+        known = self._world.get("signals") or {}
+        changes = {key: state for key, state in signal_requests(message.get("changes")).items() if key in known}
+        if changes:
+            self._world_revision += 1
+            for key, state in changes.items():
+                self._signal_requests[key] = (self._world_revision, state, time.monotonic())
+            self._world_frames.clear()
+            self._world = {**self._world, "revision": self._world_revision}
+            self._broadcast_locked(self._world_now_locked() or {})
 
     def _handle_gate_changes_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
         if (not info.get("player_id") or not self._world or not self._room_world_id
@@ -1388,19 +1436,27 @@ class MpRelay:
         players.sort(key=lambda item: (str(item.get("name") or ""), str(item.get("player_id") or "")))
         return players
 
+    def _joined_locked(self, info: dict[str, Any]) -> None:
+        if "joined" not in info:
+            self._joined += 1
+            info["joined"] = self._joined
+
+    def _admin_locked(self) -> dict[str, Any] | None:
+        # By the order of joining, not of the connections: a player whose
+        # connection was accepted sooner may introduce themselves later, and
+        # two players would then both take themselves for the administrator.
+        return min((info for info in self._clients.values() if info.get("player_id")),
+                   key=lambda info: info.get("joined", 0), default=None)
+
     def _selected_world_host_locked(self) -> str | None:
-        for info in self._clients.values():
-            if info.get("player_id"):
-                return str(info["player_id"])
-        return None
+        info = self._admin_locked()
+        return None if info is None else str(info["player_id"])
 
     def admin(self) -> dict[str, Any] | None:
         """The room administrator: the player who has been connected the longest."""
         with self._lock:
-            for info in self._clients.values():
-                if info.get("player_id"):
-                    return {"player_id": str(info["player_id"]), "name": info.get("name")}
-        return None
+            info = self._admin_locked()
+            return None if info is None else {"player_id": str(info["player_id"]), "name": info.get("name")}
 
     def _broadcast_roster_locked(self) -> None:
         self._broadcast_locked({"schema": MP_SCHEMA, "type": "roster", "players": self._roster_locked()})
@@ -1555,6 +1611,7 @@ class MpClient:
         self._world_seq = 0
         self._pending_world: dict[str, Any] | None = None
         self._pending_gates: dict[str, Any] | None = None
+        self._pending_signals: dict[str, Any] | None = None
         self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
         self._notices = NoticeLog()
         self.connected = False
@@ -1644,6 +1701,14 @@ class MpClient:
             self._pending_gates = {"schema": MP_SCHEMA, "type": "gate_changes", "world_id": world_id,
                                    "epoch": epoch, "changes": {**queued, **changes}}
 
+    def publish_signal_changes(self, world_id: str, changes: dict[str, int]) -> None:
+        epoch = self.world_epoch()
+        with self._state_lock:
+            pending = self._pending_signals or {}
+            queued = pending.get("changes", {}) if pending.get("world_id") == world_id and pending.get("epoch") == epoch else {}
+            self._pending_signals = {"schema": MP_SCHEMA, "type": "signal_changes", "world_id": world_id,
+                                     "epoch": epoch, "changes": {**queued, **changes}}
+
     def publish_notice(self, notice: dict[str, Any]) -> None:
         """Tell the room what happened to this player."""
         if self.connected:
@@ -1703,6 +1768,8 @@ class MpClient:
                 state, self._pending_world = self._pending_world, None
             elif self._pending_gates is not None:
                 state, self._pending_gates = self._pending_gates, None
+            elif self._pending_signals is not None:
+                state, self._pending_signals = self._pending_signals, None
             else:
                 state = self._pending_notices.popleft() if self._pending_notices else None
             return state
@@ -1855,6 +1922,7 @@ class MpClient:
                 self._pending_state = None
                 self._pending_world = None
                 self._pending_gates = None
+                self._pending_signals = None
                 self._pending_notices.clear()
                 # Force a full keyframe after reconnect so receivers can
                 # rebuild the consist shape for this peer.
@@ -1919,8 +1987,10 @@ class MpClient:
                     self._world_epoch = epoch
                 changed = True
             elif kind == "world_state":
-                if (message.get("epoch", self._world_epoch) == self._world_epoch
-                        and message.get("selected_host_id") == self._world_selected_host_id):
+                if message.get("epoch", self._world_epoch) == self._world_epoch and message.get("selected_host_id"):
+                    # The relay decides who the administrator is. An older one
+                    # may have chosen another player without telling.
+                    self._world_selected_host_id = _as_str(message["selected_host_id"])
                     same_clock = self._world and self._world.get("sequence") == message.get("sequence")
                     if "base_revision" in message:
                         # Only the changes since the revision this client has.
@@ -2020,6 +2090,7 @@ class MpSession:
         self._local_world: dict[str, Any] | None = None
         self._last_world_publish = 0.0
         self._sent_gate_versions: dict[str, int] = {}
+        self._sent_signal_versions: dict[str, int] = {}
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
         self._stop = threading.Event()
@@ -2213,6 +2284,7 @@ class MpSession:
         if snapshot.world_id != self._gate_map:
             self._gate_map = snapshot.world_id
             self._sent_gate_versions.clear()
+            self._sent_signal_versions.clear()
         changes = {}
         for key, update in snapshot.gate_changes.items():
             if not isinstance(update, list) or len(update) != 2:
@@ -2221,5 +2293,12 @@ class MpSession:
             if type(version) is int and type(open_state) is bool and version != self._sent_gate_versions.get(key):
                 changes[key] = open_state
                 self._sent_gate_versions[key] = version
+        routes = {}
+        for key, update in snapshot.signal_changes.items():
+            if isinstance(update, list) and len(update) == 2 and update[0] != self._sent_signal_versions.get(key):
+                routes[key] = update[1]
+                self._sent_signal_versions[key] = update[0]
+        if routes and not client.is_world_authority():
+            client.publish_signal_changes(snapshot.world_id, routes)
         if changes:
             client.publish_gate_changes(snapshot.world_id, changes)

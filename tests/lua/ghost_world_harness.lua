@@ -75,7 +75,7 @@ local DEPOT, FLOOD = "depot:10:2:3", "gate:20:2:3"
 
 -- While the administrator is in the menu a guest still reports itself.
 run(nil, false)
-assert(exported == "", "outside a room nothing is shared")
+assert(exported == '"signals":{"8503":5}', "outside a room only the dashboard gets the signals: " .. exported)
 for _ = 1, 20 do
     sync.tick(world, {world_authority = false, room = {admin = false}}, now, now)
     now = now + 50
@@ -135,4 +135,127 @@ assert(seconds() > 57900, "after a pause the administrator catches up")
 time["Current Time"].Ticks = 57601 * 1e7
 clock({game_time_sec = 57900, received_ms = now - 60000}, false)
 assert(seconds() == 57601, "an old message of an older SDK is not used")
+
+-- Trains of the others are traffic for the game's own signalling.
+local function map(values)
+    return {ForEach = function(_, visit)
+        for key, value in pairs(values) do
+            visit({get = function() return FName(key) end}, {get = function() return FName(tostring(value)) end})
+        end
+    end}
+end
+local occupied = {["45456669"] = 8004, ["MP.left"] = 1505}
+local sections = placed("lokalizator_manager_C", 0, {useky = map(occupied)})
+function sections:LOK_unregister_train(train) occupied[train:ToString()] = nil end
+function sections:LOK_begin_report(section, train) occupied[train:ToString()] = section end
+local freed = {}
+local manager = placed("BP_navest_manager_C", 0)
+function manager:LOK_unregister_train(train) freed[train:ToString()] = true end
+local turnback = placed("Rint_obrat_manager_C", 0, {obratID = FName("80"), ready_for_next_train = true})
+function signal:remote_trigger(train) occupied[train:ToString()] = self.ID; self.passed = (self.passed or 0) + 1; self.State = 5 end
+signal.obratove_navestidlo = true
+actors.lokalizator_manager_C, actors.BP_navest_manager_C = {sections}, {manager}
+actors.Rint_obrat_manager_C = {turnback}
+local function room(state, authority, traffic, steps)
+    state.world_id = "Metromap"
+    local peers = traffic and {{player_id = "a-1", world_id = "Metromap", train = {traffic = traffic}}} or {}
+    for _ = 1, steps or 20 do
+        sync.tick(world, {world_authority = authority, world = state, peers = peers}, now, now)
+        now = now + 50
+    end
+end
+signal.State = 3
+room({}, true, {section = 8503, busy = {}}, 120)
+assert(occupied["MP.a1"] == 8503 and signal.passed == 1 and signal.State == 5, "the train passes the signal once")
+assert(occupied["MP.left"] == nil and occupied["45456669"] == 8004, "only trains of a previous run are removed")
+assert(exported:find('"sections":{"45456669":8004},"routing":[]', 1, true), exported)
+occupied["MP.a1"] = nil
+room({}, true, {section = 8503, busy = {"80"}}, 60)
+assert(occupied["MP.a1"] == 8503 and signal.passed == 1, "a forgotten section is reported again")
+assert(turnback.ready_for_next_train == false, "one route at a time in a track layout")
+assert(exported:find('"routing":[]', 1, true), "a route of another player is not echoed")
+room({}, true, {section = 8503, busy = {}})
+assert(turnback.ready_for_next_train == true)
+room({}, true, nil, 140)
+assert(occupied["MP.a1"] == nil and freed["MP.a1"], "a player who left frees the section")
+
+-- The dispatcher of a guest clears the signal; the administrator shows it.
+signal.State = 5
+room({signals = {["8503"] = 5}}, false)
+turnback.ready_for_next_train, signal.State = false, 3
+room({signals = {["8503"] = 5}}, false)
+assert(signal.State == 3, "the answer of the dispatcher stays")
+assert(exported:match('"signal_changes":{"8503":%[%d+,3%]}'), exported)
+room({signals = {["8503"] = 3}}, false)
+room({signals = {["8503"] = 5}}, false)
+assert(signal.State == 5 and signal.lamps == 5, "the room closes it")
+turnback.ready_for_next_train = true
+room({}, true)
+room({signals = {}, signal_requests = {["8503"] = {7, 3}}}, true)
+assert(signal.State == 3 and signal.lamps == 3, "the administrator shows the route of a guest")
+signal.State = 5
+room({signals = {}, signal_requests = {["8503"] = {7, 3}}}, true)
+assert(signal.State == 5, "a request is used once")
+
+-- A long train: its front closes the signal long before the game notes the
+-- section, which happens only behind its end.
+local loco = placed("Train", 0, {evidencni_cislo = FName("45456669")})
+loco.Loco, loco.train = loco, object("Body", {x = signal:K2_GetActorLocation().X + 900})
+function loco.train:K2_GetComponentLocation() return {X = self.x, Y = 20, Z = 30} end
+function loco.train:K2_GetComponentRotation() return {Pitch = 0, Yaw = 0, Roll = 0} end
+actors.BP_train_master_BASE_C = {loco}
+local seat = {Pawn = object("Pawn", {Loco = loco})}
+local function drive(state, steps)
+    state.world_id = "Metromap"
+    for _ = 1, steps do
+        sync.tick(world, {world_authority = false, world = state, peers = {}}, now, now, seat)
+        now = now + 50
+    end
+end
+signal.State, signal.locked_to_EVC = 1, FName("nezamceno")
+drive({signals = {["8503"] = 1}}, 20)
+signal.State, signal.locked_to_EVC = 6, FName("45456669")
+drive({signals = {["8503"] = 1}}, 400)
+assert(signal.State == 6, "the signal stays closed over a slow or standing train")
+assert(exported:find('"head":8503,"sections":{"45456669":8004}', 1, true), exported)
+assert(occupied["MP.own.front"] == 8503, "the own game must not open it either")
+signal.State, signal.locked_to_EVC = 4, FName("nezamceno")
+drive({signals = {["8503"] = 6}}, 100)
+assert(signal.State == 6 and exported:find('"head":8503', 1, true), "the game's time limit does not open it")
+loco.train.x = loco.train.x - 5000
+drive({signals = {["8503"] = 6}}, 60)
+assert(not exported:find('"head"', 1, true) and occupied["MP.own.front"] == nil, "a train that went back leaves it")
+loco.train.x = loco.train.x + 5000
+signal.State = 1
+drive({signals = {["8503"] = 1}}, 40)
+signal.State, signal.locked_to_EVC = 6, FName("45456669")
+drive({signals = {["8503"] = 1}}, 40)
+assert(exported:find('"head":8503', 1, true), exported)
+occupied["45456669"] = 8503
+drive({signals = {["8503"] = 6}}, 20)
+assert(not exported:find('"head"', 1, true) and exported:find('"45456669":8503', 1, true), exported)
+drive({signals = {["8503"] = 1}}, 60)
+assert(signal.State == 1, "then the room decides again")
+
+-- The other games: the front and the end of such a train.
+signal.State, signal.passed = 1, 0
+room({}, true, {section = 1505, head = 8503, busy = {}}, 60)
+assert(occupied["MP.a1"] == 1505 and occupied["MP.a1.front"] == 8503 and signal.passed == 1, "both sections are taken")
+room({}, true, {section = 8503, busy = {}})
+assert(occupied["MP.a1"] == 8503 and occupied["MP.a1.front"] == nil)
+room({}, true, nil, 140)
+assert(occupied["MP.a1"] == nil)
+
+-- Looking for signals again must not make the known ones vanish.
+local many = {}
+for index = 1, 60 do
+    many[index] = placed("BP_svetelna_navestidlo_A_Navestidlo_C", index * 100, {ID = 100 + index, State = 1})
+end
+actors.BP_svetelna_navestidlo_A_Navestidlo_C = many
+room({}, true, nil, 100)
+for _ = 1, 200 do
+    room({}, true, nil, 1)
+    local _, count = exported:match('"signals":({.-})'):gsub('":1', "")
+    assert(count == 60, "all signals are always reported: " .. count)
+end
 io.write("BisGhost world harness passed\n")
