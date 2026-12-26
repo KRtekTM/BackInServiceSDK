@@ -34,7 +34,7 @@ class RoomClock:
         if self._start is None:
             return None
         seconds, since = self._start
-        return (seconds + now - since) % DAY_S
+        return (seconds + (now - since)) % DAY_S  # this order returns a fresh report exactly
 
     def new_admin(self, now: float) -> None:
         """The time goes on; the next report only shows where the new one is."""

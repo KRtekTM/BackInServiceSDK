@@ -51,3 +51,11 @@ def test_midnight():
     now = reports(clock, [86399, 86399.5, 0, 0.5])
     assert clock.time(now) == pytest.approx(0.5) and not clock.behind
     assert difference(1, 86399) == 2
+
+
+def test_a_fresh_report_is_returned_exactly() -> None:
+    for step in range(1000):
+        now = 1234.567 + step * 0.0157
+        clock = RoomClock()
+        clock.report(57600.0, now, alone=False)
+        assert clock.time(now) == 57600.0

@@ -18,10 +18,12 @@ def isolated_ghost_feed(monkeypatch, tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
-def retry_unreadable_tcl_files(monkeypatch) -> None:
-    """GitHub's Windows runners now and then fail to open a Tcl/Tk library file that exists.
+def retry_tk_startup(monkeypatch) -> None:
+    """Python 3.11 (Tcl 8.6.12) on GitHub's Windows runners now and then fails to load Tk's own scripts.
 
-    Only that error is retried; anything else, or a file that stays unreadable, still fails.
+    The message differs every time: an unreadable library file or a command that file defines.
+    Only creating the bare root window is retried, which runs before any launcher code,
+    and a Tk that never starts still fails the test.
     """
     create = tkinter.Tk.__init__
 
@@ -30,8 +32,7 @@ def retry_unreadable_tcl_files(monkeypatch) -> None:
             try:
                 return create(self, *args, **kwargs)
             except tkinter.TclError as error:
-                if "couldn't read file" not in str(error):
-                    raise
+                print(f"Tk did not start, trying again: {str(error).splitlines()[0]}")
                 time.sleep(0.25)
         return create(self, *args, **kwargs)
 
