@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.53</title>
+  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.54</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -139,7 +139,7 @@
       <h1>Back in Service neoficiální komunitní SDK</h1>
       <div class="versions">
         <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.53</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.54</strong></span>
         <span class="badge" id="status">Načítám…</span>
         <span class="badge">Hráč <strong id="playerName">—</strong></span>
       </div>
@@ -1296,7 +1296,10 @@
         ctx.globalAlpha = colors.closed;
         for (const part of sections) if (!part.playable) drawLine(part.coordinates, line.colour, 4, "butt");
         ctx.globalAlpha = 1;
-        for (const part of sections) if (part.playable) drawLine(part.coordinates, line.colour, 6);
+        // In the game the line runs on its real tracks, one for each direction;
+        // from afar they merge into a single one.
+        const running = line.tracks || sections.filter(part => part.playable).map(part => part.coordinates);
+        for (const coordinates of running) drawLine(coordinates, line.colour, 6);
       }
       for (const track of mapData.game_tracks || []) {
         drawLine(track.coordinates, "rgba(117, 172, 64, 0.55)", 1.4);
@@ -1472,6 +1475,13 @@
     function lineSections(line) {
       forCurrentMap();
       if (sectionsByLine.has(line)) return sectionsByLine.get(line);
+      if (line.tracks) {
+        // The map says where the tracks of the game begin.
+        const parts = [{ playable: true, coordinates: line.coordinates.slice(line.track_start) }];
+        if (line.track_start) parts.unshift({ playable: false, coordinates: line.coordinates.slice(0, line.track_start + 1) });
+        sectionsByLine.set(line, parts);
+        return parts;
+      }
       const points = [];
       (line.coordinates || []).forEach((to, index, all) => {
         const from = all[index - 1];

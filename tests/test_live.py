@@ -4,6 +4,7 @@ import struct
 from bis_telemetry.live import (
     align_consist_position,
     annotate_consist,
+    order_consist,
     car_center,
     decode_fname_entry,
     format_timespan,
@@ -102,6 +103,64 @@ def test_consist_order_does_not_flip_when_world_axis_changes() -> None:
         names_by_axis.append([item.name for item in annotate_consist(cars.copy())])
 
     assert names_by_axis == [["front", "middle", "rear"], ["front", "middle", "rear"]]
+
+
+def test_consist_follows_the_cars_along_the_track() -> None:
+    # The game keeps this train as middle, front, rear; the map drew the
+    # front car and the middle one over each other and the driver in the second.
+    def cars() -> list[ConsistVehicle]:
+        return [
+            ConsistVehicle(name="middle", class_name="BP_Train_8171_vagon_C"),
+            ConsistVehicle(name="front", class_name="BP_Train_8171_C", possessed=True),
+            ConsistVehicle(name="rear", class_name="BP_Train_8171_C"),
+        ]
+
+    for offsets in ([-2050.0, 0.0, -4100.0], [2050.0, 0.0, 4100.0]):
+        ordered = annotate_consist(order_consist(cars(), offsets))
+        assert [item.name for item in ordered] == ["front", "middle", "rear"]
+        assert [item.role for item in ordered] == ["cab", "wagon", "cab"]
+    # Without usable distances the order of the game stays.
+    for offsets in ([None, 0.0, -4100.0], [0.0, 0.0, 0.0], [math.nan, 0.0, 1.0]):
+        assert [item.name for item in order_consist(cars(), offsets)] == ["middle", "front", "rear"]
+
+
+def test_consist_reads_the_distances_of_the_cars() -> None:
+    names = {1000: "middle", 2000: "front", 3000: "rear"}
+
+    class Reader:
+        _read_consist = LiveReader._read_consist
+
+        def _uobj(self, address):
+            if address == 900:
+                return {"name": "pawn", "class_name": "BP_Train_8171_C", "class_ptr": 1}
+            return {"name": names[address], "class_name": "BP_Train_8171_C", "class_ptr": 2}
+
+        def _class_props(self, class_ptr):
+            return {"Vagons": (0x10, 16)} if class_ptr == 1 else {"CalibrationDistanceToLoco": (0x20, 8)}
+
+        def read(self, address, length):
+            return struct.pack("<Qii", 5000, 3, 3) if address == 916 else struct.pack("<QQQ", *names)
+
+        def f64(self, address):
+            return {1032: -2050.0, 2032: 0.0, 3032: -4100.0}[address]
+
+        def _train_world_position(self, _address, _props):
+            return Vec3()
+
+        def _train_render_pose(self, _address, _props):
+            return Vec3(), Vec3()
+
+        def _door_side_open(self, _address, _props, _side):
+            return None
+
+        def _swing_doors_open(self, _address, _props):
+            return None
+
+        def _read_lights(self, _address, _props):
+            return {}
+
+    cars = Reader()._read_consist(900, possessed_actor=2000)
+    assert [(car.name, car.possessed) for car in cars] == [("front", True), ("middle", False), ("rear", False)]
 
 
 def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> None:

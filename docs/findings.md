@@ -186,6 +186,8 @@ Na řízené kabině `BP_Train_8171_C` bylo `is Door Open?` = 0 a `isOpen?` na v
 
 Souprava hráče `BP_Train_8171_C` je typ 81-71: dvě kabiny a vozy `BP_Train_8171_vagon_C`. Soupravy `BP_Train_Master_TM_NewOVRDRW_V2_C` mají na aktoru `SM_FlagECS_Blueprint` a `ECS_vyzbroj_part` a v `Vagons` jen instance stejné třídy, takže jde o Ečs. Hra v této buildě nabízí tyto dvě soupravy.
 
+Pořadí v poli `Vagons` neodpovídá pořadí vozů v soupravě. U třívozové 81-71 hráče bylo `[prostřední vůz, řízená kabina, zadní kabina]`. Skutečné pořadí dává `CalibrationDistanceToLoco` na každém voze: vzdálenost od vedoucího vozu po koleji v cm (`0`, `-2050`, `-4100`, na opačně vedené koleji kladné hodnoty). `vagon_index` bylo u všech vozů `0`.
+
 ## Odhad
 
 - Hra nemá veřejné telemetry SDK; lokální hardware se musí napojit přes čtení herního stavu.

@@ -274,12 +274,26 @@ def train_type_for(class_name: str | None) -> str | None:
     return None
 
 
+def order_consist(vehicles: list[ConsistVehicle], offsets: list[float | None]) -> list[ConsistVehicle]:
+    """Order the cars by their distance along the track from the leading one.
+
+    The game's Vagons array can start with a middle car. The distances do not
+    depend on where the train is, so the order holds in curves as well.
+    """
+    if any(value is None or not math.isfinite(value) for value in offsets) or len(set(offsets)) != len(vehicles):
+        return vehicles
+    order = sorted(range(len(vehicles)), key=lambda index: offsets[index])
+    if abs(offsets[order[-1]]) < abs(offsets[order[0]]):
+        order.reverse()
+    return [vehicles[index] for index in order]
+
+
 def annotate_consist(vehicles: list[ConsistVehicle]) -> list[ConsistVehicle]:
-    # Vagons is already an ordered consist array. Sorting it by whichever
+    # Expects the cars as they follow each other. Sorting them by whichever
     # world-space axis happens to be dominant reorders every car when a train
     # rounds a bend, which makes replicated mesh slots cross and snap.
     possessed_index = next((i for i, item in enumerate(vehicles) if item.possessed), None)
-    if possessed_index is not None and possessed_index > len(vehicles) / 2:
+    if possessed_index is not None and possessed_index > (len(vehicles) - 1) / 2:
         vehicles.reverse()
     consist_type = next(
         (train_type_for(item.class_name) for item in vehicles if train_type_for(item.class_name)),
@@ -1137,6 +1151,7 @@ class LiveReader:
         if len(addresses) != num * 8:
             return []
         vehicles: list[ConsistVehicle] = []
+        offsets: list[float | None] = []
         possessed_index: int | None = None
         for (addr,) in struct.iter_unpack("<Q", addresses):
             item = self._uobj(addr) if addr else None
@@ -1189,10 +1204,12 @@ class LiveReader:
             if possessed_actor and addr == possessed_actor:
                 possessed_index = len(vehicles)
             vehicles.append(vehicle)
+            offset = props.get("CalibrationDistanceToLoco")
+            offsets.append(self.f64(addr + offset[0]) if offset and offset[1] == 8 else None)
         if possessed_index is not None:
             for index, vehicle in enumerate(vehicles):
                 vehicle.possessed = index == possessed_index
-        return annotate_consist(vehicles)
+        return annotate_consist(order_consist(vehicles, offsets))
 
     def _hud_widget_text(self, hud: int, key: str) -> str | None:
         parsed = self._uobj(hud) if hud else None

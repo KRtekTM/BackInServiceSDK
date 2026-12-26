@@ -210,6 +210,8 @@ for (const line of mapData.metro_lines) {
 assert.deepStrictEqual(Array.from(parts.A, part => part.playable), [false, true]);
 const border = parts.A[1].coordinates[0][0];
 assert(border > 14.38 && border < 14.394, String(border));
+// The approximate part ends right where the tracks of the game begin.
+assert.deepStrictEqual(parts.A[0].coordinates.at(-1), parts.A[1].coordinates[0]);
 assert.deepStrictEqual(Array.from(parts.B, part => part.playable), [false]);
 assert.deepStrictEqual(Array.from(parts.C, part => part.playable), [false]);
 assert.deepStrictEqual(texts, ["Linka A", "Linka A", "Linka B", "Linka B", "Linka C", "Linka C"]);
@@ -314,3 +316,36 @@ assert(/8551.*nehlásí/.test(context.api.signalTooltipHtml(context.api.findSign
 assert.strictEqual(context.api.findSignalAt(600, 600), null);
 '''
     subprocess.run([node, "-e", probe], cwd=root, check=True, capture_output=True, text=True, timeout=10, encoding="utf-8")
+
+
+def test_line_follows_the_tracks_of_the_game() -> None:
+    data = load_map()
+    line = next(item for item in data["metro_lines"] if item["ref"] == "A")
+    scale = data["transform"]
+
+    def metres(coord) -> tuple[float, float]:
+        return coord[0] * scale["mx"], coord[1] * scale["my"]
+
+    def away(point, path) -> float:
+        best = math.inf
+        for a, b in zip(path, path[1:]):
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            t = max(0.0, min(1.0, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy or 1.0)))
+            best = min(best, math.hypot(a[0] + dx * t - point[0], a[1] + dy * t - point[1]))
+        return best
+
+    game = [[metres(coord) for coord in track["coordinates"]] for track in data["game_tracks"]]
+    assert len(line["tracks"]) == 2
+    for track in line["tracks"]:
+        path = [metres(coord) for coord in track]
+        assert max(min(away(point, other) for other in game) for point in path) < 2
+        # Smooth all the way: no corner where one track passes into another.
+        for a, b, c in zip(path, path[1:], path[2:]):
+            turn = math.atan2(c[1] - b[1], c[0] - b[0]) - math.atan2(b[1] - a[1], b[0] - a[0])
+            assert abs(math.degrees(math.remainder(turn, math.tau))) < 13
+    # Every platform of the line lies by both of them, or between them.
+    for station in data["game_stations"]:
+        point = metres((station["lon"], station["lat"]))
+        assert min(away(point, [metres(coord) for coord in track]) for track in line["tracks"]) < 30, station["name"]
+    # Lines the game has no tracks for keep their approximate shape.
+    assert all("tracks" not in item for item in data["metro_lines"] if item["ref"] != "A")
