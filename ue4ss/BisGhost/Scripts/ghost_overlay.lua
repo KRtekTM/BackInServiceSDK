@@ -28,7 +28,7 @@ function overlay.tick(world, payload, now)
         widget.set_text(item, text)
     elseif now >= (retry_at or 0) then
         retry_at = now + 1000
-        item = widget.create(world, text, {size = 8, order = 100, position = {X = 4, Y = 2}})
+        item = widget.create(world, text, {size = 8, order = 100, position = {X = 4, Y = 2}, opacity = 0.45})
         if item then print("[BisGhost] overlay ready: " .. text) end
     end
 end

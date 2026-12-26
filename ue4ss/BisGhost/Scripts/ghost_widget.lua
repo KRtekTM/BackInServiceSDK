@@ -48,6 +48,10 @@ function widget.create(world, text, options)
     ue.call(root, "SetVisibility", HIT_TEST_INVISIBLE)
     ue.call(root, "SetAlignmentInViewport", options.alignment or {X = 0, Y = 0})
     ue.call(root, "SetPositionInViewport", options.position or {X = 0, Y = 0}, false)
+    if options.opacity then
+        ue.call(root, "SetRenderOpacity", options.opacity)
+        item.opacity = options.opacity
+    end
     return item
 end
 

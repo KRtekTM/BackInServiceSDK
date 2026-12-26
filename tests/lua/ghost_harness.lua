@@ -142,6 +142,7 @@ StaticConstructObject = function(kind, outer)
     local item = object(kind.name, {kind = kind.name, outer = outer, Font = {OutlineSettings = {}}})
     function item:AddToViewport() viewport[self] = true end
     function item:RemoveFromParent() viewport[self] = nil end
+    function item:SetRenderOpacity(value) self.opacity = value end
     function item:SetVisibility(value) self.visibility = value end
     function item:SetAlignmentInViewport() end
     function item:SetPositionInViewport(point, remove_scale) assert(remove_scale == false); self.position = point end
@@ -258,6 +259,9 @@ end
 assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
 assert(lit and sign and avatar and collision and czech_sign and number)
 assert(labels["SDK běží: telemetrie + multiplayer"] and labels["Hráč 1"] and labels["Hráč 30"])
+local faint = 0
+for item in pairs(viewport) do if item.opacity == 0.45 then faint = faint + 1 end end
+assert(faint == 1, "only the SDK status is translucent")
 
 local saved_count = #spawned
 now = now + 300
