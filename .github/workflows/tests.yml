@@ -1,0 +1,77 @@
+name: Testy
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LUA_VERSION: "5.5.0"
+  LUA_SHA256: 57ccc32bbbd005cab75bcc52444052535af691789dba2b9016d5c50640d68b3d
+
+jobs:
+  tests:
+    name: pytest (Python ${{ matrix.python }})
+    # SDK i launcher (Tkinter) běží u hráčů na Windows.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      checks: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Nejstarší podporovaná verze (requires-python) a aktuální verze.
+        python: ["3.11", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      # Bez Node.js by se testy dashboardu a mapy přeskočily.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      # Bez BIS_LUA_RUNTIME by se přeskočil test módu BisGhost.
+      - name: Sestavit Lua
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o lua.tar.gz "https://www.lua.org/ftp/lua-$LUA_VERSION.tar.gz"
+          echo "$LUA_SHA256 *lua.tar.gz" | sha256sum -c -
+          tar xzf lua.tar.gz
+          cd "lua-$LUA_VERSION/src"
+          rm luac.c
+          gcc -O2 -static -o lua.exe *.c -lm
+          ./lua.exe -v
+          echo "BIS_LUA_RUNTIME=$(cygpath -m "$PWD/lua.exe")" >> "$GITHUB_ENV"
+
+      - name: Nainstalovat SDK a pytest
+        run: python -m pip install -e ".[dev]"
+
+      - name: Spustit testy
+        id: pytest
+        run: python -m pytest tests -ra --junitxml=test-results.xml
+
+      # Pull request z forku a od Dependabota má token jen pro čtení, takže nejde
+      # vytvořit check run. Report se pak zapíše do souhrnu běhu.
+      - name: Zveřejnit výsledky testů
+        if: ${{ !cancelled() && steps.pytest.outcome != 'skipped' }}
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
+        with:
+          name: Výsledky testů (Python ${{ matrix.python }})
+          path: test-results.xml
+          reporter: python-xunit
+          use-actions-summary: ${{ github.event.pull_request.head.repo.fork == true || github.actor == 'dependabot[bot]' }}
