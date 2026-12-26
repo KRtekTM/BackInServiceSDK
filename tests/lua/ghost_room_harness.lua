@@ -2,8 +2,10 @@
 local script_path = assert(arg[1])
 package.path = script_path:match("^(.*[/\\])") .. "?.lua;" .. package.path
 
-local function object(name, fields)
+local object
+function object(name, fields, class)
     local item = fields or {}
+    function item:GetClass() return object(class or "Class") end
     function item:IsValid() return not self.dead end
     function item:GetAddress() return tostring(self) end
     function item:GetFName() return {ToString = function() return name end} end
@@ -57,13 +59,21 @@ local function chosen_names()
 end
 minute.ComboBoxString = control()
 local list = minute.ComboBoxString
-actors.WBP_LevelSelectionMenu_BIS_C = {object("menu", {WBP_ComboBox_mu = choice, ["Aktivni Mimoradnosti"] = chosen, WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
-    MenuCanvasPanel = canvas, WidgetTree = object("tree")})}
+local level_menu = object("menu", {WBP_ComboBox_mu = choice, ["Aktivni Mimoradnosti"] = chosen, WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
+    MenuCanvasPanel = canvas, WidgetTree = object("tree")}, "WBP_LevelSelectionMenu_BIS_C")
+local function layer(...)
+    local item = object("layer", {children = {...}})
+    function item:GetChildrenCount() return #self.children end
+    function item:GetChildAt(index) return self.children[index + 1] end
+    return item
+end
+local container = object("container", {MainLayerRef = layer(level_menu), DialogLayerRef = layer()})
+actors.WBP_MenuContainer_BIS_C = {container}
 
 local title = object("title", {text = "START"})
 function title:GetText() return {ToString = function() return self.text end} end
 function title:SetText(text) self.text = text end
-actors.WBP_LevelSelectionMenu_BIS_C[1].MenuTitle = title
+level_menu.MenuTitle = title
 
 local menu = require("ghost_menu")
 local now = 0
@@ -92,6 +102,63 @@ assert(hour.enabled and label.visibility == 1 and title.text == "START")
 open_menu({admin = false})
 menu.release()
 assert(hour.enabled and minute.enabled and label.removed and title.text == "START", "unloading must unlock the menu")
+
+-- The first page: its first button starts the multiplayer, past the tutorial.
+local function button(text)
+    local item = object("button", {ButtonText = object("text", {text = text})})
+    function item.ButtonText:GetText() return {ToString = function() return self.text end} end
+    function item.ButtonText:SetText(value) self.text = value end
+    local column = object("column", {WidthOverride = 550})
+    function column:SetWidthOverride(value) self.WidthOverride = value end
+    local list_ = object("list")
+    function list_:GetParent() return column end
+    function item:GetParent() return list_ end
+    item.column = column
+    return item
+end
+local function front_page() return object("front", {PlayTitleScreenButton = button("START"), QuitTitleScreenButton = button("UKONČIT")}, "WBP_TitleScreenMenu_BIS_C") end
+local answers = 0
+local function question(page)
+    local dialog = object("dialog", {SourceMenu = page, bDecisionDialogIsReady = false, opacity = 1}, "WBP_DecisionDialog_BIS_C")
+    function dialog:SetRenderOpacity(value) self.opacity = value end
+    dialog["BndEvt__WBP_DecisionDialog_DecisionButton_No_K2Node_ComponentBoundEvent_2_OnWidgetClicked__DelegateSignature"] = function() answers = answers + 1 end
+    container.DialogLayerRef = layer(dialog)
+    return dialog
+end
+local page = front_page()
+local start = page.PlayTitleScreenButton
+container.MainLayerRef, page.ActiveUserWidget = layer(page), start
+open_menu(nil)
+question(page)
+open_menu(nil)
+assert(start.ButtonText.text == "START" and answers == 0, "without a room the game asks as usual")
+open_menu({admin = true})
+open_menu({admin = true})
+assert(start.ButtonText.text == "START MULTIPLAYER" and start.column.WidthOverride == 595)
+local dialog = question(page)
+open_menu({admin = true})
+assert(answers == 0 and dialog.opacity == 0, "the question is hidden until it can be answered")
+dialog.bDecisionDialogIsReady = true
+open_menu({admin = true})
+open_menu({admin = true})
+assert(answers == 1, "the answer is given once")
+page.ActiveUserWidget = page.QuitTitleScreenButton
+dialog = question(page)
+dialog.bDecisionDialogIsReady = true
+open_menu({admin = true})
+assert(answers == 1 and dialog.opacity == 1, "the question of the quit button belongs to the player")
+container.DialogLayerRef = layer()
+-- Coming back makes a new page while the old one still exists.
+page = front_page()
+container.MainLayerRef = layer(page)
+open_menu({admin = false})
+assert(page.PlayTitleScreenButton.ButtonText.text == "START MULTIPLAYER")
+open_menu(nil)
+assert(page.PlayTitleScreenButton.column.WidthOverride == 550)
+assert(page.PlayTitleScreenButton.ButtonText.text == "START", "leaving the room gives the button its text back")
+open_menu({admin = false})
+menu.release()
+assert(page.PlayTitleScreenButton.ButtonText.text == "START")
 
 -- AI trains ------------------------------------------------------------------
 local world = object("world")
