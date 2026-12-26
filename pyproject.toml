@@ -1,6 +1,6 @@
 [project]
 name = "backinservice-sdk"
-version = "25714832.0.2.34"
+version = "25714832.0.2.35"
 description = "Back in Service neoficiální komunitní SDK – telemetrický most pro Steam build 25714832 (public, 2026-10-04)."
 requires-python = ">=3.11"
 readme = "README.md"
