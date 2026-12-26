@@ -7,6 +7,7 @@ local overlay = require("ghost_overlay")
 local widget = require("ghost_widget")
 local menu = require("ghost_menu")
 local ai = require("ghost_ai")
+local avatars = require("ghost_avatar")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -24,7 +25,6 @@ local world, context, camera, level_name, last_tick, next_read, next_lookup
 local last_raw, last_payload, feed_file
 local peer_rows, peer_heads = {}, {}
 local last_world_line, last_world
-local avatar_asset, next_avatar_lookup = nil, 0
 local train_collisions = false
 
 local function env(name)
@@ -140,7 +140,7 @@ local function reset_world()
     next_read, next_lookup = 0, 0
     for _, ghost in pairs(ghosts) do widget.remove(ghost.label) end
     ghosts, retired = {}, {}
-    avatar_asset, next_avatar_lookup = nil, 0
+    avatars.reset()
     train_collisions = false
     train.reset()
     world_sync.reset()
@@ -203,6 +203,7 @@ local function remember(ghost, peer, payload, now)
         avatar_rotation = motion.rotation(avatar.rotation)
     end
     ghost.in_cab = avatar.mode == "cab"
+    ghost.sitting, ghost.in_train = avatar.is_sitting == true, avatar.is_in_train == true
     if avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
             yaw = avatar_rotation and avatar_rotation.yaw or 0, pitch = 0, roll = 0,
@@ -241,33 +242,7 @@ local function update_label(ghost, point, anchor, now)
     widget.place(ghost.label, camera, anchor, 1 - 0.45 * far, 1 - 0.5 * far)
 end
 
-local function get_avatar_asset(now)
-    if ue.valid(avatar_asset) then return avatar_asset end
-    if now < next_avatar_lookup then return nil end
-    next_avatar_lookup = now + 3000
-    for _, mesh in ipairs(ue.find_all("SkeletalMesh")) do
-        local name = ue.name(mesh)
-        if name == "ridic_v5_UE4" or name == "ridic_tlusty_v4_UE4" then
-            avatar_asset = mesh
-            return mesh
-        end
-    end
-end
-
-local function new_avatar(pose, mesh, parent, seat)
-    local actor = ue.spawn(world, "SkeletalMeshActor", pose)
-    if not actor then return nil end
-    local component = ue.get(actor, "SkeletalMeshComponent")
-    local assigned = ue.valid(component) and ue.call(component, "SetSkeletalMeshAsset", mesh)
-    if not assigned or (parent and not ue.attach(actor, parent, seat)) then
-        ue.destroy(actor)
-        return nil
-    end
-    ue.call(component, "SetCollisionEnabled", 0)
-    return {actor = actor, pose = pose, parent = parent}
-end
-
-local function update_player(ghost, point, anchor, cab_slot, now, budget)
+local function update_player(ghost, point, anchor, cab_slot, now, dt, budget)
     local walk = ghost.on_foot and motion.at(ghost.walk, now)
     local pose = walk and walk.body
     if pose then
@@ -290,21 +265,20 @@ local function update_player(ghost, point, anchor, cab_slot, now, budget)
         return budget
     end
     if pose then -- position from the character capsule; the mesh is placed at its feet
-        pose = {point = {x = pose.point.x, y = pose.point.y, z = pose.point.z - 88}, rotation = pose.rotation}
+        pose = {point = {x = pose.point.x, y = pose.point.y, z = pose.point.z - 84}, rotation = pose.rotation}
     end
     if (pose or seat) and not ghost.avatar and budget > 0 and now >= (ghost.avatar_retry or 0) then
         ghost.avatar_retry = now + 1000
-        local mesh = seat and cab_slot.model.driver_mesh
-        if not ue.valid(mesh) then mesh = get_avatar_asset(now) end
-        if ue.valid(mesh) then
-            ghost.avatar = new_avatar(pose or cab_slot.pose, mesh, parent, seat)
-            budget = budget - 1
-        end
+        ghost.avatar = avatars.create(world, pose or cab_slot.pose, parent, seat, now)
+        budget = budget - 1
     elseif pose and ghost.avatar then
         ue.move(ghost.avatar, pose)
     end
+    if ghost.avatar then
+        avatars.animate(ghost.avatar, (pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
+    end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
-        z = avatar_point.z + (walk and 120 or 395)}, now)
+        z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)
     return budget
 end
 
@@ -468,7 +442,7 @@ local function tick()
     train.build_template(now)
     local budget = draw_cars(candidate_cars(point, now), now, dt, MAX_SPAWNS_PER_FRAME)
     for _, ghost in pairs(ghosts) do
-        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, now, budget)
+        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, now, dt, budget)
     end
 end
 

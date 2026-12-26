@@ -781,7 +781,7 @@ class GhostFeed:
                             "saloon_light_on", "cab_light_on", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:

@@ -34,6 +34,7 @@ local function component(name, location, fields)
     function item:SetCollisionEnabled(value) assert(value == 0 or value == 3); self.collision = value end
     function item:SetStaticMesh(mesh) self.mesh = mesh; return true end
     function item:SetSkeletalMeshAsset(mesh) self.mesh = mesh end
+    function item:PlayAnimation(animation, loop) assert(loop); self.animation = animation end
     function item:SetText(text) self.text = assert(text.value) end
     function item:SetFont(font) self.font = font end
     function item:SetTextRenderColor(color) self.color = color end
@@ -95,7 +96,6 @@ local blueprint = object(wagon, {SimpleConstructionScript = object("SimpleConstr
         node("doplnkova_shadowoff1", {Intensity = 1000, RelativeLocation = vector(104, 0, 128)}),
     })}),
 })})
-sources.SkeletalMesh = {object("ridic_v5_UE4")}
 world = object("TestWorld")
 function world:SpawnActor(kind, point, angle)
     local root = component("Root", point)
@@ -252,7 +252,8 @@ for _, actor in ipairs(spawned) do
         assert(actor.RootComponent.font.name == "FiraSans-Regular_Font2")
         czech_sign = true
     end
-    avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == sources.SkeletalMesh[1])
+    avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == classes["ridic__2_"]
+        and actor.RootComponent.animation == classes["UE_Pose_ThirdPerson_IdleRun_2D"])
 end
 assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
 assert(lit and sign and avatar and collision and czech_sign and number)

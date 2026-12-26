@@ -304,9 +304,8 @@ local function make_model(selected, part_for, class)
                 inner = tonumber(ue.get(source, "InnerConeAngle")), outer = tonumber(ue.get(source, "OuterConeAngle"))}
         end
     end
-    local driver, driver_pose = part_for("ridic")
-    local driver_mesh = ue.result(driver, "GetSkeletalMeshAsset")
-    return {parts = selected, extras = extras, driver_pose = driver_pose, driver_mesh = driver_mesh}
+    local _, driver_pose = part_for("ridic")
+    return {parts = selected, extras = extras, driver_pose = driver_pose}
 end
 
 local function template_pose(component, frame)

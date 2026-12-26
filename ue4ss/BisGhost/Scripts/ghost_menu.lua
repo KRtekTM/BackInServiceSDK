@@ -9,15 +9,17 @@ local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local ADMIN_TEXT = "Jste správce místnosti. Čas, který zde nastavíte, se použije pro všechny hráče v místnosti."
 local GUEST_TEXT = "Čas určuje správce místnosti, proto ho zde nelze změnit."
 local screen, note, locked, shown, next_poll
+local visibility = {}
 
 function menu.reset()
     -- The menu belongs to the old world; the engine removes it on travel.
     screen, note, locked, shown, next_poll = nil, nil, false, nil, 0
+    visibility = {}
 end
 
 local function find_screen()
     if ue.valid(screen) then return screen end
-    screen, note, locked, shown = nil, nil, false, nil
+    screen, note, locked, shown, visibility = nil, nil, false, nil, {}
     for _, item in ipairs(ue.find_all(MENU_CLASS)) do
         local path = ue.valid(item) and ue.result(item, "GetFullName") or ""
         if path:find("Transient", 1, true) then screen = item end
@@ -62,9 +64,25 @@ local function set_note(owner, text)
     end
 end
 
+-- Checked on every poll: the menu may enable its controls again by itself.
 local function set_locked(owner, value)
-    if value == locked then return end
-    for _, name in ipairs(TIME_CONTROLS) do ue.call(ue.get(owner, name), "SetIsEnabled", not value) end
+    if not value and not locked then return end
+    for _, name in ipairs(TIME_CONTROLS) do
+        local control = ue.get(owner, name)
+        if value and visibility[name] == nil then visibility[name] = ue.result(control, "GetVisibility") or 0 end
+        if locked ~= value or ue.result(control, "GetIsEnabled") == value then
+            ue.call(control, "SetIsEnabled", not value)
+            -- Neither the mouse nor an already open list reaches a locked control.
+            ue.call(control, "SetVisibility", value and 3 or visibility[name] or 0)
+            -- The list of minutes stays white when disabled, as if it worked.
+            local list = ue.get(control, "ComboBoxString")
+            if ue.valid(list) then
+                ue.call(list, "SetIsEnabled", not value)
+                ue.call(list, "SetRenderOpacity", value and 0.5 or 1)
+            end
+        end
+        if not value then visibility[name] = nil end
+    end
     locked = value
 end
 

@@ -30,8 +30,12 @@ StaticConstructObject = function()
     return label
 end
 local function control()
-    local item = object("control", {enabled = true})
+    local item = object("control", {enabled = true, visibility = 0})
     function item:SetIsEnabled(value) self.enabled = value end
+    function item:GetIsEnabled() return self.enabled end
+    function item:SetVisibility(value) self.visibility = value end
+    function item:GetVisibility() return self.visibility end
+    function item:SetRenderOpacity(value) self.opacity = value end
     return item
 end
 local canvas = object("canvas")
@@ -41,6 +45,8 @@ function canvas:AddChildToCanvas()
     return slot
 end
 local hour, minute = control(), control()
+minute.ComboBoxString = control()
+local list = minute.ComboBoxString
 actors.WBP_LevelSelectionMenu_BIS_C = {object("menu", {WBP_Slider_hour = hour, WBP_ComboBox_min = minute,
     MenuCanvasPanel = canvas, WidgetTree = object("tree")})}
 
@@ -51,9 +57,14 @@ open_menu(nil)
 assert(hour.enabled and minute.enabled and not label, "outside a room the menu stays as it is")
 open_menu({admin = false, admin_name = "Karel"})
 assert(not hour.enabled and not minute.enabled)
+assert(hour.visibility == 3 and minute.visibility == 3 and not list.enabled and list.opacity == 0.5)
+minute:SetIsEnabled(true)
+open_menu({admin = false, admin_name = "Karel"})
+assert(not minute.enabled, "the menu must not unlock the minutes by itself")
 assert(label.text == "Čas určuje správce místnosti, proto ho zde nelze změnit." and label.visibility == 3)
 open_menu({admin = true})
 assert(hour.enabled and minute.enabled and label.text:find("Jste správce místnosti", 1, true) == 1)
+assert(hour.visibility == 0 and minute.visibility == 0 and list.enabled and list.opacity == 1)
 open_menu(nil)
 assert(hour.enabled and label.visibility == 1)
 open_menu({admin = false})
