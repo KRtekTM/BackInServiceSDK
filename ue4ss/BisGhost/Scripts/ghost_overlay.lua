@@ -51,8 +51,8 @@ function overlay.tick(world, camera, payload)
         local font = ue.object("/Game/GEN3/FONT/Fira/FiraSans-Regular_Font1.FiraSans-Regular_Font1")
         if font then ue.call(text_component, "SetFont", font) end
         ue.attach(actor, camera, {
-            point = {x = 500, y = -850, z = 500},
-            rotation = {pitch = 0, yaw = 180, roll = 0},
+            point = {x = 800, y = -200, z = 100},
+            rotation = {pitch = 0, yaw = 0, roll = 0},
         })
         print("[BisGhost] overlay ready: " .. text)
     end
