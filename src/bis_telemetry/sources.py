@@ -85,7 +85,7 @@ def fallback_consist(snapshot: TelemetrySnapshot) -> None:
     count = snapshot.train.wagon_count or 1
     train_type = train_type_for(snapshot.train.class_name)
     cars: list[ConsistVehicle] = []
-    for index in range(max(1, count)):
+    for index in range(min(16, max(1, count))):
         if train_type == "Ečs":
             role = "wagon" if 0 < index < count - 1 else "cab"
         elif count > 2 and 0 < index < count - 1:
@@ -95,7 +95,7 @@ def fallback_consist(snapshot: TelemetrySnapshot) -> None:
         cars.append(
             ConsistVehicle(
                 name=f"{snapshot.train.name or 'car'}-{index + 1}",
-                class_name=snapshot.train.class_name,
+                class_name="BP_Train_8171_vagon_C" if role == "wagon" and train_type == "81-71" else snapshot.train.class_name,
                 role=role,
                 train_type=train_type,
                 possessed=index == 0,
@@ -107,13 +107,22 @@ def fallback_consist(snapshot: TelemetrySnapshot) -> None:
 
 
 def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) -> TelemetrySnapshot:
-    if not live.connected or live.train.class_name is None:
+    # Keep the faster on-foot stream and its timestamp independent of the
+    # consist. A newer Lua packet is not a new sample of the memory-read cars.
+    snapshot.avatar_timestamp_ms = snapshot.timestamp_ms if snapshot.player_avatar.position.x is not None else None
+    if (not live.connected or live.train.class_name is None
+            or (snapshot.train.name and live.train.name and snapshot.train.name != live.train.name)):
         fallback_consist(snapshot)
         return sanitize_ue4ss_snapshot(snapshot)
     if live.consist:
         snapshot.consist = live.consist
-    if live.player_avatar and live.player_avatar.position.x is not None:
+        snapshot.timestamp_ms = live.timestamp_ms
+        if live.train.render_position.x is not None:
+            snapshot.train.render_position = live.train.render_position
+            snapshot.train.render_rotation = live.train.render_rotation
+    if snapshot.avatar_timestamp_ms is None and live.player_avatar.position.x is not None:
         snapshot.player_avatar = live.player_avatar
+        snapshot.avatar_timestamp_ms = live.timestamp_ms
     if live.trains:
         snapshot.trains = live.trains
     for field in ("class_name", "name", "possessed", "wagon_count"):
@@ -177,14 +186,13 @@ class Ue4ssSource:
         self._live: LiveSource | None = None
         self._live_lock = threading.Lock()
         self._live_snapshot: TelemetrySnapshot | None = None
+        self._live_address: int | None = None
         self._live_stop = threading.Event()
         self._live_thread: threading.Thread | None = None
 
     def close(self) -> None:
         self.hub.stop()
         self._live_stop.set()
-        self._live = None
-        self._live_thread = None
 
     def _ensure_live_thread(self) -> None:
         if self._live_thread is not None or find_shipping_pid() is None:
@@ -194,18 +202,36 @@ class Ue4ssSource:
         self._live_thread.start()
 
     def _live_loop(self) -> None:
+        live = self._live
+        if live is None:
+            return
+        try:
+            self._update_live_snapshots(live)
+        finally:
+            live.close()
+
+    def _update_live_snapshots(self, live: LiveSource) -> None:
         while not self._live_stop.is_set():
-            live = self._live
-            if live is None:
-                break
+            started = time.monotonic()
+            payload, received_ms = self.hub.latest()
+            hint = (payload or {}).get("train_actor_address")
+            fresh = time.time() * 1000 - received_ms < self.stale_after_s * 1000
             try:
-                snapshot = live.read()
+                if type(hint) is int and fresh:
+                    snapshot = live.read_train(hint) if 0x10000 <= hint <= 0x7FFFFFFFFFFF else None
+                elif fresh and payload is not None:
+                    snapshot = live.read()  # older BisTelemetry scripts
+                else:
+                    snapshot = None
             except Exception:
                 snapshot = None
-            if snapshot is not None:
-                with self._live_lock:
+            with self._live_lock:
+                address = hint if type(hint) is int else None
+                if (address != self._live_address or not fresh or self._live_snapshot is None
+                        or (snapshot is not None and snapshot.consist)):
                     self._live_snapshot = snapshot
-            self._live_stop.wait(0.1)
+                    self._live_address = address
+            self._live_stop.wait(max(0.005, 0.05 - (time.monotonic() - started)))
 
     def read(self) -> TelemetrySnapshot:
         payload, received_ms = self.hub.latest()
@@ -219,15 +245,19 @@ class Ue4ssSource:
             )
         else:
             snapshot = TelemetrySnapshot.from_dict(payload)
-            age_s = (time.time() * 1000 - (snapshot.timestamp_ms or received_ms)) / 1000.0
+            # Stamp the receive of this actual game-thread observation. The
+            # Lua wall clock has only second resolution on Windows.
+            snapshot.timestamp_ms = received_ms
+            age_s = (time.time() * 1000 - received_ms) / 1000.0
             if age_s > self.stale_after_s:
                 snapshot.connected = False
                 snapshot.notes.append(f"UE4SS telemetry stream is stale ({age_s:.1f}s).")
         snapshot = sanitize_ue4ss_snapshot(snapshot)
         self._ensure_live_thread()
+        address = (payload or {}).get("train_actor_address")
         with self._live_lock:
-            live = self._live_snapshot
-        if live is not None:
+            live = self._live_snapshot if address == self._live_address else None
+        if live is not None and time.time() * 1000 - live.timestamp_ms <= self.stale_after_s * 1000:
             snapshot = merge_live_snapshot(snapshot, live)
         else:
             fallback_consist(snapshot)

@@ -1,313 +1,200 @@
-local script_path = assert(arg[1], "expected the BisGhost main.lua path")
-local current_time = 1000
-local payload_text = ""
-local spawned = {}
-local captured_tick
-local quiet_print = print
-print = function() end
+local script_path = assert(arg[1])
+package.path = script_path:match("^(.*[/\\])") .. "?.lua;" .. package.path
 
-GetTickCount64 = function() return current_time end
-LoopInGameThreadWithDelay = function(interval_ms, callback)
-    assert(interval_ms == 33, "ghost transform loop should run at 30 Hz")
-    captured_tick = callback
+local now, payload = 1000, nil
+local captured_tick, spawned = nil, {}
+local world, classes, sources = nil, {}, {}
+
+local function vector(x, y, z) return {X = x, Y = y or 50000, Z = z or 0} end
+local function angles(yaw) return {Pitch = 0, Yaw = yaw or 0, Roll = 0} end
+
+local function object(name, fields)
+    local item = fields or {}
+    item.alive = true
+    function item:IsValid() return self.alive end
+    function item:GetAddress() return tostring(self) end
+    function item:GetFName() return {ToString = function() return name end} end
+    return item
 end
 
-local classes = {}
-local function make_class(name)
-    if not classes[name] then
-        classes[name] = {
-            name = name,
-            GetName = function(self) return self.name end,
-        }
-    end
+local function class(name)
+    if not classes[name] then classes[name] = object(name, {name = name}) end
     return classes[name]
 end
 
-StaticFindObject = function(path)
-    if path == "/Script/Engine.StaticMeshActor"
-        or path == "/Script/Engine.StaticMeshComponent"
-        or path == "/Script/Engine.ActorComponent"
-        or path == "/Script/Engine.ChildActorComponent"
-        or path == "/Script/Engine.SkeletalMeshComponent" then
-        return make_class(path)
+local function component(name, location, fields)
+    local item = object(name, fields)
+    function item:K2_GetComponentLocation() return location end
+    function item:K2_GetComponentRotation() return angles() end
+    function item:K2_GetComponentScale() return vector(1, 1, 1) end
+    function item:GetNumMaterials() return 0 end
+    function item:SetMobility(value) assert(value == 2) end
+    function item:SetCollisionEnabled(value) assert(value == 0) end
+    function item:SetStaticMesh(mesh) self.mesh = mesh; return true end
+    function item:SetSkeletalMeshAsset(mesh) self.mesh = mesh end
+    function item:SetText(text) self.text = assert(text.value) end
+    function item:K2_SetRelativeLocationAndRotation(point, _, sweep, hit, teleport)
+        assert(sweep == false and type(hit) == "table" and teleport == true)
+        self.relative = point
     end
-    if path:find("BasicShapes", 1, true) then
-        return { name = "basic_mesh_" .. path:gsub("[^%w]+", "_") }
-    end
-    return nil
+    return item
 end
 
-local function make_mesh_component(name, mesh, location, rotation)
-    local component = {
-        name = name,
-        StaticMesh = mesh,
-        location = location,
-        rotation = rotation or { Pitch = 0, Yaw = 0, Roll = 0 },
-    }
-    function component:IsValid() return true end
-    function component:GetName() return self.name end
-    function component:K2_GetComponentLocation()
-        return { X = self.location.x, Y = self.location.y, Z = self.location.z }
+local function source_car(name, wagon)
+    local origin = vector(10000)
+    local body_origin = vector(name:find("8171", 1, true) and 80000 or origin.X)
+    local asset = object(name .. "_body")
+    function asset:GetBounds() return {SphereRadius = 1000} end
+    local shape = component("CollisionShape", origin, {StaticMesh = object("Cube")})
+    local body = component("train", body_origin, {StaticMesh = asset})
+    local source = object(name, {
+        ["isWagon?"] = wagon,
+        train = body,
+        Poradove_cislo = component("RouteBoard", vector(body_origin.X + 800), {WorldSize = 16}),
+        svetlo_dopredu = component("Headlight", vector(body_origin.X + 900), {Intensity = 1000}),
+    })
+    function source:K2_GetActorLocation() return origin end
+    function source:K2_GetActorRotation() return angles() end
+    function source:GetWorld() return world end
+    function source:K2_GetComponentsByClass(kind)
+        if kind.name ~= "StaticMeshComponent" then return {} end
+        return {{get = function() return shape end}, {get = function() return body end}}
     end
-    function component:GetComponentLocation() return self:K2_GetComponentLocation() end
-    function component:K2_GetComponentRotation() return self.rotation end
-    function component:GetComponentRotation() return self:K2_GetComponentRotation() end
-    function component:K2_GetComponentScale() return { X = 1, Y = 1, Z = 1 } end
-    function component:GetComponentScale() return self:K2_GetComponentScale() end
-    function component:GetNumMaterials() return 0 end
-    return component
+    sources[name] = {source}
 end
 
-local function make_source_car(name, x, y, yaw, components, class_unknown)
-    local class_name = "BP_Train_Master_TM_NewOVRDRW_V2_C"
-    local actor = {
-        name = name,
-        class_name = class_name,
-        location = { X = x, Y = y, Z = 0 },
-        rotation = { Pitch = 0, Yaw = yaw, Roll = 0 },
-        components = components,
-        class_unknown = class_unknown,
-        alive = true,
-    }
-    function actor:IsValid() return self.alive end
-    function actor:GetName() return self.name end
-    function actor:GetClass()
-        if self.class_unknown then return nil end
-        return make_class(self.class_name)
-    end
-    function actor:K2_GetActorLocation() return self.location end
-    function actor:K2_GetActorRotation() return self.rotation end
-    function actor:K2_GetComponentsByClass(component_class)
-        local name = component_class.name
-        if name == "/Script/Engine.StaticMeshComponent" or name == "/Script/Engine.ActorComponent" then
-            return { self.components[1] }
-        end
-        return {}
-    end
-    function actor:GetComponentsByClass(component_class)
-        local name = component_class.name
-        if name == "/Script/Engine.StaticMeshComponent" or name == "/Script/Engine.ActorComponent" then
-            return self.components
-        end
-        return {}
-    end
-    return actor
+local ecs, cab, wagon = "BP_Train_Master_TM_NewOVRDRW_V2_C", "BP_Train_8171_C", "BP_Train_8171_vagon_C"
+source_car(ecs, false)
+source_car(cab, false)
+-- The wagon class is present as a cooked Blueprint, but has no live actor.
+local function array(items)
+    function items:GetArrayNum() return #self end
+    return items
 end
-
-local function car_components(name, actor_x, actor_y, actor_yaw)
-    local angle = math.rad(actor_yaw)
-    local function component_location(local_x, local_y, local_z)
-        return {
-            x = actor_x + local_x * math.cos(angle) - local_y * math.sin(angle),
-            y = actor_y + local_x * math.sin(angle) + local_y * math.cos(angle),
-            z = local_z,
-        }
+local function node(key, fields, children)
+    fields.RelativeLocation = fields.RelativeLocation or vector(0, 0, 0)
+    fields.RelativeRotation = angles()
+    fields.RelativeScale3D = vector(1, 1, 1)
+    return object(key, {
+        InternalVariableName = {ToString = function() return key end},
+        ComponentTemplate = component(key, fields.RelativeLocation, fields),
+        ChildNodes = array(children or {}),
+    })
+end
+local blueprint = object(wagon, {SimpleConstructionScript = object("SimpleConstructionScript", {
+    RootNodes = array({node("train", {StaticMesh = object(wagon .. "_body"), RelativeLocation = vector(0, 0, 46)}, {
+        node("doplnkova_shadowoff1", {Intensity = 1000, RelativeLocation = vector(104, 0, 128)}),
+    })}),
+})})
+sources.SkeletalMesh = {object("ridic_v5_UE4")}
+world = object("TestWorld")
+function world:SpawnActor(kind, point, angle)
+    local root = component("Root", point)
+    local actor = object(kind.name, {kind = kind.name, point = point, angle = angle, RootComponent = root})
+    actor.StaticMeshComponent = kind.name == "StaticMeshActor" and root or nil
+    actor.SkeletalMeshComponent = kind.name == "SkeletalMeshActor" and root or nil
+    actor.TextRender = kind.name == "TextRenderActor" and root or nil
+    actor.LightComponent = (kind.name == "SpotLight" or kind.name == "PointLight") and root or nil
+    function actor:AddComponentByClass() error("unsafe dynamic component construction") end
+    function actor:K2_AttachToActor(parent, socket, location, rotation, scale, weld)
+        assert(socket.value == "None" and location == 2 and rotation == 2 and scale == 0 and not weld)
+        self.parent = parent; return true
     end
-    return {
-        make_mesh_component(
-            name .. "_body",
-            { name = name .. "_body_mesh" },
-            component_location(0, 0, 0),
-            { Pitch = 0, Yaw = actor_yaw + 30, Roll = 0 }
-        ),
-        make_mesh_component(
-            name .. "_chassis",
-            { name = name .. "_chassis_mesh" },
-            component_location(250, 0, -100),
-            { Pitch = 0, Yaw = actor_yaw, Roll = 0 }
-        ),
-    }
-end
-
-local source_yaw = 90
-local front_car = make_source_car(
-    "source_front", 100000, 100000, source_yaw,
-    car_components("front", 100000, 100000, source_yaw), true
-)
-local middle_car = make_source_car(
-    "source_middle", 98000, 100000, source_yaw,
-    car_components("middle", 98000, 100000, source_yaw), true
-)
-local rear_car = make_source_car(
-    "source_rear", 96000, 100000, source_yaw,
-    car_components("rear", 96000, 100000, source_yaw), true
-)
-local function make_child_actor_component(name, child_actor)
-    local component = { name = name, ChildActor = child_actor }
-    function component:IsValid() return true end
-    function component:GetName() return self.name end
-    return component
-end
-front_car.components[#front_car.components + 1] = make_child_actor_component("front_sibling_link", middle_car)
-middle_car.components[#middle_car.components + 1] = make_child_actor_component("middle_sibling_link", rear_car)
-front_car.Vagons = { front_car, middle_car, rear_car }
-middle_car.Vagons = { front_car, middle_car, rear_car }
-rear_car.Vagons = { front_car, middle_car, rear_car }
-local root_mesh = { name = "whole_train_mesh_must_not_be_copied" }
-local source_root = make_source_car("whole_train_source", 100000, 100000, 0, {
-    make_mesh_component("whole_train", root_mesh, { x = 100000, y = 100000, z = 0 }),
-}, true)
-source_root.Vagons = { front_car, middle_car, rear_car }
-
-local world = {}
-function world:SpawnActor(_class, location, rotation)
-    local actor = {
-        alive = true,
-        components = {},
-        location = { X = location.X, Y = location.Y, Z = location.Z },
-        rotation = { Pitch = rotation.Pitch, Yaw = rotation.Yaw, Roll = rotation.Roll },
-    }
-    local component = {}
-    function component:SetMobility() end
-    function component:SetCollisionEnabled() end
-    function component:SetGenerateOverlapEvents() end
-    function component:SetVisibility() end
-    function component:SetHiddenInGame() end
-    function component:SetStaticMesh(mesh)
-        self.StaticMesh = mesh
+    function actor:K2_SetActorLocationAndRotation(p, r, sweep, hit, teleport)
+        assert(sweep == false and type(hit) == "table" and teleport == true)
+        self.point, self.angle = p, r
         return true
     end
-    function component:SetRelativeScale3D(value) self.relative_scale = value end
-    function component:SetMaterial() end
-    actor.StaticMeshComponent = component
-    actor.components[#actor.components + 1] = component
-    function actor:AddComponentByClass(_component_class, _manual_attachment, _relative_transform, _deferred_finish)
-        local mesh_component = {}
-        function mesh_component:IsValid() return true end
-        function mesh_component:FinishAddComponent() end
-        function mesh_component:SetStaticMesh(mesh)
-            self.StaticMesh = mesh
-            return true
-        end
-        function mesh_component:SetMobility() end
-        function mesh_component:SetCollisionEnabled() end
-        function mesh_component:SetGenerateOverlapEvents() end
-        function mesh_component:SetVisibility() end
-        function mesh_component:SetHiddenInGame() end
-        function mesh_component:SetRelativeScale3D(value) self.relative_scale = value end
-        function mesh_component:K2_SetRelativeLocationAndRotation(location, rotation, _sweep)
-            self.relative_location = location
-            self.relative_rotation = rotation
-        end
-        function mesh_component:K2_AttachToComponent(_parent, _socket, _location_rule, _rotation_rule, _scale_rule, _weld)
-            self.attached = true
-            return true
-        end
-        function mesh_component:SetMaterial() end
-        self.components[#self.components + 1] = mesh_component
-        return mesh_component
-    end
-    function actor:IsValid() return self.alive end
-    function actor:K2_SetActorLocation(value)
-        self.location = { X = value.X, Y = value.Y, Z = value.Z }
-        return true
-    end
-    function actor:K2_SetActorRotation(value)
-        self.rotation = { Pitch = value.Pitch, Yaw = value.Yaw, Roll = value.Roll }
-        return true
-    end
-    function actor:SetActorScale3D(value) self.scale = value end
-    function actor:SetActorEnableCollision() end
-    function actor:SetActorTickEnabled() end
-    function actor:SetActorHiddenInGame() end
     function actor:K2_DestroyActor() self.alive = false end
+    function actor:SetActorHiddenInGame(hidden) self.hidden = hidden end
     spawned[#spawned + 1] = actor
     return actor
 end
 
-function source_root:GetWorld() return world end
-
-FindAllOf = function(class_name)
-    if class_name == source_root.class_name then return { source_root } end
-    return {}
+local camera = object("Camera", {
+    GetCameraLocation = function() return vector(20000) end,
+    GetCameraRotation = function() return angles() end,
+})
+local controller = object("playerController_C", {PlayerCameraManager = camera, GetWorld = function() return world end})
+sources.playerController_C = {controller}
+local statics = object("GameplayStatics", {
+    GetRealTimeSeconds = function() return now / 1000 end,
+    GetCurrentLevelName = function() return "TestWorld" end,
+})
+FindAllOf = function(name) return sources[name] or {} end
+FindFirstOf = function(name) return (sources[name] or {})[1] end
+StaticFindObject = function(path)
+    assert(not path:find("BasicShapes", 1, true), "primitive placeholders are forbidden")
+    if path == "/Script/Engine.Default__GameplayStatics" then return statics end
+    if path == "/Game/GEN2/ECS/final/BP_Train_8171_vagon.BP_Train_8171_vagon_C" then return blueprint end
+    return class(path:match("%.([^%.]+)$") or path)
 end
-FindFirstOf = function(class_name)
-    if class_name == source_root.class_name then return source_root end
-    return nil
+FName = function(value) return {value = value} end
+FText = function(value) return {value = value} end
+EngineTickAvailable = true
+LoopInGameThreadAfterFrames = function(frames, callback)
+    assert(frames == 1)
+    captured_tick = callback
+end
+local read_file = io.open
+
+local function pose(x)
+    return string.format('"world_position":{"x":%.1f,"y":50000,"z":0},"rotation":{"x":0,"y":0,"z":0}', x)
 end
 
-local original_open = io.open
-io.open = function(_path, mode)
-    assert(mode == "rb")
-    return {
-        read = function(_self, kind)
-            assert(kind == "*l")
-            return payload_text
-        end,
-        close = function() end,
-    }
+local function car(class_name, role, x, owned)
+    -- Plain actor names can be identical even when the vehicles are distinct.
+    return string.format('{"name":"wagon","class_name":"%s","role":"%s","possessed":%s,"headlights_on":true,"route_code":"31",%s}',
+        class_name, role, tostring(owned), pose(x))
 end
 
-local function peer_state(stamp, front_x, front_y, yaw)
-    local class_name = source_root.class_name
-    local function car(name, role, x, y, possessed)
-        return string.format(
-            '{"name":"%s","class_name":"%s","role":"%s","possessed":%s,' ..
-            '"world_position":{"x":%d,"y":%d,"z":0},"rotation":{"x":0,"y":%d,"z":0}}',
-            name, class_name, role, possessed and "true" or "false", x, y, yaw
-        )
+local function feed(distance)
+    local peers = {}
+    for i = 1, 30 do
+        local x = 30000 + i * 800 + distance
+        peers[#peers + 1] = string.format('{"player_id":"p%d","name":"Hráč %d","seq":%d,"timestamp_ms":%d,"consist":[%s,%s,%s]}',
+            i, i, now, now, car(i == 1 and ecs or cab, "cab", x, true),
+            car(wagon, "wagon", x - 2010, false), car(wagon, "wagon", x - 3770, false))
     end
-    local middle_x = front_x - 3389
-    local rear_x = front_x - 6778
-    return string.format(
-        '{"peers":[{"player_id":"remote","name":"Remote","timestamp_ms":%d,' ..
-        '"train":{"class_name":"%s","wagon_count":3,' ..
-        '"world_position":{"x":%d,"y":%d,"z":0},"rotation":{"x":0,"y":%d,"z":0}},' ..
-        '"player_avatar":{"name":"BP_FirstPersonCharacter_C_1","class_name":"BP_FirstPersonCharacter_C",'
-        .. '"mode":"onfoot","is_in_train":false,"is_sitting":false,'
-        .. '"world_position":{"x":%d,"y":%d,"z":100},"rotation":{"x":0,"y":45,"z":0}},'
-        .. '"consist":[%s,%s,%s]}]}',
-        stamp, class_name, front_x, front_y, yaw, front_x + 100, front_y + 100,
-        car("front", "cab", front_x, front_y, true),
-        car("middle", "wagon", middle_x, front_y, false),
-        car("rear", "cab", rear_x, front_y, false)
-    )
+    peers[#peers + 1] = '{"player_id":"walk","player_avatar":{"mode":"onfoot",' .. pose(20820 + distance) .. '}}'
+    payload = '{"generated_ms":' .. os.time() * 1000 .. ',"peers":[\n' .. table.concat(peers, ",\n") .. '\n]}\n'
 end
 
+io.open = function(_, mode)
+    assert(mode == "rb")
+    return {read = function() return payload end, close = function() end}
+end
 dofile(script_path)
-assert(type(captured_tick) == "function", "BisGhost did not register its game-thread callback")
+assert(captured_tick)
+for frame = 1, 220 do
+    if frame % 3 == 1 then feed(frame * 2) end
+    captured_tick()
+    now = now + 16
+end
 
-payload_text = peer_state(1000, 20000, 50000, 0)
-captured_tick()
-assert(#spawned == 4, "one source car template should use a single hierarchical root for each of three cars plus one player avatar (count=" .. tostring(#spawned) .. ")")
+local body_count, class_counts, lit, sign, avatar = 0, {}, false, false, false
 for _, actor in ipairs(spawned) do
-    assert(actor.StaticMeshComponent.StaticMesh ~= root_mesh,
-        "a train-level mesh must not be copied into every per-car ghost slot")
+    if actor.kind == "StaticMeshActor" and actor.parent then
+        assert(actor.alive and actor.parent.alive and actor.RootComponent.relative)
+        local name = actor.RootComponent.mesh:GetFName():ToString()
+        assert(name ~= "Cube")
+        class_counts[name] = (class_counts[name] or 0) + 1
+        assert(actor.parent.point.X > 27000, "carriers should have moved with the updated feed")
+        body_count = body_count + 1
+    end
+    lit = lit or (actor.kind == "SpotLight" and actor.alive and actor.parent ~= nil)
+    sign = sign or (actor.kind == "TextRenderActor" and actor.alive and actor.parent and actor.RootComponent.text == "31")
+    avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == sources.SkeletalMesh[1])
 end
-assert(spawned[2].location.X == 20000, "front root should be anchored at the front car position")
-assert(math.abs(spawned[2].components[2].relative_location.X - 216.5064) < 0.01, "front chassis should preserve its component offset")
-assert(spawned[3].location.X == 18050, "middle root should be canonicalized from a suspiciously large received spacing")
-assert(spawned[4].location.X == 16100, "rear root should be canonicalized from a suspiciously large received spacing")
-assert(spawned[2].StaticMeshComponent.StaticMesh.name == "front_body_mesh")
-assert(spawned[3].StaticMeshComponent.StaticMesh.name == "middle_body_mesh",
-    "wagon and cab slots should use their role-specific source car templates")
-local function angle_distance(left, right)
-    return math.abs((left - right + 180) % 360 - 180)
-end
-assert(angle_distance(spawned[2].rotation.Yaw, 30) < 0.01,
-    "a component's local yaw must be preserved when source and remote headings differ")
-assert(angle_distance(spawned[2].components[2].relative_rotation.Yaw, -30) < 0.01,
-    "the chassis must inherit the remote car heading, not the template source heading")
-assert(spawned[1].location.X == 20100, "avatar body should be anchored at the peer position")
-assert(spawned[1].location.Z == 190, "avatar body should be lifted above its foot position")
-assert(angle_distance(spawned[1].rotation.Yaw, 45) < 0.01, "avatar should preserve player yaw")
+assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
+assert(lit and sign and avatar)
 
-payload_text = peer_state(1100, 20100, 50000, 0)
-current_time = 1100
+local saved_count = #spawned
+now = now + 300
 captured_tick()
-current_time = 1133
-captured_tick()
-local smoothed_x = spawned[2].location.X
-assert(smoothed_x > 20000 and smoothed_x < 20100,
-    "intermediate game-thread ticks should interpolate between network snapshots")
-
-payload_text = peer_state(3000, 28000, 50000, 0)
-current_time = 3000
-captured_tick()
-local recovered_x = spawned[2].location.X
-assert(recovered_x > smoothed_x and recovered_x - smoothed_x <= 601,
-    "a late snapshot must be approached at bounded speed instead of teleporting the consist")
-
-io.open = original_open
-print = quiet_print
+assert(#spawned == saved_count)
+payload = '{"peers":[]}'
+for _ = 1, 210 do captured_tick(); now = now + 16 end
+for _, actor in ipairs(spawned) do assert(not actor.alive) end
+io.open = read_file
 io.write("BisGhost harness passed\n")

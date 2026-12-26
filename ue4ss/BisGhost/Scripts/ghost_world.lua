@@ -1,0 +1,210 @@
+local ue = require("ghost_unreal")
+local motion = require("ghost_motion")
+local sync = {}
+local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
+local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
+local DOOR_CLASS = "BP_PadlockWithDoor_C"
+local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
+local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
+local signals, gates, signal_values, gate_values, changes, scan_index
+local event_version = os.time() * 1000
+local last_export
+
+local function share(text)
+    if ModRef and text ~= last_export then
+        ue.call(ModRef, "SetSharedVariable", SHARED_KEY, text)
+        last_export = text
+    end
+end
+
+function sync.reset()
+    clock, level, world_key = nil, nil, nil
+    next_discovery, next_controls, next_signals, next_export, scan_index = 0, 0, 0, 0, 1
+    signals, gates, signal_values, gate_values, changes = {}, {}, {}, {}, {}
+    share("")
+end
+
+local function belongs(actor)
+    return ue.valid(actor) and ue.key(ue.result(actor, "GetWorld")) == world_key
+end
+
+local function location_id(actor, kind)
+    local point = motion.point(ue.result(actor, "K2_GetActorLocation"))
+    if not point then return nil end
+    -- Fixed map placement, independent of blueprint instance suffixes and
+    -- streaming/load order. The animated mesh moves under this actor root.
+    return string.format("%s:%d:%d:%d", kind, math.floor(point.x / 10 + 0.5),
+        math.floor(point.y / 10 + 0.5), math.floor(point.z / 10 + 0.5))
+end
+
+local function discover(world)
+    local statics = ue.object("/Script/Engine.Default__GameplayStatics")
+    local name = ue.result(statics, "GetCurrentLevelName", world, true)
+    name = type(name) == "string" and name or ue.result(name, "ToString") or ue.name(world)
+    if type(name) == "string" and #name <= 100 and name:match("^[%w_./-]+$") then level = name end
+    if not belongs(clock) then clock = ue.find_first("GLOBAL_TIME_C") end
+    local signal_ids, placements = {}, {}
+    signals, signal_values, scan_index = {}, {}, 1
+    for _, actor in ipairs(ue.find_all(SIGNAL_CLASS)) do
+        if belongs(actor) then
+            local id = ue.get(actor, "ID")
+            if type(id) == "number" and id > 0 then signal_ids[id] = (signal_ids[id] or 0) + 1 end
+            placements[#placements + 1] = {id = id, actor = actor}
+        end
+    end
+    local seen = {}
+    for _, item in ipairs(placements) do
+        -- Most signals have a unique Blueprint ID. Some map placements share
+        -- that ID, so use each actor's fixed location in those cases.
+        item.key = signal_ids[item.id] == 1 and tostring(item.id) or location_id(item.actor, "signal")
+        if item.key and not seen[item.key] then signals[#signals + 1] = item; seen[item.key] = true end
+    end
+    local found, gate_ids = {}, {}
+    for _, definition in ipairs({{GATE_CLASS, "gate"}, {DOOR_CLASS, "door"}}) do
+        local class, kind = definition[1], definition[2]
+        for _, actor in ipairs(ue.find_all(class)) do
+            local id = belongs(actor) and location_id(actor, kind)
+            if id then
+                if gate_ids[id] then found[id] = nil -- ambiguous placement
+                else
+                    gate_ids[id] = true
+                    local previous = gates[id]
+                    found[id] = previous and ue.key(previous.actor) == ue.key(actor) and previous
+                        or {actor = actor, door = kind == "door"}
+                end
+            end
+        end
+    end
+    gates = found
+    for id in pairs(gate_values) do if not gates[id] then gate_values[id] = nil end end
+end
+
+local function update_signals(desired)
+    -- Spread sampling and Blueprint calls across frames in the subway world.
+    for _ = 1, math.min(#signals, 24) do
+        local item = signals[scan_index]
+        scan_index = scan_index % #signals + 1
+        if ue.valid(item.actor) then
+            local state = ue.get(item.actor, "State")
+            if type(state) == "number" then
+                signal_values[item.key] = state
+                local remote_state = desired and desired[item.key]
+                if type(remote_state) == "number" and remote_state % 1 == 0
+                    and remote_state >= 0 and remote_state <= 31 and remote_state ~= state then
+                    -- The game event remote_navest_set goes through the local
+                    -- signal manager and can ignore a remote state. Set the
+                    -- aspect and let the Blueprint update its own lamps.
+                    if pcall(function() item.actor.State = remote_state end) then
+                        ue.call(item.actor, "set_state_to_lights")
+                    end
+                end
+            end
+        end
+    end
+end
+
+local function control_target(item)
+    local actor = item.actor
+    if item.door then
+        local timeline = ue.get(actor, "OpenDoor")
+        if ue.valid(timeline) and ue.result(timeline, "IsPlaying") == true then
+            return ue.result(timeline, "IsReversing") == false
+        end
+        return ue.get(actor, "IsDoorOpen?")
+    end
+    local closed = ue.get(actor, "gate_closed")
+    if type(closed) == "boolean" then return not closed end
+end
+
+local function apply_control(item, target)
+    local actor = item.actor
+    if item.door then
+        local timeline = ue.get(actor, "OpenDoor")
+        if not ue.valid(timeline) or not ue.call(timeline, target and "Play" or "Reverse") then return false end
+        return pcall(function() actor["IsDoorOpen?"] = target end)
+    end
+    return ue.call(actor, target and "open_gate_1" or "close_gate_1")
+end
+
+local function update_gate(id, item, remote, revision, now, active)
+    if not ue.valid(item.actor) then return end
+    local target = control_target(item)
+    if type(target) ~= "boolean" then return end
+    if active and item.target ~= nil and target ~= item.target then
+        event_version = event_version + 1
+        changes[id] = {event_version, target}
+        item.local_until = now + 1000
+        item.local_revision = revision
+    end
+    item.target = target
+    gate_values[id] = target
+    if remote == target or (revision ~= nil and revision ~= item.local_revision) then item.local_until = nil end
+    if type(remote) == "boolean" and target ~= remote and now >= (item.local_until or 0)
+        and now >= (item.retry_at or 0) then
+        if apply_control(item, remote) then
+            -- Both verified gate actions set the target flag immediately.
+            -- Record the applied target here so the next poll won't echo it.
+            item.target, gate_values[id] = remote, remote
+        else
+            item.retry_at = now + 1000
+        end
+    end
+end
+
+local function update_clock(state, now_wall)
+    if not belongs(clock) or type(state.game_time_sec) ~= "number" or type(state.received_ms) ~= "number"
+        or now_wall - state.received_ms > 2500 then return end
+    local span = ue.get(clock, "Current Time")
+    local ticks = ue.get(span, "Ticks")
+    if type(ticks) ~= "number" then return end
+    local seconds = state.game_time_sec + math.max(0, math.min(0.75, (now_wall - state.received_ms) / 1000))
+    local target = math.floor(seconds % 86400 * 1e7)
+    if math.abs((target - ticks + 43200 * 1e7) % (86400 * 1e7) - 43200 * 1e7) >= 2 * 1e7 then
+        pcall(function() span.Ticks = target end)
+        ue.call(clock, "denni_doba_to_skyboxes")
+    end
+    if type(state.metro_open) == "boolean" and ue.get(clock, "isMetroOpen?") ~= state.metro_open then
+        pcall(function() clock["isMetroOpen?"] = state.metro_open end)
+    end
+end
+
+local function fields(values, format)
+    local parts = {}
+    for key, value in pairs(values) do parts[#parts + 1] = string.format('"%s":%s', key, format(value)) end
+    table.sort(parts)
+    return "{" .. table.concat(parts, ",") .. "}"
+end
+
+function sync.tick(world, payload, now, now_wall)
+    local key = ue.key(world)
+    if key ~= world_key then sync.reset(); world_key = key end
+    local authority = payload.world_authority == true
+    local state = type(payload.world) == "table" and payload.world or {}
+    if not authority and type(state.world_id) ~= "string" then
+        if next_discovery ~= 0 then sync.reset(); world_key = key end
+        return
+    end
+    if now >= next_discovery then discover(world); next_discovery = now + 4000 end
+    if not level then return end
+    local matching = state.world_id == level
+    if (authority or matching) and now >= next_signals then
+        next_signals = now + 25
+        update_signals(not authority and matching and type(state.signals) == "table" and state.signals or nil)
+    end
+    if now >= next_controls then
+        next_controls = now + 75
+        local desired = matching and type(state.gates) == "table" and state.gates or {}
+        local revisions = matching and type(state.gate_revisions) == "table" and state.gate_revisions or {}
+        for id, item in pairs(gates) do update_gate(id, item, desired[id], revisions[id], now, authority or matching) end
+        if not authority and matching then update_clock(state, now_wall) end
+    end
+    if now >= next_export then
+        next_export = now + 125
+        share('"world_id":"' .. level .. '","signals":' .. fields(signal_values, tostring)
+            .. ',"gates":' .. fields(gate_values, tostring)
+            .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))
+    end
+end
+
+sync.reset()
+return sync

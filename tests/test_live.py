@@ -121,16 +121,18 @@ def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> No
         def read(self, address: int, length: int) -> bytes:
             if address == 916 and length == 16:
                 return struct.pack("<Qii", 5000, 3, 3)
+            if address == 5000 and length == 24:
+                return struct.pack("<QQQ", 1000, 1010, 1020)
             return b""
-
-        def u64(self, address: int) -> int | None:
-            return {5000: 1000, 5008: 1010, 5016: 1020}.get(address)
 
         def u8(self, address: int) -> int | None:
             return self.possession_flags.get(address, 0)
 
         def _train_world_position(self, _address: int, _props):
             return Vec3()
+
+        def _train_render_pose(self, _address: int, _props):
+            return Vec3(), Vec3()
 
         def _door_side_open(self, _address: int, _props, _side: str):
             return None
@@ -144,6 +146,26 @@ def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> No
     assert [vehicle.name for vehicle in by_actor] == ["CAB", "CAB", "WAGON"]
     assert [vehicle.possessed for vehicle in by_actor] == [False, True, False]
     assert [vehicle.possessed for vehicle in by_flag] == [False, True, False]
+
+
+def test_consist_pose_uses_visible_body_component_world_transform() -> None:
+    class Reader:
+        def u64(self, address):
+            assert address == 0x108
+            return 0x200
+
+        def _uobj(self, address):
+            assert address == 0x200
+            return {"class_name": "StaticMeshComponent"}
+
+        def read(self, address, size):
+            assert (address, size) == (0x3D0, 64)
+            return struct.pack("<8d", -0.00950057661271829, 0.008239432159979866,
+                               0.6575218382392346, 0.7533305270863543, -205119, 451717, 12179, 0)
+
+    position, rotation = LiveReader._train_render_pose(Reader(), 0x100, {"train": (8, 8)})
+    assert position == Vec3(-205119, 451717, 12179)
+    assert (round(rotation.x, 2), round(rotation.y, 2), round(rotation.z, 2)) == (-1.43, 82.23, 0.20)
 
 
 def test_usable_text_rejects_icon_garbage() -> None:

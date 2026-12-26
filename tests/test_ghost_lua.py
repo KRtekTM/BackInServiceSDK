@@ -13,7 +13,7 @@ def test_bisghost_lua_harness() -> None:
     root = Path(__file__).resolve().parents[1]
     for harness_name, expected in (
         ("ghost_harness.lua", "BisGhost harness passed"),
-        ("mixed_ghost_harness.lua", "BisGhost mixed-consist harness passed"),
+        ("ghost_motion_harness.lua", "BisGhost motion harness passed"),
     ):
         result = subprocess.run(
             [

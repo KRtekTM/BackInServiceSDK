@@ -141,6 +141,8 @@ class TrainTelemetry:
     spline_length_back: float | None = None
     wheel_distance_front: float | None = None
     wheel_distance_back: float | None = None
+    render_position: Vec3 = field(default_factory=Vec3)
+    render_rotation: Vec3 = field(default_factory=Vec3)
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "TrainTelemetry":
@@ -194,7 +196,7 @@ class TrainTelemetry:
             "spline_back_name",
         }
         for item in fields(cls):
-            if item.name in {"position", "rotation", "world_position"}:
+            if item.name in {"position", "rotation", "world_position", "render_position", "render_rotation"}:
                 setattr(train, item.name, Vec3.from_dict(raw.get(item.name)))
             elif item.name in bool_fields:
                 setattr(train, item.name, _as_bool(raw.get(item.name)))
@@ -223,6 +225,12 @@ class ConsistVehicle:
     map_lon: float | None = None
     map_lat: float | None = None
     rotation: Vec3 = field(default_factory=Vec3)
+    headlights_on: bool | None = None
+    saloon_light_on: bool | None = None
+    destination: str | None = None
+    route_code: str | None = None
+    render_position: Vec3 = field(default_factory=Vec3)
+    render_rotation: Vec3 = field(default_factory=Vec3)
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "ConsistVehicle":
@@ -240,6 +248,12 @@ class ConsistVehicle:
             map_lon=_as_float(raw.get("map_lon")),
             map_lat=_as_float(raw.get("map_lat")),
             rotation=Vec3.from_dict(raw.get("rotation")),
+            headlights_on=_as_bool(raw.get("headlights_on")),
+            saloon_light_on=_as_bool(raw.get("saloon_light_on")),
+            destination=_as_str(raw.get("destination")),
+            route_code=_as_str(raw.get("route_code")),
+            render_position=Vec3.from_dict(raw.get("render_position")),
+            render_rotation=Vec3.from_dict(raw.get("render_rotation")),
         )
 
 
@@ -348,6 +362,12 @@ class TelemetrySnapshot:
     player_name: str | None = None
     player_avatar: PlayerAvatarTelemetry = field(default_factory=PlayerAvatarTelemetry)
     notes: list[str] = field(default_factory=list)
+    multiplayer_train_owned: bool | None = None
+    avatar_timestamp_ms: int | None = None
+    world_id: str | None = None
+    signals: dict[str, int] = field(default_factory=dict)
+    gates: dict[str, bool] = field(default_factory=dict)
+    gate_changes: dict[str, list[int | bool]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -368,4 +388,10 @@ class TelemetrySnapshot:
             player_name=_as_str(payload.get("player_name")),
             player_avatar=PlayerAvatarTelemetry.from_dict(payload.get("player_avatar")),
             notes=[str(n) for n in (payload.get("notes") or [])],
+            multiplayer_train_owned=_as_bool(payload.get("multiplayer_train_owned")),
+            avatar_timestamp_ms=_as_int(payload.get("avatar_timestamp_ms")),
+            world_id=_as_str(payload.get("world_id")),
+            signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
+            gates=dict(payload["gates"]) if isinstance(payload.get("gates"), dict) else {},
+            gate_changes=dict(payload["gate_changes"]) if isinstance(payload.get("gate_changes"), dict) else {},
         )

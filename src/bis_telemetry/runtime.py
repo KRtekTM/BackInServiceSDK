@@ -8,10 +8,9 @@ import urllib.request
 from typing import Any
 
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, MP_SCHEMA
-from .ipc import RemotePipeServer
 from .install import inspect_install
 from .live import find_shipping_pid
-from .mp import MpRelay, MpSession
+from .mp import MP_GHOST_INTERVAL_S, GhostFeed, MpRelay, MpSession
 from .nickname import default_player_name
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, Ue4ssSource
@@ -67,9 +66,9 @@ class BridgeRuntime:
         self.source = None
         self.relay: MpRelay | None = None
         self.owns_relay = False
-        self.remote_pipe: RemotePipeServer | None = None
-        self._remote_pipe_stop = threading.Event()
-        self._remote_pipe_thread: threading.Thread | None = None
+        self._ghost_feed: GhostFeed | None = None
+        self._ghost_stop = threading.Event()
+        self._ghost_thread: threading.Thread | None = None
 
     @property
     def running(self) -> bool:
@@ -139,7 +138,7 @@ class BridgeRuntime:
         self.session = session
         self.source = reader_source
         if session is None and self.relay is not None:
-            self._start_relay_remote_pipe()
+            self._start_relay_ghost_feed()
         return kind
 
     def stop(self) -> None:
@@ -151,7 +150,7 @@ class BridgeRuntime:
         self.store = None
         self.session = None
         self.source = None
-        self._stop_relay_remote_pipe()
+        self._stop_relay_ghost_feed()
         if store:
             store.stop()
         if session:
@@ -173,51 +172,46 @@ class BridgeRuntime:
         self.relay = relay
         self.owns_relay = True
         if self.running and self.session is None:
-            self._start_relay_remote_pipe()
+            self._start_relay_ghost_feed()
 
     def stop_relay(self) -> None:
         relay = self.relay if self.owns_relay else None
         self.relay = None
         self.owns_relay = False
         if self.session is None:
-            self._stop_relay_remote_pipe()
+            self._stop_relay_ghost_feed()
         if relay:
             relay.stop()
 
-    def _start_relay_remote_pipe(self) -> None:
-        if self.remote_pipe is not None:
+    def _start_relay_ghost_feed(self) -> None:
+        if self._ghost_feed is not None:
             return
-        remote_pipe = RemotePipeServer()
-        remote_pipe.start()
-        self.remote_pipe = remote_pipe
-        self._remote_pipe_stop.clear()
-        self._remote_pipe_thread = threading.Thread(
+        self._ghost_feed = GhostFeed()
+        self._ghost_feed.start()
+        self._ghost_stop.clear()
+        self._ghost_thread = threading.Thread(
             target=self._publish_relay_remote_state,
             daemon=True,
         )
-        self._remote_pipe_thread.start()
+        self._ghost_thread.start()
 
-    def _stop_relay_remote_pipe(self) -> None:
-        self._remote_pipe_stop.set()
-        thread = self._remote_pipe_thread
-        self._remote_pipe_thread = None
+    def _stop_relay_ghost_feed(self) -> None:
+        self._ghost_stop.set()
+        thread = self._ghost_thread
+        self._ghost_thread = None
         if thread is not None:
-            thread.join(timeout=1.5)
-        remote_pipe = self.remote_pipe
-        self.remote_pipe = None
-        if remote_pipe is not None:
-            remote_pipe.stop()
+            thread.join()
+        if self._ghost_feed is not None:
+            self._ghost_feed.stop()
+            self._ghost_feed = None
 
     def _publish_relay_remote_state(self) -> None:
-        while not self._remote_pipe_stop.is_set():
-            remote_pipe = self.remote_pipe
-            if remote_pipe is None:
-                return
-            try:
-                remote_pipe.publish(self.mp_payload())
-            except Exception:  # noqa: BLE001
-                pass
-            self._remote_pipe_stop.wait(0.05)
+        while not self._ghost_stop.is_set():
+            relay, feed = self.relay, self._ghost_feed
+            if relay is None or feed is None:
+                break
+            feed.publish(relay.peer_states(), relay.world_state())
+            self._ghost_stop.wait(MP_GHOST_INTERVAL_S)
 
     @property
     def relay_running(self) -> bool:

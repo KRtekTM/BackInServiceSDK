@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import sys
 import time
@@ -10,8 +11,8 @@ from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_
 from .install import inspect_install, install_ue4ss, uninstall_ue4ss
 from .mp import MpRelay, MpSession
 from .nickname import default_player_name
-from .ipc import remote_pipe_name, telemetry_pipe_name
-from .paths import sdk_home
+from .ipc import telemetry_pipe_name
+from .paths import mp_remote_file, sdk_home
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, UdpSource, Ue4ssSource
 
@@ -51,7 +52,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     print(f"Dashboard:      http://{args.host}:{args.port}/", flush=True)
     if session:
         print(f"Multiplayer:    http://{args.host}:{args.port}/mp", flush=True)
-        print(f"Remote pipe:    {remote_pipe_name()}", flush=True)
+        print(f"Ghost feed:     {os.getenv('BIS_MP_REMOTE_PIPE') or mp_remote_file()}", flush=True)
         if args.mp:
             print(f"Relay:          {args.mp_host}:{args.mp_port}", flush=True)
         if args.mp_demo:
@@ -146,7 +147,7 @@ def cmd_paths(_args: argparse.Namespace) -> int:
     status = inspect_install()
     print(f"home: {sdk_home()}")
     print(f"telemetry pipe: {telemetry_pipe_name()}")
-    print(f"mp remote pipe: {remote_pipe_name()}")
+    print(f"mp ghost feed: {os.getenv('BIS_MP_REMOTE_PIPE') or mp_remote_file()}")
     print(f"game: {status.game_win64 or 'nenalezena'}")
     return 0
 

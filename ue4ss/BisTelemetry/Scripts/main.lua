@@ -4,6 +4,10 @@
 
 local SCHEMA = "bis.telemetry.v1"
 local INTERVAL_MS = 50
+local SHARED_WORLD = "BIS_SDK_MULTIPLAYER_WORLD"
+local telemetry_endpoint
+local cached_actors, cached_trains, cached_timetable, slow_ticks = {}, {}, {}, 0
+local last_owned_train
 
 local TRAIN_CLASSES = {
     "BP_Train_Master_TM_NewOVRDRW_V2_C",
@@ -308,16 +312,13 @@ local function find_first(class)
     return nil
 end
 
-local function player_location()
-    local controller = find_first("playerController_C")
-    if not valid(controller) then
-        return nil
-    end
-    local pawn = read_prop(controller, "AcknowledgedPawn") or read_prop(controller, "Pawn")
-    if not valid(pawn) then
-        return nil
-    end
-    return actor_world(pawn)
+local vec3_from, plausible_world, actor_world
+
+local function possessed_pawn(controller)
+    if not valid(controller) then return nil end
+    local pawn = read_prop(controller, "AcknowledgedPawn")
+    if not valid(pawn) then pawn = read_prop(controller, "Pawn") end
+    return valid(pawn) and pawn or nil
 end
 
 local function train_spline_world(train)
@@ -349,33 +350,27 @@ local function dist2(a, b)
     return dx * dx + dy * dy
 end
 
-local function pick_train()
-    local possessed = nil
+local function pick_train(pawn)
     local nearest = nil
     local nearest_d = nil
     local fallback = nil
-    local player = player_location()
-    for _, class in ipairs(TRAIN_CLASSES) do
-        local actors = find_all(class)
-        for _, actor in ipairs(actors) do
-            if valid(actor) then
-                if fallback == nil then
-                    fallback = actor
-                end
-                if as_bool(read_prop(actor, "isPossess?")) then
-                    possessed = actor
-                end
-                local world = train_spline_world(actor) or actor_world(actor)
-                local d = dist2(world, player)
-                if d ~= nil and (nearest_d == nil or d < nearest_d) then
-                    nearest = actor
-                    nearest_d = d
-                end
-            end
+    if valid(pawn) then
+        local class = class_name(pawn)
+        for _, candidate in ipairs(TRAIN_CLASSES) do
+            if class == candidate then last_owned_train = pawn; return pawn end
         end
     end
-    if possessed ~= nil then
-        return possessed
+    if valid(last_owned_train) then return last_owned_train end
+    local player = valid(pawn) and actor_world(pawn)
+    for _, actor in ipairs(cached_actors) do
+        if valid(actor) then
+            fallback = fallback or actor
+            if as_bool(read_prop(actor, "isPossess?")) then last_owned_train = actor; return actor end
+            local d = dist2(train_spline_world(actor) or actor_world(actor), player)
+            if d and (not nearest_d or d < nearest_d) then
+                nearest, nearest_d = actor, d
+            end
+        end
     end
     if nearest ~= nil and nearest_d ~= nil and nearest_d <= (250000.0 * 250000.0) then
         return nearest
@@ -428,7 +423,7 @@ local function actor_name(obj)
     end)
 end
 
-local function vec3_from(value)
+vec3_from = function(value)
     if value == nil then
         return nil
     end
@@ -441,11 +436,11 @@ local function vec3_from(value)
     return { x = x, y = y, z = z }
 end
 
-local function plausible_world(point)
+plausible_world = function(point)
     return point ~= nil and (math.abs(point.x) > 1000 or math.abs(point.y) > 1000)
 end
 
-local function actor_world(actor)
+actor_world = function(actor)
     local loc = try_call(function()
         if actor.K2_GetActorLocation then
             return actor:K2_GetActorLocation()
@@ -469,13 +464,7 @@ local function actor_world(actor)
     return nil
 end
 
-local function actor_rotation(actor)
-    local rot = try_call(function()
-        if actor.K2_GetActorRotation then
-            return actor:K2_GetActorRotation()
-        end
-        return nil
-    end)
+local function rotation_from(rot)
     local x = rot and as_number(try_call(function() return rot.Pitch or rot.pitch or rot.X end)) or nil
     local y = rot and as_number(try_call(function() return rot.Yaw or rot.yaw or rot.Y end)) or nil
     local z = rot and as_number(try_call(function() return rot.Roll or rot.roll or rot.Z end)) or nil
@@ -485,12 +474,11 @@ local function actor_rotation(actor)
     return { x = x or 0, y = y or 0, z = z or 0 }
 end
 
-local function read_player_avatar()
-    local controller = find_first("playerController_C")
-    if not valid(controller) then
-        return nil
-    end
-    local pawn = read_prop(controller, "AcknowledgedPawn") or read_prop(controller, "Pawn")
+local function actor_rotation(actor)
+    return rotation_from(try_call(function() return actor:K2_GetActorRotation() end))
+end
+
+local function read_player_avatar(pawn)
     if not valid(pawn) then
         return nil
     end
@@ -583,6 +571,14 @@ local function read_train(train)
             z = as_number(try_call(function() return rotation.Roll or rotation.roll or rotation.Z end)),
         }
     end
+    local body = read_prop(train, "train")
+    if valid(body) then
+        data.render_position = vec3_from(try_call(function() return body:K2_GetComponentLocation() end))
+        data.render_rotation = rotation_from(try_call(function() return body:K2_GetComponentRotation() end))
+    else
+        data.render_position = actor_world(train)
+        data.render_rotation = actor_rotation(train)
+    end
     return data
 end
 
@@ -590,23 +586,17 @@ local function read_all_trains(possessed)
     local trains = {}
     local possessed_name = valid(possessed) and actor_name(possessed) or nil
     local seen = {}
-    for _, class in ipairs(TRAIN_CLASSES) do
-        for _, actor in ipairs(find_all(class)) do
-            if valid(actor) then
-                local name = actor_name(actor) or class
-                if not seen[name] then
-                    seen[name] = true
-                    local speed = as_number(read_prop(actor, "Speed"))
-                    trains[#trains + 1] = {
-                        class_name = class_name(actor),
-                        name = actor_name(actor),
-                        possessed = possessed_name ~= nil and actor_name(actor) == possessed_name,
-                        destination = as_text(read_prop(actor, "Destinace")),
-                        speed = speed ~= nil and (speed * 0.036) or nil,
-                        world_position = actor_world(actor),
-                    }
-                end
-            end
+    for _, actor in ipairs(cached_actors) do
+        local name = valid(actor) and actor_name(actor)
+        if name and not seen[name] then
+            seen[name] = true
+            local speed = as_number(read_prop(actor, "Speed"))
+            trains[#trains + 1] = {
+                class_name = class_name(actor), name = name, possessed = name == possessed_name,
+                destination = as_text(read_prop(actor, "Destinace")),
+                speed = speed and (speed * 0.036) or nil,
+                world_position = actor_world(actor),
+            }
         end
     end
     return trains
@@ -641,31 +631,41 @@ local function read_clock(actor)
 end
 
 local function write_snapshot(payload)
-    local file = io.open(telemetry_pipe(), "wb")
+    local file = io.open(telemetry_endpoint, "wb")
     if file == nil then
         return false
     end
-    file:write(encode(payload))
+    local text = encode(payload)
+    if ModRef then
+        local world = try_call(function() return ModRef:GetSharedVariable(SHARED_WORLD) end)
+        if type(world) == "string" and world ~= "" then text = text:sub(1, -2) .. "," .. world .. "}" end
+    end
+    file:write(text)
     file:close()
     return true
 end
 
-local function read_player_name()
-    local controller = find_first("playerController_C")
-    if not valid(controller) then
-        return nil
-    end
-    return as_text(read_prop(controller, "player_name"))
-end
-
 local function snapshot()
     local notes = {}
-    local train = pick_train()
+    if slow_ticks == 0 then
+        cached_actors = {}
+        for _, class in ipairs(TRAIN_CLASSES) do
+            for _, actor in ipairs(find_all(class)) do cached_actors[#cached_actors + 1] = actor end
+        end
+    end
+    local controller = find_first("playerController_C")
+    local pawn = possessed_pawn(controller)
+    local train = pick_train(pawn)
     local timetable = find_first("timetable_C")
     local clock = find_first("GLOBAL_TIME_C")
-    local player_name = read_player_name()
-    local player_avatar = read_player_avatar()
+    local player_name = valid(controller) and as_text(read_prop(controller, "player_name")) or nil
+    local player_avatar = read_player_avatar(pawn)
     local connected = valid(train) or valid(timetable) or valid(clock)
+    if slow_ticks == 0 then
+        cached_trains = read_all_trains(train)
+        cached_timetable = read_timetable(timetable)
+    end
+    slow_ticks = (slow_ticks + 1) % 8
     if not valid(train) then
         notes[#notes + 1] = "No possessed or matching train actor found."
     end
@@ -682,10 +682,12 @@ local function snapshot()
         timestamp_ms = math.floor(os.time() * 1000),
         connected = connected,
         train = valid(train) and read_train(train) or {},
+        multiplayer_train_owned = valid(last_owned_train),
+        train_actor_address = valid(train) and try_call(function() return train:GetAddress() end) or 0,
         -- Reading the Vagons TArray from Lua crashes UE4SS; Python fills consist from live memory.
         consist = {},
-        trains = read_all_trains(train),
-        timetable = read_timetable(timetable),
+        trains = connected and cached_trains or {},
+        timetable = valid(timetable) and cached_timetable or {},
         clock = read_clock(clock),
         player_name = player_name,
         player_avatar = player_avatar,
@@ -710,6 +712,11 @@ local function tick()
     write_snapshot(payload)
 end
 
-print("[BisTelemetry] streaming " .. telemetry_pipe())
+telemetry_endpoint = telemetry_pipe()
+if RegisterLoadMapPreHook then RegisterLoadMapPreHook(function()
+    cached_actors, cached_trains, cached_timetable, slow_ticks = {}, {}, {}, 0
+    last_owned_train = nil
+end) end
+print("[BisTelemetry] streaming " .. telemetry_endpoint)
 -- LoopAsync + ExecuteInGameThread is unsafe around focus changes and GC.
 LoopInGameThreadWithDelay(INTERVAL_MS, tick)

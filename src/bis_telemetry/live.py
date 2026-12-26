@@ -29,6 +29,8 @@ MEM_COMMIT = 0x1000
 PAGE_GUARD = 0x100
 SHIPPING_EXE = "backinservice-win64-shipping.exe"
 FNAME_POOL_RVA = 0x8856948
+# Back in Service build 25714832, UE 5.5.4: FTransform3d on USceneComponent.
+COMPONENT_TO_WORLD_OFFSET = 0x1D0
 TRAIN_CLASSES = {
     "BP_Train_8171_C",
     "BP_Train_8172_C",
@@ -335,11 +337,17 @@ class LiveReader:
         with self._lock:
             return self._snapshot()
 
+    def snapshot_for_train(self, address: int) -> TelemetrySnapshot:
+        # UE4SS already found the local actor. Only read its consist here;
+        # refreshing the full process inventory can take several seconds.
+        with self._lock:
+            return self._snapshot(train_address=address)
+
     def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
         with self._lock:
             return self._world_on_spline(spline_name, distance)
 
-    def _snapshot(self) -> TelemetrySnapshot:
+    def _snapshot(self, train_address: int | None = None) -> TelemetrySnapshot:
         now_ms = int(time.time() * 1000)
         try:
             self._ensure_attached()
@@ -362,18 +370,25 @@ class LiveReader:
             )
         try:
             self._refresh_names_if_needed()
+            if train_address is not None:
+                train = self._read_train_actor(train_address)
+                timestamp = int(time.time() * 1000)
+                consist = self._read_consist(train_address, train_address if train.possessed else 0) if train.class_name else []
+                return TelemetrySnapshot(schema="bis.telemetry.v1", source="live", timestamp_ms=timestamp,
+                                         connected=train.class_name is not None, train=train, consist=consist)
             self._ensure_objects()
             pawn = self._possessed_pawn()
             train_actor = self._local_train_actor(pawn)
             train = self._read_train_actor(train_actor) if train_actor else TrainTelemetry()
             possessed_train = pawn if self._is_train_actor(pawn) else 0
-            trains = self._read_all_trains(possessed_train)
+            now_ms = int(time.time() * 1000)
             consist = self._read_consist(train_actor, possessed_actor=possessed_train) if train_actor else []
+            player_avatar = self._read_player_avatar(pawn)
+            trains = self._read_all_trains(possessed_train)
             hud = self._read_hud(train_actor) if train_actor else HudTelemetry()
             clock = self._read_clock()
             timetable = self._read_timetable(train)
             player_name = self._read_player_name()
-            player_avatar = self._read_player_avatar(pawn)
             notes = [
                 "Rychlosti speed/current_speed/absolute_speed/speedometer/desired_speed/positive_speed jsou v km/h; speed_cm_s je surová hodnota Speed.",
                 "Poloha je z train_location; u zadní kabiny se XY srovná podle vozů soupravy.",
@@ -647,7 +662,7 @@ class LiveReader:
             and time.time() - self.last_scan < 15.0
         ):
             return
-        if time.time() - self.last_scan < 2.0 and self.last_scan and pc_ok and clock_ok:
+        if self.last_scan and time.time() - self.last_scan < 2.0:
             return
         wanted = {}
         for name in SCAN_CLASSES:
@@ -700,37 +715,47 @@ class LiveReader:
         parsed = self._uobj(actor) if actor else None
         return bool(parsed and parsed.get("class_name") in TRAIN_CLASSES | WAGON_CLASSES)
 
+    def _root_pose(self, actor: int, props: dict[str, tuple[int, int]], *, unattached: bool = False) -> tuple[Vec3, Vec3]:
+        if "RootComponent" not in props:
+            return Vec3(), Vec3()
+        root = self.u64(actor + props["RootComponent"][0])
+        root_obj = self._uobj(root) if root else None
+        if not root_obj:
+            return Vec3(), Vec3()
+        rprops = self._class_props(root_obj["class_ptr"])
+        if unattached and ("AttachParent" not in rprops or self.u64(root + rprops["AttachParent"][0])):
+            return Vec3(), Vec3()
+        location = self._vec3(root + rprops["RelativeLocation"][0]) if "RelativeLocation" in rprops else Vec3()
+        rotation = self._vec3(root + rprops["RelativeRotation"][0]) if "RelativeRotation" in rprops else Vec3()
+        return location, rotation
+
     def _actor_location(self, actor: int) -> Vec3:
         parsed = self._uobj(actor) if actor else None
         if not parsed:
             return Vec3()
-        props = self._class_props(parsed["class_ptr"])
-        if "RootComponent" not in props:
-            return Vec3()
-        root = self.u64(actor + props["RootComponent"][0])
-        root_obj = self._uobj(root) if root else None
-        if not root_obj:
-            return Vec3()
-        rprops = self._class_props(root_obj["class_ptr"])
-        if "RelativeLocation" not in rprops:
-            return Vec3()
-        return self._vec3(root + rprops["RelativeLocation"][0])
+        return self._root_pose(actor, self._class_props(parsed["class_ptr"]))[0]
 
-    def _actor_rotation(self, actor: int) -> Vec3:
-        parsed = self._uobj(actor) if actor else None
-        if not parsed:
-            return Vec3()
-        props = self._class_props(parsed["class_ptr"])
-        if "RootComponent" not in props:
-            return Vec3()
-        root = self.u64(actor + props["RootComponent"][0])
-        root_obj = self._uobj(root) if root else None
-        if not root_obj:
-            return Vec3()
-        rprops = self._class_props(root_obj["class_ptr"])
-        if "RelativeRotation" not in rprops:
-            return Vec3()
-        return self._vec3(root + rprops["RelativeRotation"][0])
+    def _train_render_pose(self, actor: int, props: dict[str, tuple[int, int]]) -> tuple[Vec3, Vec3]:
+        body_property = props.get("train")
+        if body_property is None:
+            return self._root_pose(actor, props, unattached=True)
+        body = self.u64(actor + body_property[0])
+        component = self._uobj(body) if body else None
+        if not component or component.get("class_name") != "StaticMeshComponent":
+            return Vec3(), Vec3()
+        data = self.read(body + COMPONENT_TO_WORLD_OFFSET, 64)
+        if len(data) != 64:
+            return Vec3(), Vec3()
+        x, y, z, w, px, py, pz, _ = struct.unpack("<8d", data)
+        norm = x*x + y*y + z*z + w*w
+        if not 0.99 < norm < 1.01 or not all(abs(value) < 1e7 for value in (px, py, pz)):
+            return Vec3(), Vec3()
+        # FQuat::Rotator uses the Unreal pitch/roll signs. The subway geometry
+        # stays far from the pitch singularity.
+        pitch = math.asin(max(-1.0, min(1.0, 2.0 * (z*x - w*y))))
+        yaw = math.atan2(2.0 * (w*z + x*y), 1.0 - 2.0 * (y*y + z*z))
+        roll = math.atan2(-2.0 * (w*x + y*z), 1.0 - 2.0 * (x*x + y*y))
+        return Vec3(px, py, pz), Vec3(math.degrees(pitch), math.degrees(yaw), math.degrees(roll))
 
     def _plausible_world(self, point: Vec3) -> bool:
         return point.x is not None and point.y is not None and (abs(point.x) > 1000 or abs(point.y) > 1000)
@@ -753,7 +778,7 @@ class LiveReader:
             return PlayerAvatarTelemetry()
         props = self._class_props(parsed["class_ptr"])
         class_name = parsed.get("class_name")
-        is_train = self._is_train_actor(pawn)
+        is_train = class_name in TRAIN_CLASSES | WAGON_CLASSES
         if is_train:
             mode = "cab"
         elif class_name == "BP_FirstPersonCharacter_C":
@@ -761,11 +786,9 @@ class LiveReader:
         else:
             mode = "unknown"
 
-        position = self._player_location(pawn)
-        if is_train:
-            rotation = self._read_train_actor(pawn).rotation
-        else:
-            rotation = self._actor_rotation(pawn)
+        position, rotation = self._root_pose(pawn, props, unattached=True)
+        if position.x is None:
+            position = self._player_location(pawn)
 
         in_train = None
         sitting = None
@@ -923,6 +946,7 @@ class LiveReader:
             )
         if "train_location" in tprops:
             train.position = self._aligned_location(pawn, tprops)
+        train.render_position, train.render_rotation = self._train_render_pose(pawn, tprops)
         world = self._train_world_position(pawn, tprops)
         if world.x is not None and world.y is not None:
             train.world_position = world
@@ -999,15 +1023,18 @@ class LiveReader:
         ptr, num, _maximum = struct.unpack("<Qii", raw)
         if not ptr or num <= 0 or num > 16:
             return []
+        addresses = self.read(ptr, num * 8)
+        if len(addresses) != num * 8:
+            return []
         vehicles: list[ConsistVehicle] = []
         possessed_index: int | None = None
-        for index in range(num):
-            addr = self.u64(ptr + index * 8)
+        for (addr,) in struct.iter_unpack("<Q", addresses):
             item = self._uobj(addr) if addr else None
             if not item:
                 continue
             vehicle = ConsistVehicle(name=item["name"], class_name=item["class_name"])
             props = self._class_props(item["class_ptr"])
+            vehicle.render_position, vehicle.render_rotation = self._train_render_pose(addr, props)
             if "train_location" in props:
                 vehicle.position = self._aligned_location(addr, props)
             vehicle.world_position = self._train_world_position(addr, props)
@@ -1017,6 +1044,20 @@ class LiveReader:
                     break
             vehicle.left_door_open = self._door_side_open(addr, props, "doors_leve")
             vehicle.right_door_open = self._door_side_open(addr, props, "doors_prave")
+            if "Destinace" in props:
+                vehicle.destination = self._ftext_value(addr + props["Destinace"][0])
+            if "Poradove_cislo" in props:
+                sign = self.u64(addr + props["Poradove_cislo"][0])
+                sign_object = self._uobj(sign) if sign else None
+                if sign_object and sign_object["class_name"] == "TextRenderComponent":
+                    sign_props = self._class_props(sign_object["class_ptr"])
+                    if "Text" in sign_props:
+                        vehicle.route_code = self._ftext_value(sign + sign_props["Text"][0])
+            for property_name, field in (("isHeadLight_ON?", "headlights_on"), ("saloon_light_ON?", "saloon_light_on")):
+                if property_name in props:
+                    enabled = self.u8(addr + props[property_name][0])
+                    if enabled is not None:
+                        setattr(vehicle, field, bool(enabled))
             if vehicle.left_door_open is None and "IsLeftDoorOpen?" in props:
                 raw_left = self.u8(addr + props["IsLeftDoorOpen?"][0])
                 vehicle.left_door_open = None if raw_left is None else bool(raw_left)
@@ -1396,6 +1437,9 @@ class LiveSource:
         from .nickname import attach_player_name
 
         return attach_player_name(self._reader.snapshot())
+
+    def read_train(self, address: int) -> TelemetrySnapshot:
+        return self._reader.snapshot_for_train(address)
 
     def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
         return self._reader.world_on_spline(spline_name, distance)
