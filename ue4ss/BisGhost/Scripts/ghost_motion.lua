@@ -55,6 +55,14 @@ local function boolean(first, fallback)
     if type(fallback) == "boolean" then return fallback end
 end
 
+local function names(list)
+    local out = {}
+    for _, name in ipairs(type(list) == "table" and list or {}) do
+        if type(name) == "string" then out[name] = true end
+    end
+    return out
+end
+
 function motion.consist(peer)
     local train = type(peer.train) == "table" and peer.train or {}
     local raw = type(peer.consist) == "table" and peer.consist or {}
@@ -110,6 +118,7 @@ function motion.consist(peer)
             cab_light = raw_car.cab_light_on == true,
             left_door = boolean(raw_car.left_door_open, train.left_door_open),
             right_door = boolean(raw_car.right_door_open, train.right_door_open),
+            open_doors = names(raw_car.open_doors),
             destination = text(raw_car.destination) or text(train.destination),
             code = text(raw_car.route_code) or text(train.route_code),
             number = text(raw_car.vehicle_number),

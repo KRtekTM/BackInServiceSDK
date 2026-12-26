@@ -101,6 +101,7 @@ def consist_vehicle_state(item: ConsistVehicle) -> dict[str, Any]:
         "possessed": item.possessed,
         "left_door_open": item.left_door_open,
         "right_door_open": item.right_door_open,
+        "open_doors": item.open_doors,
         "headlights_on": item.headlights_on,
         "headlight_state": item.headlight_state,
         "tail_lights_on": item.tail_lights_on,
@@ -287,7 +288,7 @@ _CAR_STATIC_KEYS = ("name", "class_name", "role", "train_type", "possessed", "de
 _CAR_DYNAMIC_KEYS = (
     "position", "world_position", "map_lon", "map_lat", "rotation", "render_position", "render_rotation",
     "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on", "saloon_light_on",
-    "cab_light_on",
+    "cab_light_on", "open_doors",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
 _PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride")
@@ -832,7 +833,7 @@ class GhostFeed:
             render_peer["consist"] = [
                 self._pose(car, ("class_name", "name", "role", "possessed",
                             "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on",
-                            "saloon_light_on", "cab_light_on", "destination", "route_code", "vehicle_number"))
+                            "saloon_light_on", "cab_light_on", "open_doors", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
             render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "world_position", "rotation"))

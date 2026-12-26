@@ -68,6 +68,22 @@ def test_extract_local_state_includes_player_avatar() -> None:
     assert avatar["rotation"]["y"] == 90.0
 
 
+def test_hand_operated_doors_travel_with_the_moving_state() -> None:
+    snapshot = mock_snapshot(now=1_700_000_000.0)
+    packer = StatePacker()
+    packer.pack(extract_local_state(snapshot, "a", "Adam"))
+    base = expand_state(json.loads(json.dumps(StatePacker().pack(extract_local_state(snapshot, "a", "Adam")))))
+    snapshot.consist[0].open_doors = ["driver", "back"]
+    state = extract_local_state(snapshot, "a", "Adam")
+    wire = expand_state(json.loads(json.dumps(packer.pack(make_dynamic_state(state)))))
+    merged = merge_peer_state(base, wire)
+    assert merged["consist"][0]["open_doors"] == ["driver", "back"]
+    assert not merged["consist"][1].get("open_doors")
+    snapshot.consist[0].open_doors = []
+    wire = expand_state(json.loads(json.dumps(packer.pack(make_dynamic_state(extract_local_state(snapshot, "a", "Adam"))))))
+    assert merge_peer_state(merged, wire)["consist"][0]["open_doors"] == []
+
+
 def test_player_stats_reach_the_player_list_and_older_players_have_none() -> None:
     snapshot = mock_snapshot(now=1_700_000_000.0)
     snapshot.world_id, snapshot.player_stats = "Metromap_03_23", {"level": 0, "experience": 71946, "money": 3677}

@@ -47,6 +47,17 @@ local SWITCHES = {
     },
     ["8171_trojsvetlo"] = {{slot = 0, field = "never", parameter = "trojsvetlo", material = "8171_KastleNewTex"}},
 }
+-- Doors opened by hand turn around the origin of their leaf: the name the
+-- sender uses, how far they turn, and the yaw of the closed leaf.
+local SWING_DOORS = {
+    bp_door_inner = {name = "driver", angle = 90, closed = 0},
+    door_front_front_bp1 = {name = "front", angle = -80, closed = 0},
+    door_back_vagon_bp2 = {name = "back", angle = -79, closed = 180},
+    door_back_vagon_bp3 = {name = "back_2", angle = -79, closed = 180},
+    door_interior = {name = "cab", angle = 90, closed = 0},
+}
+local SWING_NAMES = {"driver", "front", "back", "back_2", "cab"}
+local SWING_MS = 1000
 local DESTINATION_BOARD = "door_front_front_BP1"
 -- TextRenderComponent draws only fonts with a pre-baked atlas. The game ships
 -- one with Czech letters, but it lacks some capitals and most punctuation.
@@ -161,6 +172,10 @@ local function mesh_part(component, relative, scale, component_name, door)
         part.middle = relative.point.x + ((tonumber(ue.get(center, "X")) or 0) * scale.x * math.cos(yaw)
             - (tonumber(ue.get(center, "Y")) or 0) * scale.y * math.sin(yaw))
         door.leaves[#door.leaves + 1] = part
+        part.shifted = door.shifted and door.shifted(component_name:find("doorleft", 1, true) and "Left" or "Right") or 0
+    elseif door and door.swing then
+        door.parts[#door.parts + 1] = part
+        if component_name == "door_front_driver" then door.hinge = relative.point end
     end
     return part
 end
@@ -173,7 +188,51 @@ local function queue_actor(task, actor, depth, door)
     task.actors[#task.actors + 1] = {actor = actor, depth = depth, door = door, index = 1}
 end
 
+-- The pose turned around a vertical hinge.
+local function turned(pose, hinge, angle)
+    local yaw, dx, dy = math.rad(angle), pose.point.x - hinge.x, pose.point.y - hinge.y
+    return {point = {x = hinge.x + dx * math.cos(yaw) - dy * math.sin(yaw),
+            y = hinge.y + dx * math.sin(yaw) + dy * math.cos(yaw), z = pose.point.z},
+        rotation = {pitch = pose.rotation.pitch, yaw = pose.rotation.yaw + angle, roll = pose.rotation.roll}}
+end
+
+local function swing_door(name, class, actor)
+    local swing = SWING_DOORS[name]
+    if not swing then return nil end
+    -- The driver's door of the 81-71 has its hinge on the other side.
+    local angle = name == "bp_door_inner" and class:find("8171", 1, true) and -swing.angle or swing.angle
+    local leaf = actor and ue.get(actor, "door_front_driver")
+    local yaw = ue.valid(leaf) and tonumber(ue.get(ue.get(leaf, "RelativeRotation"), "Yaw"))
+    -- The vehicle that serves as the template may stand with the door open.
+    return {name = swing.name, angle = angle, turned = yaw and motion.angle_delta(yaw, swing.closed) or 0}
+end
+
+-- How far each leaf of an open passenger door slides, measured in the game.
+local function door_travel(class)
+    return class:find("BP_Train_8", 1, true) and 67 or 63.4
+end
+
+-- How far a leaf of a passenger door stands from its closed place. "isOpen?"
+-- of the door stays false even while it is open.
+local function leaf_shift(actor)
+    return function(side)
+        local leaf = ue.get(actor, "Door" .. side)
+        local at = ue.valid(leaf) and motion.point(ue.get(leaf, "RelativeLocation"))
+        -- Only the 81-71 remembers the place; the leaves of the Ečs start at zero.
+        local closed = motion.point(ue.get(actor, "door" .. side .. "_default_loc")) or origin
+        return at and math.sqrt(motion.distance_squared(at, closed)) or 0
+    end
+end
+
 local function finish_door(group)
+    if group and group.swing and group.hinge then
+        group.swing.hinge = group.hinge
+        for _, part in ipairs(group.parts) do
+            part.pose = turned(part.pose, group.hinge, -group.swing.turned)
+            part.swing = group.swing
+        end
+        return
+    end
     if not group or #group.leaves ~= 2 then return end
     local first, last = group.leaves[1], group.leaves[2]
     if first.middle > last.middle then first, last = last, first end
@@ -181,8 +240,8 @@ local function finish_door(group)
     for _, part in ipairs(group.leaves) do
         part.door = (group.name:find("prave", 1, true) or (not group.name:find("leve", 1, true) and y > 0))
             and "right_door" or "left_door"
-        part.travel = part == first and -46 or 46
-        if group.open then part.pose.point.x = part.pose.point.x - part.travel end
+        part.travel = part == first and -group.travel or group.travel
+        part.pose.point.x = part.pose.point.x - (part == first and -part.shifted or part.shifted)
         part.score = part.score + 180
     end
 end
@@ -205,6 +264,7 @@ local function collect_parts(task, anchor)
             row.index = row.index + 1
         else
             finish_door(row.door)
+            if row.door and row.door.swing then task.swings[row.door.name] = row.door.swing end
             for _, child_component in ipairs(ue.valid(actor) and ue.components(actor, "ChildActorComponent") or {}) do
                 local child = ue.get(child_component, "ChildActor")
                 if ue.valid(child) then
@@ -213,13 +273,14 @@ local function collect_parts(task, anchor)
                         local name = (ue.name(child_component) or class):lower()
                         local door = nil
                         if name:find("door_double", 1, true) then
-                            door = {name = name, leaves = {}, open = ue.get(child, "isOpen?") == true}
+                            door = {name = name, leaves = {}, travel = door_travel(task.class), shifted = leaf_shift(child)}
                         elseif name:find("front", 1, true) or name:find("back", 1, true)
                             or name:find("inner", 1, true) or name:find("interior", 1, true) then
                             -- Cab/front-transition doors use their own actors, not the
                             -- double-wing passenger doors. A priority marker makes
                             -- mesh_part keep all of their real mesh components.
-                            door = {name = name, leaves = {}, open = false, priority = true}
+                            door = {name = name, leaves = {}, parts = {}, priority = true,
+                                swing = swing_door(name, task.class, child)}
                         end
                         queue_actor(task, child, row.depth + 1, door)
                     end
@@ -279,7 +340,7 @@ local function lamp(source, pose, scale, name, ecs)
         glow = ecs and name:find("obrysove", 1, true) and 5 or nil}
 end
 
-local function make_model(selected, part_for, class)
+local function make_model(selected, part_for, class, swings)
     local extras = {}
     -- Lamps first: they are what the driver ahead or behind must see.
     for _, name in ipairs(LAMP_ORDER) do
@@ -292,7 +353,13 @@ local function make_model(selected, part_for, class)
     for _, item in ipairs({{"Poradove_cislo", "code", 28000}, {DESTINATION_BOARD .. "/TextRender", "destination", 28000},
         {"VEVC_front", "number", 10000}, {"VEVC_inside", "number", 2500}}) do
         local source, pose, scale = part_for(item[1])
-        if pose then extras[#extras + 1] = sign(source, pose, scale, item[2], item[3]) end
+        local swing = swings[(item[1]:match("^(.-)/") or ""):lower()]
+        if pose then
+            if swing and swing.hinge then pose = turned(pose, swing.hinge, -swing.turned) end
+            local extra = sign(source, pose, scale, item[2], item[3])
+            extra.swing = swing and swing.hinge and swing or nil
+            extras[#extras + 1] = extra
+        end
     end
     for _, definition in ipairs(LIGHTS) do
         local source, pose = part_for(definition[1])
@@ -350,7 +417,7 @@ local function start_blueprint(class, role)
     if not ue.valid(script) then return nil end
     -- These are cooked component templates, not actors. Reading them never
     -- constructs a train Blueprint or runs its gameplay events.
-    local task = {nodes = {}, parts = {}, details = {}, doors = {}, cursor = 1, material_index = 1}
+    local task = {nodes = {}, parts = {}, details = {}, doors = {}, swings = {}, class = class, cursor = 1, material_index = 1}
     blueprint_rows(task, ue.get(script, "RootNodes"), identity, 0, nil, true)
     for _, row in ipairs(task.nodes) do
         if row.key == "train" then task.anchor = template_pose(ue.get(row.node, "ComponentTemplate"), identity); break end
@@ -384,10 +451,12 @@ local function collect_blueprint(task)
                 if ue.valid(script) then
                     local door = nil
                     if row.key:find("door_double", 1, true) then
-                        door = {name = row.key, leaves = {}}
+                        door = {name = row.key, leaves = {}, travel = door_travel(task.class)}
                     elseif row.key:find("front", 1, true) or row.key:find("back", 1, true)
                         or row.key:find("inner", 1, true) or row.key:find("interior", 1, true) then
-                        door = {name = row.key, leaves = {}, priority = true}
+                        door = {name = row.key, leaves = {}, parts = {}, priority = true,
+                            swing = swing_door(row.key, task.class)}
+                        task.swings[row.key] = door.swing
                     end
                     if door then task.doors[#task.doors + 1] = door end
                     blueprint_rows(task, ue.get(script, "RootNodes"), frame, row.depth + 1, door)
@@ -446,7 +515,7 @@ function train.build_template(now)
             return
         end
         if not worker.task then
-            worker.task = {actors = {}, seen = {}, parts = {}, actor_index = 1, material_index = 1}
+            worker.task = {class = ue.class_name(actor) or "", actors = {}, seen = {}, parts = {}, swings = {}, actor_index = 1, material_index = 1}
             queue_actor(worker.task, actor, 0)
         end
         task = worker.task
@@ -480,7 +549,7 @@ function train.build_template(now)
         end
         task.material_index = last + 1
         if last < #task.selected then return end
-        if last > 0 then found = make_model(task.selected, part_for, worker.class) end
+        if last > 0 then found = make_model(task.selected, part_for, worker.class, task.swings) end
     end
     if found then
         ready[worker.key] = found
@@ -504,7 +573,7 @@ function train.create(world, pose, model)
         ue.destroy(actor)
         return nil
     end
-    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, switched = {},
+    return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, swinging = {}, swung = {}, switched = {},
         mesh_count = 0, collision = false, details_at = 0}
 end
 
@@ -582,6 +651,7 @@ function train.add_mesh(world, slot)
     slot.meshes[index] = {actor = actor, visible = true, door = part.door and part or nil}
     slot.mesh_count = index
     if slot.collision == true then set_actor_collision(actor, true) end
+    if part.swing then slot.swinging[#slot.swinging + 1] = {item = slot.meshes[index], part = part} end
     if part.door then slot.odds[#slot.odds + 1] = slot.meshes[index] end
     return true
 end
@@ -723,6 +793,29 @@ local function apply_switch(item, lit)
     return material ~= nil and ue.call(item.component, "SetMaterial", definition.slot, material)
 end
 
+local function swing_to(slot, item, pose, swing)
+    local amount = slot.swung[swing.name] or 0
+    if (item.open or 0) == amount then return end
+    local eased = amount * amount * (3 - 2 * amount)
+    ue.move_inside(item, turned(pose, swing.hinge, swing.angle * eased))
+    item.open = amount
+end
+
+local function swing_doors(slot, open, dt)
+    for _, name in ipairs(SWING_NAMES) do
+        local old = slot.swung[name] or 0
+        local target = open[name] and 1 or 0
+        if old ~= target then slot.swung[name] = math.max(old - dt / SWING_MS, math.min(old + dt / SWING_MS, target)) end
+    end
+    for _, row in ipairs(slot.swinging) do
+        if row.item.visible then swing_to(slot, row.item, row.part.pose, row.part.swing) end
+    end
+    for index, definition in ipairs(slot.model.extras) do
+        local item = definition.swing and slot.extras[index]
+        if item and item.visible then swing_to(slot, item, definition.pose, definition.swing) end
+    end
+end
+
 -- Doors move every frame. Lamps, lights and signs are compared a few times a
 -- second, which nobody sees and which matters with dozens of trains.
 function train.update_details(world, slot, details, distance, light, now, dt, budget)
@@ -740,6 +833,7 @@ function train.update_details(world, slot, details, distance, light, now, dt, bu
             end
         end
     end
+    swing_doors(slot, details.open_doors or {}, dt)
     if now < slot.details_at then return budget end
     local waiting = false
     for _, item in ipairs(slot.switched) do

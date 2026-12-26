@@ -143,6 +143,9 @@ def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> No
         def _door_side_open(self, _address: int, _props, _side: str):
             return None
 
+        def _swing_doors_open(self, _address: int, _props):
+            return None
+
     reader = Reader()
     reader.possession_flags = {1008: 1, 1018: 0, 1028: 0}
     by_actor = LiveReader._read_consist(reader, 900, possessed_actor=1010)
@@ -152,6 +155,34 @@ def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> No
     assert [vehicle.name for vehicle in by_actor] == ["CAB", "CAB", "WAGON"]
     assert [vehicle.possessed for vehicle in by_actor] == [False, True, False]
     assert [vehicle.possessed for vehicle in by_flag] == [False, True, False]
+
+
+def test_hand_operated_doors_are_open_from_the_start_of_the_swing() -> None:
+    class Reader:
+        # yaw of the leaf and direction of the swing (0 opens, 1 closes)
+        doors = {"BP_Door_Inner": (0.0, 0), "door_front_front_BP1": (-3.0, 0), "door_back_vagon_BP2": (101.0, 0),
+                 "door_back_vagon_BP3": (-180.0, 1), "door_interior": (60.0, 1)}
+        names = list(doors)
+
+        def u64(self, address):
+            return address + 0x1000
+
+        def u8(self, address):
+            return self.doors[self.names[(address & 0xFFF) // 16]][1]
+
+        def _uobj(self, address):
+            return {"class_ptr": address >> 12}
+
+        def _class_props(self, level):
+            return {1: {"ChildActor": (0, 8)}, 2: {"door_front_driver": (0, 8), "Timeline__Direction_0F28AC": (0, 1)},
+                    3: {"RelativeRotation": (0, 24)}}[level]
+
+        def _vec3(self, address):
+            return Vec3(0.0, self.doors[self.names[(address & 0xFFF) // 16]][0], 0.0)
+
+    props = {name: (index * 16, 8) for index, name in enumerate(Reader.names)}
+    assert LiveReader._swing_doors_open(Reader(), 0, props) == ["front", "back"]
+    assert LiveReader._swing_doors_open(Reader(), 0, {}) is None
 
 
 def test_consist_pose_uses_visible_body_component_world_transform() -> None:

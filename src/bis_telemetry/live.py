@@ -1156,6 +1156,7 @@ class LiveReader:
                     break
             vehicle.left_door_open = self._door_side_open(addr, props, "doors_leve")
             vehicle.right_door_open = self._door_side_open(addr, props, "doors_prave")
+            vehicle.open_doors = self._swing_doors_open(addr, props)
             if "Destinace" in props:
                 vehicle.destination = self._ftext_value(addr + props["Destinace"][0])
             if "Poradove_cislo" in props:
@@ -1435,6 +1436,36 @@ class LiveReader:
             return None
         return opened
 
+    def _swing_doors_open(self, actor: int, props: dict[str, tuple[int, int]]) -> list[str] | None:
+        """Names of the hand-operated doors that are open or just opening."""
+        opened: list[str] = []
+        known = False
+        for component_name, (name, closed_yaw) in SWING_DOOR_COMPONENTS.items():
+            component = self.u64(actor + props[component_name][0]) if component_name in props else None
+            parsed = self._uobj(component) if component else None
+            child_props = self._class_props(parsed["class_ptr"]) if parsed else {}
+            door = self.u64(component + child_props["ChildActor"][0]) if "ChildActor" in child_props else None
+            parsed = self._uobj(door) if door else None
+            if not parsed:
+                continue
+            door_props = self._class_props(parsed["class_ptr"])
+            direction = next((key for key in door_props if key.startswith("Timeline__Direction_")), None)
+            # The destination board of the 81-71 has the place of a door, but no hinge.
+            if direction is None or "door_front_driver" not in door_props:
+                continue
+            leaf = self.u64(door + door_props["door_front_driver"][0])
+            parsed = self._uobj(leaf) if leaf else None
+            leaf_props = self._class_props(parsed["class_ptr"]) if parsed else {}
+            yaw = self._vec3(leaf + leaf_props["RelativeRotation"][0]).y if "RelativeRotation" in leaf_props else None
+            if yaw is None:
+                continue
+            known = True
+            # "Door Is Open" changes only when the swing ends, a second late.
+            moved = abs((yaw - closed_yaw + 180) % 360 - 180) > 0.5
+            if moved and self.u8(door + door_props[direction][0]) == 0:
+                opened.append(name)
+        return opened if known else None
+
     def _aligned_location(self, actor: int, props: dict[str, tuple[int, int]]) -> Vec3:
         location = self._vec3(actor + props["train_location"][0])
         parsed = self._uobj(actor)
@@ -1538,6 +1569,16 @@ class LiveReader:
                 if len(data) == 8:
                     setattr(table, dest, format_timespan(struct.unpack("<q", data)[0]))
         return table
+
+
+# Component of the vehicle: (name of the door, yaw of its closed leaf).
+SWING_DOOR_COMPONENTS = {
+    "BP_Door_Inner": ("driver", 0.0),
+    "door_front_front_BP1": ("front", 0.0),
+    "door_back_vagon_BP2": ("back", 180.0),
+    "door_back_vagon_BP3": ("back_2", 180.0),
+    "door_interior": ("cab", 0.0),
+}
 
 
 class LiveSource:

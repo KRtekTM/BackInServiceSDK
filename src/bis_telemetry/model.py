@@ -211,6 +211,14 @@ class TrainTelemetry:
         return train
 
 
+# Doors a person opens by hand, from the driver's side door to the one between cars.
+SWING_DOORS = ("driver", "front", "back", "back_2", "cab")
+
+
+def _open_doors(value: Any) -> list[str] | None:
+    return [door for door in SWING_DOORS if door in value] if isinstance(value, (list, tuple)) else None
+
+
 @dataclass
 class ConsistVehicle:
     name: str | None = None
@@ -220,6 +228,7 @@ class ConsistVehicle:
     possessed: bool | None = None
     left_door_open: bool | None = None
     right_door_open: bool | None = None
+    open_doors: list[str] | None = None
     position: Vec3 = field(default_factory=Vec3)
     world_position: Vec3 = field(default_factory=Vec3)
     map_lon: float | None = None
@@ -247,6 +256,7 @@ class ConsistVehicle:
             possessed=_as_bool(raw.get("possessed")),
             left_door_open=_as_bool(raw.get("left_door_open")),
             right_door_open=_as_bool(raw.get("right_door_open")),
+            open_doors=_open_doors(raw.get("open_doors")),
             position=Vec3.from_dict(raw.get("position")),
             world_position=Vec3.from_dict(raw.get("world_position")),
             map_lon=_as_float(raw.get("map_lon")),

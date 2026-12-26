@@ -25,7 +25,7 @@ end
 local function component(name, location, fields)
     local item = object(name, fields)
     function item:K2_GetComponentLocation() return location end
-    function item:K2_GetComponentRotation() return angles() end
+    function item:K2_GetComponentRotation() return angles(self.yaw) end
     function item:K2_GetComponentScale() return vector(self.scale or 1, 1, 1) end
     function item:SetWorldSize(value) self.size = value end
     function item:SetIntensity(value) self.lit_intensity = value end
@@ -53,6 +53,31 @@ local function component(name, location, fields)
     return item
 end
 
+local function on_door(x, y)
+    -- The car that serves as the template stands with its front door open.
+    local turn = math.rad(-80)
+    return vector(10996 + x * math.cos(turn) - y * math.sin(turn), 50032 + x * math.sin(turn) + y * math.cos(turn))
+end
+
+local function front_door()
+    local function mesh(name)
+        local item = object(name)
+        function item:GetBounds() return {SphereRadius = 50} end
+        return item
+    end
+    local parts = {
+        component("door_front_driver", on_door(0, 0), {StaticMesh = mesh("FrontDoor"), yaw = -80, RelativeRotation = angles(-80)}),
+        component("kastle_driver_doorhandle", on_door(1, -55), {StaticMesh = mesh("FrontHandle"), yaw = -80}),
+    }
+    local door = object("Door", {door_front_driver = parts[1],
+        TextRender = component("Destination", on_door(-1, -32), {WorldSize = 3, yaw = -80})})
+    function door:K2_GetComponentsByClass(kind)
+        if kind.name ~= "StaticMeshComponent" then return {} end
+        return {{get = function() return parts[1] end}, {get = function() return parts[2] end}}
+    end
+    return door
+end
+
 local function source_car(name, wagon)
     local origin = vector(10000)
     local body_origin = vector(name:find("8171", 1, true) and 80000 or origin.X)
@@ -61,7 +86,7 @@ local function source_car(name, wagon)
     local shape = component("CollisionShape", origin, {StaticMesh = object("Cube")})
     local body = component("train", body_origin, {StaticMesh = asset})
     local source = object(name, {
-        ["isWagon?"] = wagon,
+        ["isWagon?"] = wagon == true,
         train = body,
         Poradove_cislo = component("RouteBoard", vector(body_origin.X + 800), {WorldSize = 26, scale = 0.5}),
         VEVC_front = component("CarNumber", vector(body_origin.X + 990), {WorldSize = 8}),
@@ -71,10 +96,14 @@ local function source_car(name, wagon)
         brzdove_svetlo = component("TailLamp", vector(body_origin.X + 1000), {StaticMesh = object("Sphere_Tail")}),
         svetlo_dopredu = component("Headlight", vector(body_origin.X + 900), {Intensity = 1000}),
     })
+    if wagon == "door" then source.door_front_front_BP1 = object("door_front_front_BP1", {ChildActor = front_door()}) end
     function source:K2_GetActorLocation() return origin end
     function source:K2_GetActorRotation() return angles() end
     function source:GetWorld() return world end
     function source:K2_GetComponentsByClass(kind)
+        if kind.name == "ChildActorComponent" and wagon == "door" then
+            return {{get = function() return self.door_front_front_BP1 end}}
+        end
         if kind.name ~= "StaticMeshComponent" then return {} end
         return {{get = function() return shape end}, {get = function() return body end}}
     end
@@ -82,7 +111,7 @@ local function source_car(name, wagon)
 end
 
 local ecs, cab, wagon = "BP_Train_Master_TM_NewOVRDRW_V2_C", "BP_Train_8171_C", "BP_Train_8171_vagon_C"
-source_car(ecs, false)
+source_car(ecs, "door")
 source_car(cab, false)
 -- The wagon class is present as a cooked Blueprint, but has no live actor.
 local function array(items)
@@ -129,6 +158,12 @@ function world:SpawnActor(kind, point, angle)
         self.point, self.angle = p, r
         return true
     end
+    function actor:K2_SetActorRelativeLocation(p, sweep, hit, teleport)
+        assert(sweep == false and type(hit) == "table" and teleport == true)
+        root.relative = p
+        return true
+    end
+    function actor:K2_SetActorRelativeRotation(r) root.turn = r.Yaw; return true end
     function actor:K2_DestroyActor() self.alive = false end
     function actor:SetActorHiddenInGame(hidden) self.hidden = hidden end
     function actor:SetActorEnableCollision(enabled) self.actor_collision = enabled end
@@ -197,10 +232,11 @@ local function pose(x)
     return string.format('"world_position":{"x":%.1f,"y":50000,"z":0},"rotation":{"x":0,"y":0,"z":0}', x)
 end
 
+local open_doors = "[]"
 local function car(class_name, role, x, owned)
     -- Plain actor names can be identical even when the vehicles are distinct.
-    return string.format('{"name":"wagon","class_name":"%s","role":"%s","possessed":%s,"headlight_state":%d,"tail_lights_on":%s,"vehicle_number":"1001","route_code":"31","destination":"Depo Hostivař",%s}',
-        class_name, role, tostring(owned), owned and 1 or 0, tostring(not owned), pose(x))
+    return string.format('{"name":"wagon","class_name":"%s","role":"%s","possessed":%s,"headlight_state":%d,"tail_lights_on":%s,"vehicle_number":"1001","route_code":"31","destination":"Depo Hostivař","open_doors":%s,%s}',
+        class_name, role, tostring(owned), owned and 1 or 0, tostring(not owned), class_name == ecs and open_doors or "null", pose(x))
 end
 
 local function feed(distance)
@@ -223,13 +259,42 @@ io.open = function(_, mode)
 end
 dofile(script_path)
 assert(captured_tick)
+-- Where the parts of the front door of the first train are, as X, Y and yaw.
+local function front_parts()
+    local found = {}
+    for _, actor in ipairs(spawned) do
+        local root = actor.RootComponent
+        local name = root.mesh and root.mesh:GetFName():ToString()
+        if actor.alive and (name == "FrontDoor" or name == "FrontHandle") then
+            found[name] = {root.relative.X, root.relative.Y, root.turn}
+        end
+    end
+    return found
+end
+local function near(value, x, y, yaw)
+    -- The mod leaves out moves under 0.1 cm and 0.05 degrees.
+    return value and math.abs(value[1] - x) < 0.1 and math.abs(value[2] - y) < 0.1
+        and (not yaw or math.abs(value[3] - yaw) < 0.05)
+end
+
 for frame = 1, 220 do
+    if frame == 120 then
+        -- Closed, although the template was taken with the door open.
+        local found = front_parts()
+        assert(near(found.FrontDoor, 996, 32) and near(found.FrontHandle, 997, -23))
+        open_doors = '["front","unknown",5]'
+    elseif frame == 150 then
+        local yaw = front_parts().FrontDoor[3]
+        assert(yaw < -10 and yaw > -70, "the door swings, it does not jump")
+    end
     if frame % 3 == 1 then feed(frame * 2) end
     captured_tick()
     now = now + 16
 end
 
-local czech_sign, labels = false, {}
+local open_front, handle = front_parts(), on_door(1, -55)
+assert(near(open_front.FrontDoor, 996, 32, -80) and near(open_front.FrontHandle, handle.X - 10000, handle.Y - 50000, -80))
+local czech_sign, turned_sign, labels = false, false, {}
 for item in pairs(viewport) do
     local text = item.WidgetTree.RootWidget.text
     assert(item.position and item.visibility == 3)
@@ -257,14 +322,17 @@ for _, actor in ipairs(spawned) do
         and actor.RootComponent.size == 8 and actor.RootComponent.relative.X == 990)
     if actor.kind == "TextRenderActor" and actor.alive and actor.RootComponent.text == "Depo Hostivař" then
         -- Only an atlas font with Czech letters can draw this in the world.
-        assert(actor.RootComponent.size == 3 and actor.RootComponent.relative.X == 995)
+        local at, on_front = actor.RootComponent.relative, on_door(-1, -32)
+        assert(actor.RootComponent.size == 3)
+        assert(at.X == 995 or near({at.X, at.Y}, on_front.X - 10000, on_front.Y - 50000), "the sign turns with its door")
+        turned_sign = turned_sign or at.X ~= 995
         assert(actor.RootComponent.font.name == "FiraSans-Regular_Font2")
         czech_sign = true
     end
     avatar = avatar or (actor.kind == "SkeletalMeshActor" and actor.alive and actor.RootComponent.mesh == classes["ridic__2_"]
         and actor.RootComponent.animation == classes["UE_Pose_ThirdPerson_IdleRun_2D"])
 end
-assert(body_count == 90 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
+assert(turned_sign and body_count == 92 and class_counts[cab .. "_body"] == 29 and class_counts[wagon .. "_body"] == 60)
 assert(lit and sign and avatar and collision and czech_sign and number)
 assert(labels["SDK běží: telemetrie + multiplayer"] and labels["Hráč 1"] and labels["Hráč 30"])
 local faint = 0
