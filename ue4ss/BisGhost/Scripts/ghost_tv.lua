@@ -6,13 +6,41 @@ local vlak = require("ghost_vlak")
 local levels = require("ghost_vlak_levels")
 local tv = {}
 
--- The old television behind the ticket office of Dejvicka plays Vlak. Who stands
--- at it on foot drives with the numeric keyboard, which the game itself uses
--- only in the cab. The whole room sees one game: the SDK passes on its level and
--- moves, see tv_room.py.
+-- Televisions that play Vlak: the old wooden one behind the ticket office of
+-- Dejvicka, which is otherwise off, and the WESLA monitors on the platforms, which
+-- can be switched from the camera to the game and back. Who stands at one on foot
+-- drives with the numeric keyboard, which the game itself uses only in the cab.
+-- Everybody in the room sees the same: the SDK passes on the level and moves of
+-- every television, see tv_room.py.
 local MAP = "Metromap_03_23"
-local ACTOR = "/Game/GEN3/MAP/Metromap_03_23.Metromap_03_23:PersistentLevel.StaticMeshActor_83103"
-local MESH = "SM_Television"
+local MESH, MONITOR = "SM_Television", "MALO_props_V2_CCTV"
+-- What a monitor shows by itself: all of them one picture, of the camera nearest to the player.
+local CAMERA = "/Game/GEN2/stanice/malo_props/NewTextureRenderTarget2D_Mat.NewTextureRenderTarget2D_Mat"
+local LEVEL = "/Temp/Game/GEN3/MAP/levels/%s_LevelInstance_%s_1.%s:PersistentLevel.StaticMeshActor_"
+local SETS = {{id = "dejvicka", path = "/Game/GEN3/MAP/Metromap_03_23.Metromap_03_23:PersistentLevel.StaticMeshActor_83103",
+    point = {x = 122031, y = -154842, z = 8396}}}
+local function monitors(id, start, list)
+    for index, item in ipairs(list) do
+        SETS[#SETS + 1] = {id = id .. "_" .. index, monitor = true, path = (item[5] or start) .. item[1], point = {x = item[2], y = item[3], z = item[4]}}
+    end
+end
+local function station(name, code, list) monitors(name:lower(), LEVEL:format(name, code, name), list) end
+monitors("dejv", "/Game/GEN3/MAP/Metromap_03_23.Metromap_03_23:PersistentLevel.StaticMeshActor_", {{"42", 122428, -143822, 7963},
+    {"259", 123662, -154610, 7982, "/Game/GEN3/MAP/levels/DEJV_OBRATISTE.DEJV_OBRATISTE:PersistentLevel.StaticMeshActor_"}})
+monitors("malo", "/Temp/Game/GEN3/STANICE/MALO/MALO_LevelInstance_1393b2d3e191d524_1.MALO:PersistentLevel.StaticMeshActor_UAID_244BFE80535D612802_",
+    {{"1318147842", 13603, -21114, 2534}, {"1318207925", 2764, -19905, 2534}})
+station("STARO", "b1fee3d76761224f", {{"15", -51458, 49384, 2539}, {"97", -57971, 58236, 2539}})
+station("MUSTEK", "1c794d068cd6e7b8", {{"15", -126737, 111499, 3468}, {"97", -117280, 106020, 3468}, {"163", -121941, 108805, 3356}})
+station("MUZEUM", "43397dc414e39afa", {{"15", -165850, 156109, 4809}, {"97", -175876, 160665, 4809}})
+station("NAM_MIRU", "4b4cd40ad1be5329", {{"15", -236048, 222800, 6969}, {"97", -238194, 233578, 6969}})
+station("JZP2", "19f4f9c9b52a8d51", {{"15", -211726, 330033, 9308}, {"97", -212864, 319102, 9308}})
+station("FLORA", "cd34a82c94e0fc43", {{"15", -209623, 436564, 12444}, {"97", -208959, 425595, 12444}})
+station("ZELIVSKEHO", "5275eb10fb3b4846", {{"15", -223325, 545781, 10597}, {"97", -216825, 536897, 10597}})
+station("STRASNICKA", "cf0e8735eaa6800f", {{"UAID_244BFE80535DA18D02_1406169314", -297008, 665140, 9318},
+    {"UAID_244BFE80535DAD8D02_1947231873", -289188, 656984, 9413}})
+station("SKALKA", "54b5894c99cda146", {{"UAID_244BFE80535D388F02_1436223401", -366147, 806572, 9329},
+    {"UAID_244BFE80535D388F02_1436231408", -366633, 817715, 9233}})
+tv.sets = SETS
 -- The tube in the axes of the television, whose front is +X. The outline goes from
 -- the top down: height and half of the width there, measured from a picture.
 local OUTLINE = {{39.9, 0}, {39.8, 3.7}, {39.4, 9.6}, {39.0, 12.0}, {38.5, 13.0}, {38.0, 13.65}, {37.0, 14.25}, {35.6, 14.7},
@@ -27,14 +55,16 @@ local MATERIAL = "/Engine/EngineMaterials/Widget3DPassThrough.Widget3DPassThroug
 -- Full light would be glaring in the dim room. The phosphor of a black and white
 -- tube shines a little blue, the pictures themselves are gray.
 local LIGHT = {R = 0.13, G = 0.145, B = 0.165, A = 1}
-local NEAR_CM, DRAW_CM = 260, 3000
+local MONITOR_LIGHT = {R = 0.11, G = 0.123, B = 0.14, A = 1}
+-- A monitor hangs above the platform. Nobody is told about it before looking at it.
+local NEAR_CM, MONITOR_CM, DRAW_CM, EYES_CM, LOOKING = 260, 330, 3000, 77, 0.85
 -- The weak signal: the picture waves and hops, the grain moves a little slower.
 -- Only for those who can see it.
 local SNOW_CM, SNOW_MS, WAVE_MS = 800, 70, 30
 local STRIP = 24                     -- so many points of the screen move together
 local TILE, COLUMNS, ATLAS_W, ATLAS_H = 16, 20, 320, 192
 local WIDTH, HEIGHT = 320, 208       -- the board and one line of text below it
--- The same under the glass: three times larger, with a dark margin around.
+-- The same under the glass: larger, with a dark margin around.
 local SCREEN_W, SCREEN_H, MARGIN_X, MARGIN_Y, RIM = 1104, 720, 72, 48, 24
 local FONT = {}
 for index, letter in ipairs({"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "Ú", "R", "O", "V", "E", "Ň", "Z", "B", "Ý", "Á"}) do
@@ -42,24 +72,38 @@ for index, letter in ipairs({"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "
 end
 local WAYS = {NumPadEight = "U", NumPadFour = "L", NumPadSix = "R", NumPadTwo = "D"}
 local OTHERS = {"NumPadFive", "NumPadNine", "NumPadThree", "NumPadZero"}
-local HINT = "Vlak: 8 4 6 2 řídí, 5 znovu, 9 a 3 mění úroveň, 0 vypne"
+local HINT = "Vlak: 8 4 6 2 řídí, 5 znovu, 9 a 3 mění úroveň, 0 "
+local OFFER = "Numerická 5 přepne televizi na jiný kanál"
 local DONE_TICKS, TOLD_MS, YIELD_MS = 12, 12000, 1500
+local TUNING_MS = 450                -- only grain before another channel comes in
 local KEYS = {}
--- ``mine`` says that this player drives, ``taken`` since when and ``changed``
--- when anything last moved.
-local game, level, run, mine, taken, changed, ticks, since, next_tick, queue, last_level
-local actor, place, next_find, next_make, screen, drawn, hint, told_since
+-- Every television has its own game. ``mine`` says that this player drives, ``taken``
+-- since when and ``changed`` when anything last moved, ``tuned`` when it came on.
+local states, set, state, playing, last_level
+local actor, next_find, next_make, screen, drawn, hint, said, told_since
+
+local function darken()
+    if not screen then return end
+    if screen.monitor then
+        -- Back to the camera, unless the station has been unloaded meanwhile.
+        local camera = ue.object(CAMERA)
+        if ue.valid(screen.component) and camera then ue.call(screen.component, "SetMaterial", 0, camera) end
+    else
+        ue.destroy(screen.actor)
+    end
+    screen, drawn = nil, {}
+end
 
 function tv.reset()
     widget.remove(hint)
-    game, level, run, mine, taken, changed, ticks, since, next_tick, queue = nil, 0, 0, false, 0, 0, 0, 0, 0, {}
-    actor, place, next_find, next_make, screen, drawn, hint = nil, nil, 0, 0, nil, {}, nil
-    told_since, tv.hint_retry = nil, 0
+    states, set, state, playing = {}, nil, nil, nil
+    actor, next_find, next_make, screen, drawn, hint = nil, 0, 0, nil, {}, nil
+    said, told_since, tv.hint_retry = nil, nil, 0
     last_level = last_level or 1
 end
 
 function tv.release()
-    if screen then ue.destroy(screen.actor) end
+    darken()
     tv.reset()
 end
 
@@ -68,28 +112,45 @@ local function pressed(context, name)
     return ue.result(context, "WasInputKeyJustPressed", KEYS[name]) == true
 end
 
+-- Only the nearest one matters, the others are too far to be seen or driven.
+local function choose(point)
+    local best, distance
+    for _, item in ipairs(SETS) do
+        local far = motion.distance_squared(item.point, point)
+        if not best or far < distance then best, distance = item, far end
+    end
+    if best ~= set then
+        darken()
+        set, actor, next_find, next_make, said, told_since = best, nil, 0, 0, nil, nil
+        states[set.id] = states[set.id] or {id = set.id, level = 0, run = 0, mine = false, taken = 0, changed = 0, ticks = 0, since = 0, next_tick = 0, tuned = 0, queue = {}}
+        state = states[set.id]
+    end
+    return distance
+end
+
 local function find(now)
     if ue.valid(actor) then return actor end
     actor = nil
     if now < next_find then return nil end
     next_find = now + 5000
-    local found = ue.object(ACTOR)
+    local found = ue.object(set.path)
     -- Another version of the game can have something else under the name.
-    if found and ue.name(ue.get(ue.get(found, "StaticMeshComponent"), "StaticMesh")) == MESH then actor, place = found, ue.xyz_of(found) end
+    local mesh = found and ue.name(ue.get(ue.get(found, "StaticMeshComponent"), "StaticMesh"))
+    if mesh and mesh == (set.monitor and MONITOR or MESH) then actor = found end
     return actor
 end
 
 local function take(now)
-    if not mine then taken = now end
-    mine, changed = true, now
+    if not state.mine then state.taken = now end
+    state.mine, state.changed, playing = true, now, state
 end
 
 local function start(number, now)
     take(now)
-    level, run = number, math.max(run + 1, os.time() * 1000)
-    game = number > 0 and vlak.start(levels[number]) or nil
+    state.level, state.run = number, math.max(state.run + 1, os.time() * 1000)
+    state.game = number > 0 and vlak.start(levels[number]) or nil
     if number > 0 then last_level = number end
-    since, queue = ticks, {}
+    state.since, state.queue = state.ticks, {}
 end
 
 local function drive(context, now)
@@ -98,25 +159,26 @@ local function drive(context, now)
     local other
     for _, name in ipairs(OTHERS) do if pressed(context, name) then other = name end end
     if not way and not other then return end
-    if not game then
-        if other ~= "NumPadZero" then start(last_level, now) end
+    if not state.game then
+        -- A monitor is in the way of those who only pass by, so it has one key.
+        if other == "NumPadFive" or not set.monitor and other ~= "NumPadZero" then start(last_level, now) end
         return
     end
     if other == "NumPadZero" then
         start(0, now)
     elseif other then
         local by = other == "NumPadNine" and 1 or other == "NumPadThree" and -1 or 0
-        start((level - 1 + by) % #levels + 1, now)
-    elseif game.state == "crash" then
-        if ticks - since > 2 then start(level, now) end
-    elseif game.state == "done" then
+        start((state.level - 1 + by) % #levels + 1, now)
+    elseif state.game.state == "crash" then
+        if state.ticks - state.since > 2 then start(state.level, now) end
+    elseif state.game.state == "done" then
         -- Who drove has gone, otherwise the next level would start by itself.
-        if not mine then start(level % #levels + 1, now) end
+        if not state.mine then start(state.level % #levels + 1, now) end
     else
         take(now)
         -- Two turns ahead, the newer ones win.
-        if #queue == 2 then table.remove(queue, 1) end
-        queue[#queue + 1] = way
+        if #state.queue == 2 then table.remove(state.queue, 1) end
+        state.queue[#state.queue + 1] = way
     end
 end
 
@@ -124,37 +186,37 @@ end
 local function follow(told, player_id, now)
     if type(told) ~= "table" then
         -- An idle television goes off for everybody.
-        if not mine or now - changed > 180000 then game, level, mine = nil, 0, false end
+        if not state.mine or now - state.changed > 180000 then state.game, state.level, state.mine = nil, 0, false end
         return
     end
-    if told.by == player_id and mine then return end
-    if mine and now - taken < YIELD_MS then return end
-    mine, queue = false, {}
+    if told.by == player_id and state.mine then return end
+    if state.mine and now - state.taken < YIELD_MS then return end
+    state.mine, state.queue = false, {}
     local map = levels[told.level]
-    if not map or type(told.moves) ~= "string" then game, level, run = nil, 0, told.run or run return end
-    if run ~= told.run or level ~= told.level then game = nil end
-    local before = game and game.state .. (game.left > 0 and "+" or "")
-    game = vlak.follow(game, map, told.moves)
-    level, run = told.level, told.run
-    if before ~= game.state .. (game.left > 0 and "+" or "") then since = ticks end
+    if not map or type(told.moves) ~= "string" then state.game, state.level, state.run = nil, 0, told.run or state.run return end
+    if state.run ~= told.run or state.level ~= told.level then state.game = nil end
+    local before = state.game and state.game.state .. (state.game.left > 0 and "+" or "")
+    state.game = vlak.follow(state.game, map, told.moves)
+    state.level, state.run = told.level, told.run
+    if before ~= state.game.state .. (state.game.left > 0 and "+" or "") then state.since = state.ticks end
 end
 
 local function advance(now)
-    if now < next_tick then return end
-    next_tick = now - next_tick > 1000 and now + vlak.TICK_MS or next_tick + vlak.TICK_MS
-    ticks = ticks + 1
-    if not game or not mine then return end
-    if game.state == "done" then
-        if ticks - since >= DONE_TICKS then start(level % #levels + 1, now) end
+    if now < state.next_tick then return end
+    state.next_tick = now - state.next_tick > 1000 and now + vlak.TICK_MS or state.next_tick + vlak.TICK_MS
+    state.ticks = state.ticks + 1
+    if not state.game or not state.mine then return end
+    if state.game.state == "done" then
+        if state.ticks - state.since >= DONE_TICKS then start(state.level % #levels + 1, now) end
         return
     end
-    if ticks % vlak.TICKS_PER_STEP ~= 0 or game.state == "crash" then return end
-    local way = table.remove(queue, 1) or game.state == "go" and game.facing
+    if state.ticks % vlak.TICKS_PER_STEP ~= 0 or state.game.state == "crash" then return end
+    local way = table.remove(state.queue, 1) or state.game.state == "go" and state.game.facing
     if not way then return end
-    local left, state = game.left, game.state
-    vlak.step(game, way)
-    changed = now
-    if game.left == 0 and left > 0 or game.state ~= state and game.state ~= "go" then since = ticks end
+    local left, before = state.game.left, state.game.state
+    vlak.step(state.game, way)
+    state.changed = now
+    if state.game.left == 0 and left > 0 or state.game.state ~= before and state.game.state ~= "go" then state.since = state.ticks end
 end
 
 -- The face of the tube: rings of its outline, bulged to stay just before the glass.
@@ -206,27 +268,35 @@ local function make(world, body, tiles, now)
     local black = {R = 0, G = 0, B = 0, A = 1}
     local board = ue.result(library, "CreateRenderTarget2D", world, WIDTH, HEIGHT, 3, black, false, false)
     local target = ue.result(library, "CreateRenderTarget2D", world, SCREEN_W, SCREEN_H, 3, black, false, false)
-    local place = {point = motion.point(ue.result(body, "K2_GetActorLocation")), rotation = motion.rotation(ue.result(body, "K2_GetActorRotation"))}
-    if not ue.valid(board) or not ue.valid(target) or not place.point or not place.rotation then return end
-    local made = ue.spawn(world, "StaticMeshActor", place)
-    if not made then return end
-    local component = ue.result(made, "AddComponentByClass", kind, false, ue.IDENTITY, false)
-    local vertices, triangles, normals, uvs = tv.face()
-    if not ue.valid(component) or not ue.call(component, "CreateMeshSection_LinearColor", 0, vertices, triangles,
-        normals, uvs, {}, {}, {}, {}, {}, false, false) then
-        ue.destroy(made)
-        return
+    if not ue.valid(board) or not ue.valid(target) then return end
+    local made, component
+    if set.monitor then
+        component = ue.get(body, "StaticMeshComponent")
+        if not ue.valid(component) then return end
+    else
+        local place = {point = motion.point(ue.result(body, "K2_GetActorLocation")), rotation = motion.rotation(ue.result(body, "K2_GetActorRotation"))}
+        made = place.point and place.rotation and ue.spawn(world, "StaticMeshActor", place)
+        if not made then return end
+        component = ue.result(made, "AddComponentByClass", kind, false, ue.IDENTITY, false)
+        local vertices, triangles, normals, uvs = tv.face()
+        if not ue.valid(component) or not ue.call(component, "CreateMeshSection_LinearColor", 0, vertices, triangles,
+            normals, uvs, {}, {}, {}, {}, {}, false, false) then
+            ue.destroy(made)
+            return
+        end
+        ue.call(component, "SetCollisionEnabled", 0)
+        ue.call(component, "SetCastShadow", false)
     end
-    ue.call(component, "SetCollisionEnabled", 0)
-    ue.call(component, "SetCastShadow", false)
+    -- The first material of a monitor is its screen.
     local paint = ue.result(component, "CreateDynamicMaterialInstance", 0, parent, FName("None"))
     ue.call(paint, "SetTextureParameterValue", FName("SlateUI"), target)
-    ue.call(paint, "SetVectorParameterValue", FName("TintColorAndOpacity"), LIGHT)
+    ue.call(paint, "SetVectorParameterValue", FName("TintColorAndOpacity"), set.monitor and MONITOR_LIGHT or LIGHT)
     -- The rest has to be held by something, or the engine throws it away.
     for name, texture in pairs({BisAtlas = atlas, BisGlass = glass, BisSnow = snow, BisBoard = board}) do
         ue.call(paint, "SetTextureParameterValue", FName(name), texture)
     end
-    screen, drawn = {actor = made, target = target, board = board, atlas = atlas, glass = glass, snow = snow, next_snow = 0, next_wave = 0, library = library}, {}
+    screen, drawn = {actor = made, component = component, monitor = set.monitor, target = target, board = board, atlas = atlas, glass = glass, snow = snow,
+        next_snow = 0, next_wave = 0, library = library}, {}
 end
 
 local function text(cells, row_x, words)
@@ -267,10 +337,10 @@ end
 
 -- Only what differs from the last picture is drawn on the board.
 local function draw(world, now, distance)
-    local shown = vlak.picture(game, ticks, since)
+    local shown = vlak.picture(state.game, state.ticks, state.since)
     local cells = {}
-    text(cells, 11, "ÚROVEŇ " .. level)
-    text(cells, 21, "ZBÝVÁ " .. game.left)
+    text(cells, 11, "ÚROVEŇ " .. state.level)
+    text(cells, 21, "ZBÝVÁ " .. state.game.left)
     local list = {}
     for index = 1, #shown do
         if drawn[index] ~= shown[index] then
@@ -299,16 +369,24 @@ local function draw(world, now, distance)
         screen.snows = {{X = math.random(), Y = math.random(0, 239) / 240}, {X = math.random(), Y = math.random(0, 239) / 240}}
         screen.slip = math.random(-3, 3)
     end
-    local from, whole = {X = 0, Y = 0}, {X = 1, Y = 1}
-    local wide, high = SCREEN_W - 2 * MARGIN_X, SCREEN_H - 2 * MARGIN_Y
+    local whole = {X = 1, Y = 1}
+    -- The screen of a monitor shows everything from the right to the left.
+    local left, across = screen.monitor and 1 or 0, screen.monitor and -1 or 1
+    local margin = screen.monitor and 44 or MARGIN_X
+    local wide, high = SCREEN_W - 2 * margin, SCREEN_H - 2 * MARGIN_Y
     -- A band wanders down the picture where the lines do not hold their place.
     local band = 60
     local top, hop = now // 9 % (high * 2), tv.hop(now)
     ue.call(screen.library, "ClearRenderTarget2D", world, screen.target, {R = 0, G = 0, B = 0, A = 1})
     paint(world, screen.target, function(put)
+        if now - state.tuned < TUNING_MS then
+            for _ = 1, 8 do put(screen.snow, 0, 0, SCREEN_W, SCREEN_H, {X = math.random(), Y = math.random(0, 239) / 240}, whole, TRANSLUCENT) end
+            put(screen.glass, 0, 0, SCREEN_W, SCREEN_H, {X = left, Y = 0}, {X = across, Y = 1}, TRANSLUCENT)
+            return
+        end
         for y = 0, high - STRIP, STRIP do
             local slip = tv.sway(y / high, now) + (y >= top and y < top + band and screen.slip or 0)
-            put(screen.board, MARGIN_X + slip, MARGIN_Y + y + hop, wide, STRIP, {X = 0, Y = y / high}, {X = 1, Y = STRIP / high}, OPAQUE)
+            put(screen.board, margin + slip, MARGIN_Y + y + hop, wide, STRIP, {X = left, Y = y / high}, {X = across, Y = STRIP / high}, OPAQUE)
         end
         if top + band <= high then
             put(screen.snow, 0, MARGIN_Y + top, SCREEN_W, band, screen.snows[1], {X = 1, Y = band / SCREEN_H}, TRANSLUCENT)
@@ -316,56 +394,77 @@ local function draw(world, now, distance)
         -- Not in the corner, which colors the rim of the tube.
         put(screen.snow, RIM, RIM, SCREEN_W - 2 * RIM, SCREEN_H - 2 * RIM, screen.snows[2],
             {X = 1 - 2 * RIM / SCREEN_W, Y = 1 - 2 * RIM / SCREEN_H}, TRANSLUCENT)
-        put(screen.glass, 0, 0, SCREEN_W, SCREEN_H, from, whole, TRANSLUCENT)
+        put(screen.glass, 0, 0, SCREEN_W, SCREEN_H, {X = left, Y = 0}, {X = across, Y = 1}, TRANSLUCENT)
     end)
     for index = 1, #shown do drawn[index] = shown[index] end
     for x = 0, WIDTH // 8 - 1 do drawn["t" .. x] = cells[x] or -1 end
 end
 
-local function advise(world, near, now)
+local function advise(world, near, looking, now)
     if hint and not widget.valid(hint) then hint = nil end
+    local text = near and (state.game and HINT .. (set.monitor and "přepne zpátky na kameru" or "vypne") or set.monitor and OFFER) or nil
     -- The keys are told to everybody who comes, then the text does not disturb.
-    told_since = near and game and (told_since or now) or nil
-    if not told_since or now - told_since > TOLD_MS then
+    if text ~= said and (text ~= OFFER or looking) then said, told_since = text, now end
+    if not text or text ~= said or now - told_since > TOLD_MS or text == OFFER and not looking then
         if hint then widget.show(hint, false) end
     elseif hint then
+        widget.set_text(hint, text)
         widget.show(hint, true)
     elseif now >= tv.hint_retry then
         tv.hint_retry = now + 1000
-        hint = widget.create(world, HINT, {size = 12, order = 5, alignment = {X = 0.5, Y = 1}, anchor = {X = 0.5, Y = 0.97}, centered = true})
+        hint = widget.create(world, text, {size = 12, order = 5, alignment = {X = 0.5, Y = 1}, anchor = {X = 0.5, Y = 0.97}, centered = true})
     end
 end
 
+-- Whether the player's eyes are turned to the television.
+local function looks(context, point)
+    local rotation = motion.rotation(ue.result(context, "GetControlRotation"))
+    if not rotation then return false end
+    local pitch, yaw = math.rad(rotation.pitch), math.rad(rotation.yaw)
+    local x, y, z = set.point.x - point.x, set.point.y - point.y, set.point.z - point.z - EYES_CM
+    local along = x * math.cos(pitch) * math.cos(yaw) + y * math.cos(pitch) * math.sin(yaw) + z * math.sin(pitch)
+    return along > LOOKING * math.sqrt(x * x + y * y + z * z)
+end
+
 function tv.tick(world, map, context, payload, point, now)
-    local body = map == MAP and type(payload.tv_tiles) == "string" and find(now)
-    if not body then
-        if screen or game or hint then tv.release() end
+    if map ~= MAP or type(payload.tv_tiles) ~= "string" then
+        if state then tv.release() end
         return
     end
-    local told = type(payload.tv) == "table" and payload.tv.world_id == map and payload.tv or nil
-    if type(payload.room) == "table" then follow(told, payload.player_id, now) end
-    local distance = motion.distance_squared(place, point)
+    local distance = choose(point)
+    local told
+    for _, item in ipairs(type(payload.tv) == "table" and payload.tv or {}) do
+        if item.set == set.id and item.world_id == map then told = item end
+    end
+    follow(told, payload.player_id, now)
+    if screen and not ue.valid(screen.component) then darken() end
+    local body = distance < DRAW_CM ^ 2 and find(now)
+    if not body then
+        darken()
+        advise(world, false, false, now)
+        return
+    end
     local pawn = ue.get(context, "Pawn")
-    local near = distance < NEAR_CM ^ 2 and ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco"))
+    local near = distance < (set.monitor and MONITOR_CM or NEAR_CM) ^ 2 and ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco"))
         and ue.get(context, "bShowMouseCursor") ~= true
     -- Another player who is just driving is not disturbed.
-    if near and (mine or not told or told.busy ~= true or told.level == 0) then drive(context, now) end
+    if near and (state.mine or not told or told.busy ~= true or told.level == 0) then drive(context, now) end
     advance(now)
-    if screen and not ue.valid(screen.actor) then screen = nil end
-    if game and distance < DRAW_CM ^ 2 then
+    if state.game and not state.on then state.tuned = now end
+    state.on = state.game ~= nil
+    if state.game then
         if not screen then make(world, body, payload.tv_tiles, now) end
         if screen then draw(world, now, distance) end
-    elseif screen then
-        ue.destroy(screen.actor)
-        screen, drawn = nil, {}
+    else
+        darken()
     end
-    advise(world, near, now)
+    advise(world, near, near and set.monitor and looks(context, point), now)
 end
 
 -- For the SDK: the game this player drives.
 function tv.export()
-    if not mine or run == 0 then return "" end
-    return string.format(',"tv":{"level":%d,"run":%d,"moves":"%s"}', level, run, game and game.moves or "")
+    if not playing or not playing.mine or playing.run == 0 then return "" end
+    return string.format(',"tv":{"set":"%s","level":%d,"run":%d,"moves":"%s"}', playing.id, playing.level, playing.run, playing.game and playing.game.moves or "")
 end
 
 tv.reset()

@@ -19,7 +19,7 @@ from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
 from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
-from .tv_room import TILES as TV_TILES, Screen, Television, game as tv_game
+from .tv_room import TILES as TV_TILES, Televisions, game as tv_game
 from .ipc import RemotePipeServer
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures
 from .nickname import same_player_name
@@ -829,7 +829,7 @@ class GhostFeed:
         graffiti: list[dict[str, Any]] | None = None,
         own_name: str | None = None,
         clock_offset_ms: int = 0,
-        tv: dict[str, Any] | None = None,
+        tv: list[dict[str, Any]] | None = None,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -897,7 +897,7 @@ class GhostFeed:
             "notices": notices or [],
             "tv_tiles": TV_TILES,
         }
-        if tv is not None:
+        if tv:
             payload["tv"] = tv
         if graffiti is not None:
             can = files.can()
@@ -1054,7 +1054,7 @@ class MpRelay:
         self._world_frames: dict[int, bytes] = {}
         self._state_no = 0
         self._wall = GraffitiWall()
-        self._tv = Television()
+        self._tv = Televisions()
 
     def set_notices(self, kinds: Collection[str]) -> None:
         """What the room is told about; it can change while the room is open."""
@@ -1079,24 +1079,23 @@ class MpRelay:
             self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
             return count
 
-    def tv(self) -> dict[str, Any] | None:
-        """The game on the television, for the game of the hosting player."""
-        now = time.monotonic()
+    def tv(self) -> list[dict[str, Any]]:
+        """The games on the televisions, for the game of the hosting player."""
         with self._lock:
-            state = self._tv.state(now)
-            return None if state is None else {**state, "busy": self._tv.busy(now)}
+            return self._tv.feed(time.monotonic())
 
     def _handle_tv_locked(self, client: socket.socket, info: dict[str, Any], message: dict[str, Any]) -> None:
         world_id, now = _as_str(message.get("world_id")), time.monotonic()
         if not info.get("player_id") or not world_id or world_id in MENU_WORLDS:
             return
-        current = self._tv.state(now)
-        here = current is not None and self._connected_locked(current["by"])
-        if self._tv.play(info["player_id"], world_id, message.get("game"), now, here):
-            self._broadcast_locked({"schema": MP_SCHEMA, "type": "tv", "tv": self._tv.state(now)})
-        else:
+        value = message.get("game")
+        counts = self._tv.play(info["player_id"], world_id, value, now, self._connected_locked)
+        told = {"schema": MP_SCHEMA, "type": "tv", "tv": self._tv.state(value.get("set") if isinstance(value, dict) else None, now)}
+        if counts:
+            self._broadcast_locked(told)
+        elif told["tv"]:
             # Somebody else was faster: their game returns to this player's screen.
-            self._send_locked(client, {"schema": MP_SCHEMA, "type": "tv", "tv": self._tv.state(now)})
+            self._send_locked(client, told)
 
     def _handle_graffiti_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
         world_id, piece = _as_str(message.get("world_id")), message.get("piece")
@@ -1366,7 +1365,7 @@ class MpRelay:
                     "world_epoch": self._world_epoch,
                     "server_config": self.config(),
                     "graffiti": self._wall.pieces,
-                    "tv": self._tv.state(time.monotonic()),
+                    "tvs": self._tv.states(time.monotonic()),
                     "wire": WIRE_VERSION,
                 }
                 self._send_locked(client, welcome)
@@ -1756,7 +1755,7 @@ class MpClient:
         self._notices = NoticeLog()
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
-        self._tv = Screen()
+        self._tv = Televisions()
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -1872,7 +1871,7 @@ class MpClient:
             with self._state_lock:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": "tv", "world_id": world_id, "game": game})
 
-    def tv(self) -> dict[str, Any] | None:
+    def tv(self) -> list[dict[str, Any]]:
         with self._lock:
             return self._tv.feed(time.monotonic())
 
@@ -2129,7 +2128,7 @@ class MpClient:
                     self._last_full_ms = 0.0
                     self._last_queued_ms = 0.0
                 self._graffiti = received_graffiti(message.get("graffiti"))
-                self._tv.show(message.get("tv"), time.monotonic())
+                self._tv.show_all(message.get("tvs"), time.monotonic())
                 self._packer = StatePacker() if message.get("wire") == WIRE_VERSION else None
                 self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
                 self._world_epoch = int(message.get("world_epoch") or 0)
