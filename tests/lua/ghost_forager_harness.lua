@@ -72,7 +72,8 @@ mushroom.create = function()
     return item
 end
 
-local imports = {}
+local imports, LENGTHS = {}, {}
+local repaired
 -- The sounds of the game: a file is a wave a while after it was asked for.
 local waves, coming, speakers, recordings, spoken = {object("music", {Duration = 1.5})}, {}, {}, nil, nil
 local real_empty = mushroom.empty
@@ -96,12 +97,15 @@ StaticFindObject = function(path)
         assert(#coming == 0, "one after another")
         imports[file] = (imports[file] or 0) + 1
         -- The first one gets lost.
-        if file ~= "broken" and not (file == "refused2" and imports[file] == 1) then coming[1] = {file = file, at = time + 0.5} end
+        if (file ~= "broken" or repaired) and not (file == "refused2" and imports[file] == 1) then coming[1] = {file = file, at = time + 0.5} end
     end}) end})
 end
 FindAllOf = function()
     if coming[1] and time >= coming[1].at then
-        waves[#waves + 1] = object("wave", {Duration = 1.5, file = table.remove(coming).file})
+        local file = table.remove(coming).file
+        -- The game copies its announcement, nearly as long as this line, at the same time.
+        waves[#waves + 1] = object("wave", {Duration = LENGTHS[file] - 0.0047, file = "announcement"})
+        waves[#waves + 1] = object("wave", {Duration = LENGTHS[file] + 0.00004, file = file})
     end
     return waves
 end
@@ -199,12 +203,15 @@ assert(forager.export() == "" and worn[2].actor.dead)
 assert(#speakers == 0, "without them there is only the text")
 local TALK = require("ghost_forager_talk")
 here = {X = 5000, Y = 0, Z = 84}
-recordings = {offer9 = {file = "broken", seconds = 1.5}}
+recordings, LENGTHS.broken = {offer9 = {file = "broken", seconds = 1.5}}, 1.5
 for _, kind in ipairs({"offer", "refused"}) do
-    for number = 1, #TALK[kind] do recordings[kind .. number] = {file = kind .. number, seconds = 1.5} end
+    for number = 1, #TALK[kind] do
+        LENGTHS[kind .. number] = 2 + number / 10 + (kind == "offer" and 0 or 0.0061)
+        recordings[kind .. number] = {file = kind .. number, seconds = LENGTHS[kind .. number]}
+    end
 end
 tick(2600)
-assert(#waves == 8 and not spoken and imports.refused2 == 2 and imports.broken == 4, "all are loaded in advance")
+assert(#waves == 15 and not spoken and imports.refused2 == 2 and imports.broken == 4, "all are loaded in advance")
 local function written()
     for _, item in ipairs(texts) do
         for _, kind in ipairs({"offer", "refused"}) do
@@ -212,19 +219,29 @@ local function written()
         end
     end
 end
-for _ = 1, 5 do
+local heard = {}
+for _ = 1, 12 do
     here = {X = 0, Y = 0, Z = 84}
     tick(3)
     assert(shown("nabízí") and spoken.playing and spoken.sound.file == written() and spoken.loud > 0.9)
+    heard[written()] = true
     assert(math.abs(spoken.mouth.point.Z - 165) < 1)
     pressed = "Q"
     tick(2)
+    heard[written()] = true
     assert(written():find("refused") and spoken.playing and spoken.sound.file == written())
     tick(260)
     assert(not written() and not spoken.playing)
     here = {X = 5000, Y = 0, Z = 84}
     tick(3)
 end
+for kind, count in pairs({offer = #TALK.offer, refused = #TALK.refused}) do
+    for number = 1, count do assert(heard[kind .. number], "every line gets its turn") end
+end
+-- What could not be loaded is tried again later.
+repaired = true
+tick(3500)
+assert(imports.broken > 4 and waves[#waves].file == "broken", "asked again: " .. imports.broken)
 -- Outside a room there is nobody.
 room = nil
 local last = figures[#figures]

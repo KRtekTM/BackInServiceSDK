@@ -49,6 +49,9 @@ def test_every_recorded_line_is_a_line_he_says(tmp_path: Path) -> None:
              for number in range(body.count('",'))}
     assert len(lines) == 10
     assert set(voices()) <= lines
+    # The game knows a sound by its length, exact to a millisecond (SAME_S in ghost_forager_voice.lua).
+    lengths = sorted(voice["seconds"] for voice in voices().values())
+    assert all(after - before > 0.002 for before, after in zip(lengths, lengths[1:]))
     for name, seconds, rate in (("offer1", 2, 24000), ("other", 1, 24000)):
         with wave.open(str(tmp_path / f"{name}.wav"), "wb") as sound:
             sound.setnchannels(1)

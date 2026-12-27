@@ -8,7 +8,10 @@ local voice = {}
 local VOLUME = 1.0
 local FULL_CM, HEARD_CM = 250, 2500
 local HEAD_CM = 165
-local TRIES, IMPORTS = 25, 4
+local TRIES, IMPORTS, AGAIN_MS = 25, 4, 60000
+-- The game reads its station announcements the same way and plays copies of them; one is
+-- only 5 ms shorter than a line of his. The length of a wave is exact to a sample.
+local SAME_S = 0.001
 local IDENTITY = {Rotation = {X = 0, Y = 0, Z = 0, W = 1}, Translation = {X = 0, Y = 0, Z = 0}, Scale3D = {X = 1, Y = 1, Z = 1}}
 
 local mouth, lines, current
@@ -32,7 +35,7 @@ local function start_loading(line, recording, now)
     local class = ue.object("/Script/Engine.AudioComponent")
     line.component = class and ue.result(mouth.actor, "AddComponentByClass", class, false, IDENTITY, false)
     if not ue.valid(line.component) then
-        line.failed = true
+        line.failed = math.huge
         return
     end
     line.old = {}
@@ -44,7 +47,7 @@ local function find_wave(line, recording, now)
     if now < line.retry then return end
     line.retry, line.tries = now + 200, line.tries + 1
     for _, wave in ipairs(ue.find_all("ImportedSoundWave")) do
-        if not line.old[ue.key(wave)] and math.abs((ue.get(wave, "Duration") or 0) - recording.seconds) < 0.02 then
+        if not line.old[ue.key(wave)] and math.abs((ue.get(wave, "Duration") or 0) - recording.seconds) < SAME_S then
             line.wave, line.old, line.importer = wave, nil, nil
             ue.call(line.component, "SetSound", wave)
             pcall(function()
@@ -57,7 +60,7 @@ local function find_wave(line, recording, now)
     end
     if line.tries < TRIES then return end
     -- An import can get lost while the map is still being loaded.
-    if line.imports < IMPORTS then import(line, recording, now) else line.failed, line.old, line.importer = true, nil, nil end
+    if line.imports < IMPORTS then import(line, recording, now) else line.failed, line.importer, line.imports = now + AGAIN_MS, nil, 0 end
 end
 
 -- One after another, so that a new wave can only be the one that is awaited.
@@ -72,6 +75,14 @@ local function load(recordings, now)
         if not lines[name] and type(recording) == "table" and type(recording.file) == "string" and type(recording.seconds) == "number" then
             lines[name] = {seconds = recording.seconds}
             return start_loading(lines[name], recording, now)
+        end
+    end
+    -- A line that did not come is asked for again later, when the game has less to load.
+    for name, recording in pairs(recordings) do
+        local line = lines[name]
+        if line and line.failed and now >= line.failed then
+            line.failed = nil
+            return import(line, recording, now)
         end
     end
 end
