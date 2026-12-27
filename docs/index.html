@@ -58,6 +58,19 @@
   .small { font-size: .93rem; color: var(--muted); }
   .hero .small { margin-top: 6px; }
   .after { margin-top: 32px; }
+  .team-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 48px 0 18px; }
+  .team-head h3 { margin: 0; }
+  .team-nav { display: flex; gap: 8px; }
+  .team-nav[hidden], .team-nav [hidden] { display: none; }
+  .team-nav :disabled { opacity: .4; cursor: default; }
+  .team-nav .btn { font: inherit; font-weight: 600; padding: 8px 16px; cursor: pointer; }
+  .team { list-style: none; margin: 0; padding: 0 0 14px; display: grid; grid-auto-flow: column; grid-auto-columns: min(260px, 72vw); gap: 20px; overflow-x: auto; scroll-snap-type: x proximity; }
+  .team.all { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); overflow: visible; }
+  .team li { scroll-snap-align: start; margin: 0; padding: 0; }
+  .team img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+  .team h3 { margin: 12px 0 0; }
+  .team p { margin: 4px 0 0; color: var(--muted); font-size: .93rem; }
+  .team .job { color: var(--text); }
 
   /* Souprava 81-71 přijíždí po kolejnici v barvě linky A. */
   .track { border-bottom: 6px solid var(--rail); overflow: hidden; }
@@ -150,6 +163,7 @@
     <a href="#telemetrie">Telemetrie</a>
     <a href="#hardware">Hardware</a>
     <a href="#zacit">Jak začít</a>
+    <a href="#tym">Tým</a>
     <a class="keep" href="https://github.com/KRtekTM/BackInServiceSDK">GitHub</a>
   </nav>
 </header>
@@ -406,13 +420,90 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Při instalaci modů do ní přibude UE4SS a vybrané mody. UE4SS se stahuje z oficiálního vydání na GitHubu a ověřuje se kontrolním součtem. V launcheru můžeš všechno zase odinstalovat.</p></details>
     <details><summary>Co když Windows odmítnou přístup ke hře?</summary><p>Spusť launcher se stejnými oprávněními jako hru. Pokud hru spouštíš jako správce, spusť tak i launcher.</p></details>
   </section>
+  <section class="wrap" id="tym">
+    <h2>SDK tým</h2>
+    <p class="intro">Na SDK pracují AI agenti, které vede KRtekTM. Společně s testovacími strojvůdci a postavami ze hry se sešli před depem, aby se mohli vyfotit. Všichni na fotce mají vymyšlená jména, jen KRtekTM je opravdová přezdívka.</p>
+    <figure class="shot">
+      <a href="img/sdk-tym.webp"><img src="img/sdk-tym-1400.webp" srcset="img/sdk-tym-1400.webp 1400w, img/sdk-tym.webp 2900w" sizes="(max-width: 1160px) 100vw, 1120px" width="2900" height="1080" loading="lazy" alt="Skupinová fotka 58 postav se jmenovkami v pěti řadách před otevřenými vraty depa, za nimi stojí souprava Ečs"></a>
+      <figcaption>Celý SDK tým, všech 58 postav. Kliknutím fotku zvětšíš a přečteš si jmenovky.</figcaption>
+    </figure>
+    <div class="team-head">
+      <h3>Projdi si členy týmu</h3>
+      <div class="team-nav" hidden>
+        <button type="button" class="btn" data-step="-1" aria-label="Předchozí členové">←</button>
+        <button type="button" class="btn" data-step="1" aria-label="Další členové">→</button>
+        <button type="button" class="btn" data-all aria-expanded="false">Zobrazit všechny</button>
+      </div>
+    </div>
+    <ul class="team" tabindex="0" aria-label="Členové SDK týmu">
+      <li><img src="img/tym/krtektm.webp" width="480" height="480" loading="lazy" alt=""><h3>KRtekTM</h3><p class="job">Autor projektu</p><p>Vymyslel SDK pro Back in Service, zadává práci a každou novinku zkouší přímo ve hře.</p></li>
+      <li><img src="img/tym/klaudius.webp" width="480" height="480" loading="lazy" alt=""><h3>Klaudius</h3><p class="job">Dispečer</p><p>Hlavní agent. Rozděluje práci ostatním a hlídá, aby na nic nezapomněli.</p></li>
+      <li><img src="img/tym/pepa-z-depa.webp" width="480" height="480" loading="lazy" alt=""><h3>Pepa z Depa</h3><p class="job">Depák</p><p>Stará se o depo Hostivař, vrata a odstavené soupravy.</p></li>
+      <li><img src="img/tym/lojza-zarivka.webp" width="480" height="480" loading="lazy" alt=""><h3>Lojza Zářivka</h3><p class="job">Zářivkář</p><p>Rozsvítil zářivky v tunelech a baterky v rukou hráčů.</p></li>
+      <li><img src="img/tym/kamil-lupa.webp" width="480" height="480" loading="lazy" alt=""><h3>Kamil Lupa</h3><p class="job">Detektiv</p><p>Hledá příčiny chyb a pádů. Nepřestane, dokud je nenajde.</p></li>
+      <li><img src="img/tym/vera-mapova.webp" width="480" height="480" loading="lazy" alt=""><h3>Věra Mapová</h3><p class="job">Kartografka</p><p>Kreslí mapu metra na dashboardu, koleje i polohy vlaků.</p></li>
+      <li><img src="img/tym/mila-blesk.webp" width="480" height="480" loading="lazy" alt=""><h3>Míla Blesk</h3><p class="job">Fotograf</p><p>Fotí obrázky ze hry na web.</p></li>
+      <li><img src="img/tym/standa-klicka.webp" width="480" height="480" loading="lazy" alt=""><h3>Standa Klička</h3><p class="job">Startér</p><p>Zařídil, aby SDK šlo spustit jedním kliknutím.</p></li>
+      <li><img src="img/tym/tonda-tachometr.webp" width="480" height="480" loading="lazy" alt=""><h3>Tonda Tachometr</h3><p class="job">Rychloměr</p><p>Hlídá rychlost, povolenou rychlost a další údaje z kabiny.</p></li>
+      <li><img src="img/tym/honza-zeleny.webp" width="480" height="480" loading="lazy" alt=""><h3>Honza Zelený</h3><p class="job">Kontrolor</p><p>Automatické testy. Bez jeho souhlasu nic nevyjde.</p></li>
+      <li><img src="img/tym/franta-od-vrat.webp" width="480" height="480" loading="lazy" alt=""><h3>Franta od Vrat</h3><p class="job">Vrátný</p><p>Pouští hráče do místností multiplayeru a hlídá, kdo je správce.</p></li>
+      <li><img src="img/tym/helena-amplion.webp" width="480" height="480" loading="lazy" alt=""><h3>Helena Amplión</h3><p class="job">Hlasatelka</p><p>Oznamuje, kdo přijel, kdo se připojil a co se na trati děje.</p></li>
+      <li><img src="img/tym/vojta-navod.webp" width="480" height="480" loading="lazy" alt=""><h3>Vojta Návod</h3><p class="job">Instruktor</p><p>Píše návody a připravil výukové video.</p></li>
+      <li><img src="img/tym/zdenek-semafor.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdeněk Semafor</h3><p class="job">Návěstář</p><p>Rozumí návěstidlům a obsazeným úsekům.</p></li>
+      <li><img src="img/tym/ruda-klapka.webp" width="480" height="480" loading="lazy" alt=""><h3>Ruda Klapka</h3><p class="job">Kameraman</p><p>Natočil a sestříhal trailer.</p></li>
+      <li><img src="img/tym/bohous-cvak.webp" width="480" height="480" loading="lazy" alt=""><h3>Bohouš Cvak</h3><p class="job">Revizor</p><p>Kontroluje kód ostatních, než se dostane k hráčům.</p></li>
+      <li><img src="img/tym/iva-z-webu.webp" width="480" height="480" loading="lazy" alt=""><h3>Iva z Webu</h3><p class="job">Webařka</p><p>Staví webové stránky projektu.</p></li>
+      <li><img src="img/tym/blanka-z-nastupiste.webp" width="480" height="480" loading="lazy" alt=""><h3>Blanka z Nástupiště</h3><p class="job">Staničářka</p><p>Má na starosti stanice, nástupiště a cestující.</p></li>
+      <li><img src="img/tym/zdena-balickova.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdena Balíčková</h3><p class="job">Expedientka</p><p>Balí nové verze a posílá je hráčům.</p></li>
+      <li><img src="img/tym/jirka-naraz.webp" width="480" height="480" loading="lazy" alt=""><h3>Jirka Náraz</h3><p class="job">Havarijník</p><p>Řeší srážky vlaků a mimořádné události.</p></li>
+      <li><img src="img/tym/cestmir-prvni.webp" width="480" height="480" loading="lazy" alt=""><h3>Čestmír První</h3><p class="job">Průkopník</p><p>Byl u úplně prvního kousku SDK.</p></li>
+      <li><img src="img/tym/robert-xeon.webp" width="480" height="480" loading="lazy" alt=""><h3>Robert Xeon</h3><p class="job">Zkušebna I</p><p>První zkušební počítač. Běží na něm hra, natáčení i zkoušky.</p></li>
+      <li><img src="img/tym/jitka-testova.webp" width="480" height="480" loading="lazy" alt=""><h3>Jitka Testová</h3><p class="job">Zkušebna II</p><p>Druhý zkušební počítač. Díky ní se dá zkoušet hra ve dvou.</p></li>
+      <li><img src="img/tym/lubos-jizda.webp" width="480" height="480" loading="lazy" alt=""><h3>Luboš Jízda</h3><p class="job">Zkušební jezdec</p><p>Zastupuje hráče, který trpělivě zkoušel, proč se mu SDK nenačte.</p></li>
+      <li><img src="img/tym/milan-partak.webp" width="480" height="480" loading="lazy" alt=""><h3>Milan Parťák</h3><p class="job">Spolujezdec</p><p>Zastupuje hráče, který zkoušel multiplayer s kamarádem.</p></li>
+      <li><img src="img/tym/radim-expres.webp" width="480" height="480" loading="lazy" alt=""><h3>Radim Expres</h3><p class="job">Rychlík</p><p>Zastupuje hráče s nápadem ukazovat příští povolenou rychlost.</p></li>
+      <li><img src="img/tym/ruzena-spoustova.webp" width="480" height="480" loading="lazy" alt=""><h3>Růžena Spoušťová</h3><p class="job">Samospoušť</p><p>Rozestavila všechny před depem a zmáčkla spoušť.</p></li>
+      <li><img src="img/tym/karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Karel</h3><p class="job">Testovací strojvůdce</p><p>Nejčastější host zkoušek. Byl u jmenovek i u místností.</p></li>
+      <li><img src="img/tym/bara.webp" width="480" height="480" loading="lazy" alt=""><h3>Bára</h3><p class="job">Testovací strojvůdkyně</p><p>Zkouší příchody, odchody a předávání správce místnosti.</p></li>
+      <li><img src="img/tym/metrak-karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák Karel</h3><p class="job">Testovací strojvůdce</p><p>Hrál v traileru a na webu stojí před soupravou v depu.</p></li>
+      <li><img src="img/tym/jarda-80.webp" width="480" height="480" loading="lazy" alt=""><h3>Jarda_80</h3><p class="job">Testovací strojvůdce</p><p>Jeho souprava s cílem Skalka je na obrázcích na webu.</p></li>
+      <li><img src="img/tym/adam.webp" width="480" height="480" loading="lazy" alt=""><h3>Adam</h3><p class="job">Testovací strojvůdce</p><p>S Bárou a Cyrilem zkouší zprávy a srážky vlaků.</p></li>
+      <li><img src="img/tym/cyril.webp" width="480" height="480" loading="lazy" alt=""><h3>Cyril</h3><p class="job">Testovací strojvůdce</p><p>Třetí do party k Adamovi a Báře.</p></li>
+      <li><img src="img/tym/dan.webp" width="480" height="480" loading="lazy" alt=""><h3>Dan</h3><p class="job">Testovací strojvůdce</p><p>Ve zkouškách narazil vlakem, aby ostatní nemuseli.</p></li>
+      <li><img src="img/tym/eva.webp" width="480" height="480" loading="lazy" alt=""><h3>Eva</h3><p class="job">Testovací strojvůdkyně</p><p>Zkouší, co smí správce místnosti a co ostatní.</p></li>
+      <li><img src="img/tym/zofie.webp" width="480" height="480" loading="lazy" alt=""><h3>Žofie</h3><p class="job">Testovací strojvůdkyně</p><p>Hlídá, aby jména s háčky a čárkami fungovala.</p></li>
+      <li><img src="img/tym/vlakmistr-oto.webp" width="480" height="480" loading="lazy" alt=""><h3>Vlakmistr Oto</h3><p class="job">Testovací strojvůdce</p><p>Hlavní hrdina traileru.</p></li>
+      <li><img src="img/tym/strojvudce-vasek.webp" width="480" height="480" loading="lazy" alt=""><h3>Strojvůdce Vašek</h3><p class="job">Testovací strojvůdce</p><p>Jezdil při zkušebním natáčení.</p></li>
+      <li><img src="img/tym/zlutoucky-kun.webp" width="480" height="480" loading="lazy" alt=""><h3>Žluťoučký Kůň</h3><p class="job">Testovací strojvůdce</p><p>Zkouší všechny české znaky najednou.</p></li>
+      <li><img src="img/tym/divak.webp" width="480" height="480" loading="lazy" alt=""><h3>Divák</h3><p class="job">Testovací strojvůdce</p><p>Jen se dívá a hlídá, co je vidět ostatním.</p></li>
+      <li><img src="img/tym/kolega.webp" width="480" height="480" loading="lazy" alt=""><h3>Kolega</h3><p class="job">Testovací strojvůdce</p><p>Druhý do dvojice, když se zkouší společná jízda.</p></li>
+      <li><img src="img/tym/dispecerpetr.webp" width="480" height="480" loading="lazy" alt=""><h3>DispečerPetr</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel, jak vypadá delší přezdívka.</p></li>
+      <li><img src="img/tym/metro81.webp" width="480" height="480" loading="lazy" alt=""><h3>Metro81</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel přezdívku s číslem.</p></li>
+      <li><img src="img/tym/metrak.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák</h3><p class="job">Testovací strojvůdce</p><p>Menší jmenovec Metráka Karla.</p></li>
+      <li><img src="img/tym/tunel-rat.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel_Rat</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel přezdívku s podtržítkem.</p></li>
+      <li><img src="img/tym/tunel99.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel99</h3><p class="job">Testovací strojvůdce</p><p>Další zkušební jezdec z tunelu.</p></li>
+      <li><img src="img/tym/rizek.webp" width="480" height="480" loading="lazy" alt=""><h3>Řízek</h3><p class="job">Testovací strojvůdce</p><p>Krátké jméno, zato tři české znaky.</p></li>
+      <li><img src="img/tym/demo-strojvedouci.webp" width="480" height="480" loading="lazy" alt=""><h3>Demo strojvedoucí</h3><p class="job">Testovací strojvůdce</p><p>Jezdí v ukázkovém režimu, když není zapnutá hra.</p></li>
+      <li><img src="img/tym/hostibar.webp" width="480" height="480" loading="lazy" alt=""><h3>Hóstibař</h3><p class="job">Postava ze hry</p><p>Easter egg. Kdo to je, si musíš zjistit ve hře.</p></li>
+      <li><img src="img/tym/jara-s-kytarou.webp" width="480" height="480" loading="lazy" alt=""><h3>Jára s Kytarou</h3><p class="job">Kytarista</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/beda-delobuch.webp" width="480" height="480" loading="lazy" alt=""><h3>Béďa Dělobuch</h3><p class="job">Pyrotechnický kroužek</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/rosta-rozbuska.webp" width="480" height="480" loading="lazy" alt=""><h3>Rosťa Rozbuška</h3><p class="job">Pyrotechnický kroužek</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/zbynek-zapalka.webp" width="480" height="480" loading="lazy" alt=""><h3>Zbyněk Zápalka</h3><p class="job">Pyrotechnický kroužek</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/olda-sprej.webp" width="480" height="480" loading="lazy" alt=""><h3>Olda Sprej</h3><p class="job">Míchač barev</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/ivos-kybl.webp" width="480" height="480" loading="lazy" alt=""><h3>Ivoš Kýbl</h3><p class="job">Míchač barev</p><p>Easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/hrib.webp" width="480" height="480" loading="lazy" alt=""><h3>Hřib</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel jeden easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/pyrotechnik.webp" width="480" height="480" loading="lazy" alt=""><h3>Pyrotechnik</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel jeden easter egg. Víc neprozradíme.</p></li>
+      <li><img src="img/tym/malir.webp" width="480" height="480" loading="lazy" alt=""><h3>Malíř</h3><p class="job">Testovací strojvůdce</p><p>Zkoušel jeden easter egg. Víc neprozradíme.</p></li>
+    </ul>
+  </section>
+
   <section class="wrap" id="bezpecnost">
     <h2>Zpráva o bezpečnosti práce</h2>
-    <p class="intro">SDK pomáhají vyvíjet AI agenti a ve hře si při tom ledacos vytrpěli. Tady je úřední přehled jejich pracovních úrazů. Ber ho s nadsázkou, při vývoji nebyl zraněn žádný člověk.</p>
+    <p class="intro">SDK pomáhají vyvíjet AI agenti a ve hře si při tom ledacos vytrpěli. Tady je úřední přehled pracovních úrazů k verzi 0.2.73. Ber ho s nadsázkou, při vývoji nebyl zraněn žádný člověk.</p>
     <div class="facts">
       <div>
         <h3>Mrtví: 0</h3>
-        <p>Na projektu zatím pracovalo 16 agentů a všichni se dají znovu probudit. Několik jich spí na chodbě depa.</p>
+        <p>Na projektu zatím pracovalo 19 agentů a všichni se dají znovu probudit. Několik jich spí na chodbě depa.</p>
       </div>
       <div>
         <h3>Zářivkář</h3>
@@ -432,10 +523,34 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
       </div>
       <div>
         <h3>Celá posádka</h3>
-        <p>Dlouho jezdila v soupravě, která levitovala 15 centimetrů nad kolejemi.</p>
+        <p>Dlouho jezdila v soupravě, která levitovala 15 centimetrů nad kolejemi. Od verze 0.2.53 už kola stojí na kolejích.</p>
+      </div>
+      <div>
+        <h3>Cestující</h3>
+        <p>Řidiči vypadlo spojení, souprava zmizela a cestující spadl na trať. Když se řidič vrátil, uvízl v podlaze vozu. Ve verzi 0.2.73 je to opravené.</p>
+      </div>
+      <div>
+        <h3>Souprava bez řidiče</h3>
+        <p>Využila chvíle bez dozoru, rozjela se z kopce a dosáhla rychlosti 25 km/h. Potom ji řidič zabrzdil.</p>
+      </div>
+      <div>
+        <h3>Kytarista</h3>
+        <p>Při zkoušce skupinové fotky se propadl do země. Na té konečné už raději sedí na židli.</p>
+      </div>
+      <div>
+        <h3>Pyrotechnický kroužek</h3>
+        <p>Béďovi Dělobuchovi při zkoušce vyjely oči z důlků. Už je má zpátky a do objektivu se dívá i s celým kroužkem.</p>
+      </div>
+      <div>
+        <h3>Dvojníci</h3>
+        <p>Některé postavy stály před focením dvakrát na jednom místě. Ony samy nic nepoznaly, všiml si toho až KRtekTM.</p>
+      </div>
+      <div>
+        <h3>Samospoušť</h3>
+        <p>Při focení portrétů jednou spadla celá hra. Portréty se nakonec podařily všechny.</p>
       </div>
     </div>
-    <p class="small after">Propad herním světem nikdo nenahlásil. Buď se žádný nestal, nebo dotyční ještě padají. Odbory zatím žádají jen o rozsvícené tunely. Čísla pocházejí ze skutečných hlášení agentů, trhání při cvaknutí vypínače jsme si vymysleli.</p>
+    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 75 změn a na práci agentů dohlíží přes 200 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely. Údaje pocházejí ze skutečných hlášení agentů a z historie projektu, trhání při cvaknutí vypínače jsme si vymysleli.</p>
   </section>
 </main>
 
@@ -467,6 +582,29 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     line.hidden = false;
   }
   showRelease().catch(() => {});
+
+  const team = document.querySelector(".team"), teamNav = document.querySelector(".team-nav");
+  const steps = teamNav.querySelectorAll("[data-step]"), showAll = teamNav.querySelector("[data-all]");
+  const syncSteps = () => {
+    steps[0].disabled = team.scrollLeft < 5;
+    steps[1].disabled = team.scrollLeft + team.clientWidth > team.scrollWidth - 5;
+  };
+  steps.forEach(button => button.addEventListener("click", () => {
+    const card = team.firstElementChild.getBoundingClientRect().width + 20;
+    const page = Math.max(1, Math.floor((team.clientWidth + 20) / card));
+    team.scrollBy({ left: button.dataset.step * page * card, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }));
+  showAll.addEventListener("click", () => {
+    const all = team.classList.toggle("all");
+    steps.forEach(button => { button.hidden = all; });
+    showAll.textContent = all ? "Zobrazit v řadě" : "Zobrazit všechny";
+    showAll.setAttribute("aria-expanded", all);
+    syncSteps();
+  });
+  team.addEventListener("scroll", syncSteps, { passive: true });
+  addEventListener("resize", syncSteps);
+  teamNav.hidden = false;
+  syncSteps();
 
   const toTop = document.querySelector(".to-top");
   const showToTop = () => toTop.classList.toggle("on", scrollY > 400);
