@@ -74,6 +74,16 @@ def test_ue4ss_that_did_not_start_leaves_the_log_of_the_last_game(game) -> None:
     assert "Přeinstalovat UE4SS" in game.check(ue4ss_current=False).reason
 
 
+def test_missing_library_is_named_only_when_ue4ss_did_not_start(game) -> None:
+    missing = {"missing_libraries": ("msvcp140_atomic_wait.dll",)}
+    reason = game.check(**missing).reason
+    assert "Stáhnout Visual C++" in reason and "msvcp140_atomic_wait.dll" in reason
+    game.log(HEAD)
+    assert "Visual C++" not in game.check(**missing).reason
+    game.log(HEAD + TELEMETRY + game.ghost())
+    assert game.check(**missing).loaded is True
+
+
 def test_the_error_of_the_mod_is_shown(game) -> None:
     # Copied from a real log, with a call that does not exist in the game.
     error = (r"Error executing script: ...vice\Binaries\Win64\ue4ss\Mods\BisGhost\Scripts\main.lua:1: "

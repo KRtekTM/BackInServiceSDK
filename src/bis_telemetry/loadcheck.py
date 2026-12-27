@@ -119,14 +119,18 @@ def check_loaded(status: InstallStatus, *, now: float | None = None) -> LoadChec
 
     # What to do comes first, the details are for whoever helps the player.
     other_version = status.ue4ss_current is False
-    if other_version:
+    if status.missing_libraries and not written:
+        advice = "Klikni tady na Stáhnout Visual C++, nainstaluj ho a spusť hru znovu."
+    elif other_version:
         advice = f"Zavři hru a klikni na Přeinstalovat UE4SS. SDK potřebuje UE4SS {UE4SS_VERSION}."
     elif status.telemetry_mod_outdated or status.ghost_mod_outdated:
         advice = "Zavři hru a pak klikni tady na tlačítko Aktualizovat."
     else:
         advice = "Zavři hru, klikni na Odinstalovat a pak nainstaluj SDK znovu."
     error = started_error or _error_of(entries, missing[0])
-    if not written:
+    if status.missing_libraries and not written:
+        why = f"UE4SS se ve hře nespustilo a v počítači chybí {status.missing_libraries[0]}, kterou potřebuje."
+    elif not written:
         why = "UE4SS se ve hře vůbec nespustilo, možná ho blokuje antivirus."
     elif error:
         why = f"UE4SS hlásí: {error}"

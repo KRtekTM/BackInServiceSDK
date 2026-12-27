@@ -199,6 +199,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
     print(f"game: {status.game_win64 or 'nenalezena'}")
     print(f"ue4ss: {status.ue4ss_installed}")
     print(f"ue4ss_current: {status.ue4ss_current}")
+    print(f"missing_libraries: {', '.join(status.missing_libraries) or 'none'}")
     print(f"telemetry: {status.telemetry_mod}")
     print(f"telemetry_outdated: {status.telemetry_mod_outdated}")
     print(f"ghost: {status.ghost_mod}")

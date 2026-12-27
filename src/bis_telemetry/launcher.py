@@ -22,6 +22,7 @@ from . import (
 from .firewall import FirewallState, allow_multiplayer, inspect_firewall, remove_multiplayer
 from .install import (
     UE4SS_VERSION,
+    VC_REDIST_URL,
     inspect_install,
     install_ue4ss,
     launch_game,
@@ -109,8 +110,10 @@ class LauncherApp(tk.Tk):
                 pass
         self.resizable(True, False)
         self.runtime = BridgeRuntime()
+        self.runtime.show_launcher(True)
         self.busy = False
         self._load_check = UNKNOWN
+        self._install_opens_vc = False
         self._multiplayer_widget_states: dict[ttk.Widget, bool] = {}
         preferences = load_launcher_settings()
         self._preferences_save_after_id: str | None = None
@@ -677,6 +680,8 @@ class LauncherApp(tk.Tk):
         ghost_installed = bool(status and getattr(status, "ghost_mod", False))
         stale_telemetry = telemetry_installed and getattr(status, "telemetry_mod_outdated", None) is True
         stale_ghost = ghost_installed and getattr(status, "ghost_mod_outdated", None) is True
+        # A game with the SDK loaded proves that nothing is missing.
+        missing_vc = bool(getattr(status, "missing_libraries", ())) and not self._load_check.loaded
         self._sync_mod_script_status(
             status,
             telemetry_installed=telemetry_installed,
@@ -741,6 +746,19 @@ class LauncherApp(tk.Tk):
             install_button_text = "Vybrané skripty jsou aktuální"
             install_button_icon = "check"
             install_action_available = False
+        # Never in place of the installation: the check of the libraries may be
+        # wrong and the player must not get stuck on it.
+        nothing_else = installed and not (stale_telemetry or stale_ghost or missing_selected or removal_selected)
+        self._install_opens_vc = missing_vc and (nothing_else or self._load_check.loaded is False)
+        if self._install_opens_vc:
+            install_button_text = "Stáhnout Visual C++"
+            install_button_icon = "install"
+        if missing_vc and self._load_check.loaded is not False:
+            self.mod_scripts_var.set(
+                "UE4SS chybí knihovna z Microsoft Visual C++. Stáhni ho, nainstaluj a spusť hru."
+                if self._install_opens_vc
+                else f"{self.mod_scripts_var.get()} Chybí i Microsoft Visual C++, launcher ti ho nabídne potom."
+            )
         self.install_btn.configure(text=install_button_text)
         self._set_button_icon(self.install_btn, install_button_icon)
         self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
@@ -762,7 +780,9 @@ class LauncherApp(tk.Tk):
         self.open_btn.configure(state="normal")
         self.server_btn.configure(state="normal")
         self.firewall_btn.configure(state="normal")
-        self.install_btn.configure(state="normal" if game_ready and install_action_available else "disabled")
+        self.install_btn.configure(
+            state="normal" if self._install_opens_vc or (game_ready and install_action_available) else "disabled"
+        )
         self.uninstall_btn.configure(state="normal" if game_ready and installed else "disabled")
         self.reload_btn.configure(state="normal" if self.runtime.running else "disabled")
         self.server_btn.configure(
@@ -813,7 +833,8 @@ class LauncherApp(tk.Tk):
             return
         if stale:
             messages.append(f"Zastaralé skripty: {stale}.")
-            messages.append("Tlačítko aktualizuje pouze uvedené části.")
+            if not getattr(status, "game_running", False):
+                messages.append("Tlačítko aktualizuje pouze uvedené části.")
         if missing:
             messages.append(f"Chybí: {missing}.")
         if unknown:
@@ -827,7 +848,7 @@ class LauncherApp(tk.Tk):
         if not messages:
             messages.append("Skripty telemetrie i multiplayeru jsou aktuální.")
         if getattr(status, "game_running", False):
-            messages.append("Pro instalaci a odinstalaci zavři hru.")
+            messages.append("Pro změny zavři hru.")
         self.mod_scripts_var.set(" ".join(messages))
 
     def _set_multiplayer_groups_enabled(self, enabled: bool) -> None:
@@ -904,6 +925,8 @@ class LauncherApp(tk.Tk):
             if install_status.game_found:
                 if self._load_check.loaded is False:
                     self.game_var.set(self._load_check.headline)
+                elif self._load_check.loaded and not (self.runtime.running or self.runtime.relay_running):
+                    self.game_var.set("Hra: běží, SDK načtené. Zapni webserver nebo multiplayer.")
                 elif self._load_check.loaded:
                     self.game_var.set("Hra: běží, SDK je v ní načtené")
                 else:
@@ -1043,6 +1066,10 @@ class LauncherApp(tk.Tk):
         messagebox.showerror(PROJECT_NAME, str(exc), parent=self)
 
     def _install(self) -> None:
+        if self._install_opens_vc:
+            webbrowser.open(VC_REDIST_URL)
+            self.status_var.set(f"Otevírám {VC_REDIST_URL}")
+            return
         status = inspect_install()
         stale_telemetry = bool(
             status.telemetry_mod and status.telemetry_mod_outdated is True
@@ -1326,6 +1353,10 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running:
             self.runtime.stop_relay()
         self.destroy()
+
+    def destroy(self) -> None:
+        self.runtime.show_launcher(False)
+        super().destroy()
 
 
 def run_launcher() -> int:

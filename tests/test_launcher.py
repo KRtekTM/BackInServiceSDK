@@ -9,6 +9,7 @@ from bis_telemetry.install import inspect_install
 from bis_telemetry.launcher import LauncherApp, parse_http_port
 from bis_telemetry.loadcheck import NOT_LOADED, LoadCheck
 from bis_telemetry.notices import NOTICE_KINDS
+from bis_telemetry.runtime import BridgeRuntime
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
 
 
@@ -353,6 +354,8 @@ def test_running_controls_update_their_icons_with_their_labels(monkeypatch) -> N
         assert _button_image_names(app.install_btn) == (str(app._button_icons["check"]),)
 
         app.runtime.httpd = object()
+        app.runtime._stop_status_feed()
+        monkeypatch.setattr(app.runtime, "_update_status_feed", lambda: None)  # it would read the fake relay
         app.runtime.relay = object()
         app.mp_var.set(True)
         app._sync_controls(status)
@@ -384,6 +387,8 @@ def test_running_parts_lock_the_settings_they_read_at_start(monkeypatch) -> None
         assert locked() == set()
         app.runtime.httpd = object()
         assert locked() == server
+        app.runtime._stop_status_feed()
+        monkeypatch.setattr(app.runtime, "_update_status_feed", lambda: None)  # it would read the fake relay
         app.runtime.relay = object()
         assert locked() == server | relay
         app.mp_var.set(True)
@@ -608,6 +613,9 @@ def test_window_says_that_the_sdk_did_not_load(monkeypatch) -> None:
         assert app.game_folder_var.get() == f"Složka hry: {status.game_root}"
         check = LoadCheck(True)
         app.refresh_status()
+        assert app.game_var.get() == "Hra: běží, SDK načtené. Zapni webserver nebo multiplayer."
+        monkeypatch.setattr(BridgeRuntime, "relay_running", True)
+        app.refresh_status()
         assert app.game_var.get() == "Hra: běží, SDK je v ní načtené"
         assert app.mod_scripts_var.get().startswith("Skripty telemetrie i multiplayeru jsou aktuální.")
         assert "zavři hru" in app.mod_scripts_var.get()
@@ -635,5 +643,34 @@ def test_another_ue4ss_is_replaced_only_after_a_question(monkeypatch) -> None:
         monkeypatch.setattr("bis_telemetry.launcher.messagebox.askokcancel", lambda *_args, **_kwargs: True)
         app._install()
         assert calls == [{"telemetry": True, "ghost": True, "replace_ue4ss": True}]
+    finally:
+        app.destroy()
+
+
+def test_missing_visual_cpp_is_offered_but_does_not_block_the_installation(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        opened = []
+        monkeypatch.setattr("bis_telemetry.launcher.webbrowser.open", opened.append)
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+        missing = {"missing_libraries": ("msvcp140_atomic_wait.dll",)}
+        app._load_check = LoadCheck()
+
+        app._sync_controls(_shown_status(**missing, ue4ss_installed=False, telemetry_mod=False, ghost_mod=False))
+        assert app.install_btn.cget("text") == "Nainstalovat UE4SS"
+        assert "nabídne potom" in app.mod_scripts_var.get()
+
+        app._sync_controls(_shown_status(**missing))
+        assert app.install_btn.cget("text") == "Stáhnout Visual C++"
+        assert str(app.install_btn.cget("state")) == "normal"
+        assert "knihovna z Microsoft Visual C++" in app.mod_scripts_var.get()
+        app.update()
+        assert app.winfo_reqwidth() <= 980 and app.winfo_height() <= 600
+        app._install()
+        assert opened == ["https://aka.ms/vc14/vc_redist.x64.exe"]
+
+        app._load_check = LoadCheck(True)  # the running game proves otherwise
+        app._sync_controls(_shown_status(**missing, game_running=True))
+        assert app.install_btn.cget("text") == "Vybrané skripty jsou aktuální"
     finally:
         app.destroy()

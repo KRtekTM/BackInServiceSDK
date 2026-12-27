@@ -238,3 +238,18 @@ def test_failed_reinstall_puts_the_old_ue4ss_back(tmp_path: Path, monkeypatch) -
     assert (win64 / "ue4ss" / "UE4SS.dll").read_bytes() == b"old"
     assert (win64 / "dwmapi.dll").read_bytes() == b"old proxy"
     assert sorted(path.name for path in win64.iterdir()) == ["dwmapi.dll", "ue4ss"]
+
+
+def test_missing_libraries_are_looked_for_like_windows_does(tmp_path: Path, monkeypatch) -> None:
+    system, game, other = tmp_path / "Windows" / "System32", tmp_path / "game", tmp_path / "other"
+    for folder in (system, game, other):
+        folder.mkdir(parents=True)
+    monkeypatch.setenv("SystemRoot", str(tmp_path / "Windows"))
+    monkeypatch.setenv("PATH", str(other))
+    first, second, *rest = install.UE4SS_LIBRARIES
+    for name in rest:
+        (system / name).write_bytes(b"dll")
+    assert install.missing_libraries(game) == (first, second)
+    (game / first).write_bytes(b"dll")
+    (other / second).write_bytes(b"dll")
+    assert install.missing_libraries(game) == ()

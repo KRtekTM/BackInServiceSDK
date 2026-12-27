@@ -53,3 +53,28 @@ def test_telemetry_next_speed_lua_harness() -> None:
     )
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
     assert "BisTelemetry next speed harness passed" in result.stdout
+
+
+def test_overlay_tells_a_connected_sdk_from_a_missing_one() -> None:
+    lua_runtime = os.environ.get("BIS_LUA_RUNTIME")
+    if not lua_runtime or not Path(lua_runtime).is_file():
+        pytest.skip("set BIS_LUA_RUNTIME to the supplied Lua runtime")
+    root = Path(__file__).resolve().parents[1]
+    script = """
+        local shown
+        package.preload.ghost_widget = function() return {
+            create = function(_, text) shown = text return {} end, set_text = function(_, text) shown = text end,
+            remove = function() shown = nil end, valid = function() return true end} end
+        print = function() end
+        local overlay = dofile(arg[1])
+        overlay.reset()
+        overlay.tick(nil, {}, 1) assert(shown == nil)
+        overlay.tick(nil, {modes = {telemetry = false, multiplayer = false, launcher = true}}, 1)
+        assert(shown:find("SDK připojeno", 1, true))
+        overlay.tick(nil, {modes = {telemetry = true, multiplayer = false, launcher = true}}, 2)
+        assert(shown == "SDK běží: telemetrie")
+        overlay.tick(nil, {modes = {}}, 3) assert(shown == nil)
+    """
+    path = root / "ue4ss" / "BisGhost" / "Scripts" / "ghost_overlay.lua"
+    result = subprocess.run([lua_runtime, "-", str(path)], input=script.encode(), capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")

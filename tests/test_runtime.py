@@ -98,3 +98,51 @@ def test_bridge_runtime_serves_dashboard() -> None:
     finally:
         runtime.stop()
     assert runtime.running is False
+
+
+def test_open_launcher_is_shown_in_the_game_until_it_closes(monkeypatch, tmp_path) -> None:
+    import json
+    import os
+    import time
+
+    path = tmp_path / "feed.json"
+    monkeypatch.setenv("BIS_MP_REMOTE_FILE", str(path))
+
+    def modes():
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("modes")
+        except (OSError, ValueError):
+            return None
+
+    def wait_for(expected) -> bool:
+        end = time.monotonic() + 4
+        while time.monotonic() < end:
+            if modes() == expected:
+                return True
+            time.sleep(0.02)
+        return False
+
+    idle = {"telemetry": False, "multiplayer": False, "launcher": True}
+    runtime = BridgeRuntime()
+    runtime.show_launcher(True)
+    try:
+        assert wait_for(idle)
+        runtime.start(source="mock", port=0, name="Tester")
+        assert wait_for({**idle, "telemetry": True})
+        runtime.stop()
+        assert wait_for(idle)
+    finally:
+        runtime.stop()
+        runtime.show_launcher(False)
+    assert modes() == {}
+
+    # Another SDK process with something running goes first.
+    from bis_telemetry.mp import GhostFeed
+
+    other = GhostFeed(path)
+    monkeypatch.setattr(os, "getpid", lambda: -1)
+    other.publish([], modes={"telemetry": True, "multiplayer": False})
+    monkeypatch.undo()
+    assert other.foreign_session_active(("multiplayer", "telemetry"))
+    assert not other.foreign_session_active()
+    other._close()

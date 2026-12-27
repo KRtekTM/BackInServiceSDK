@@ -23,6 +23,16 @@ UE4SS_ZIP_SHA256 = "251ad0d1381a241750e036f5918cbf2b5d7ec58ebc608cb2dd09d459d0c8
 # The two libraries from that archive, by which another version is recognized.
 UE4SS_DLL_SHA256 = "3843d81a8280096b0de3c750eebf15507e374c250dc551cbf07e7be7acc1e2ba"
 PROXY_DLL_SHA256 = "21fafb3e49958e2b16721d57d5c1af3efcaaae6d91a430bb6124a67e80f5fb42"
+# Libraries of Microsoft Visual C++ that this UE4SS.dll loads. The game itself
+# does without the first two, so it runs even where UE4SS cannot.
+UE4SS_LIBRARIES = (
+    "msvcp140_atomic_wait.dll",
+    "msvcp140_codecvt_ids.dll",
+    "msvcp140.dll",
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+)
+VC_REDIST_URL = "https://aka.ms/vc14/vc_redist.x64.exe"
 GAME_FOLDER_NAME = "Back in Service"
 SHIPPING_RELATIVE = Path("BackInService") / "Binaries" / "Win64" / "BackInService-Win64-Shipping.exe"
 MARKER_NAME = ".bis-sdk-ue4ss"
@@ -45,6 +55,7 @@ class InstallStatus:
     ghost_mod_outdated: bool | None = None
     ue4ss_current: bool | None = None  # None when it is not installed
     ue4ss_version: str | None = None  # known only after UE4SS ran once
+    missing_libraries: tuple[str, ...] = ()
 
     def summary(self) -> str:
         if not self.game_found:
@@ -247,6 +258,19 @@ def _ue4ss_is_current(win64: Path) -> bool | None:
     return dll == UE4SS_DLL_SHA256 and proxy == PROXY_DLL_SHA256
 
 
+def missing_libraries(win64: Path) -> tuple[str, ...]:
+    """Looks where Windows does for the game: its folder, the system and PATH."""
+    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    # A 32-bit Python is shown the 32-bit libraries under the name System32.
+    system = windows / "Sysnative"
+    if not system.is_dir():
+        system = windows / "System32"
+    if not system.is_dir():
+        return ()  # cannot tell
+    folders = [win64, system, *(Path(item) for item in os.environ.get("PATH", "").split(os.pathsep) if item)]
+    return tuple(name for name in UE4SS_LIBRARIES if not any(os.path.isfile(folder / name) for folder in folders))
+
+
 def _mods_dir(win64: Path) -> Path:
     return _ue4ss_dir(win64) / "Mods"
 
@@ -308,6 +332,7 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
         ),
         installed_by_sdk=bool(ue4ss and (ue4ss / MARKER_NAME).is_file()),
         ue4ss_current=ue4ss_current,
+        missing_libraries=missing_libraries(win64) if win64 else (),
         ue4ss_version=_logged_ue4ss_version(win64) if win64 and ue4ss_installed else None,
     )
 

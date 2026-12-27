@@ -781,15 +781,16 @@ class GhostFeed:
             self.pipe.start()
         self.publish([])
 
-    def foreign_session_active(self) -> bool:
-        """Whether another SDK process is feeding multiplayer into this file."""
+    def foreign_session_active(self, modes: tuple[str, ...] = ("multiplayer",)) -> bool:
+        """Whether another SDK process is feeding one of these modes into this file."""
         try:
             with open(self.path, "rb") as file:
                 header = file.read(16384).split(b"\n", 1)[0]
             payload = json.loads(header.removesuffix(b',"peers":[').removesuffix(b',"world":') + b"}")
         except (OSError, ValueError):
             return False
-        return (payload.get("writer") != os.getpid() and bool((payload.get("modes") or {}).get("multiplayer"))
+        active = payload.get("modes") or {}
+        return (payload.get("writer") != os.getpid() and any(active.get(mode) for mode in modes)
                 and now_ms() - int(payload.get("generated_ms") or 0) < 2500)
 
     def stop(self) -> None:
@@ -887,7 +888,8 @@ class StatusFeed:
 
     With a relay it also passes on the players connected to it, so the hosting
     player sees them. It never replaces a fresh multiplayer feed written by
-    another SDK process on this computer.
+    another SDK process on this computer. With nothing running it only says
+    that the launcher is open, and then any other feed goes first.
     """
 
     def __init__(self, telemetry: Callable[[], bool], relay: Callable[[], MpRelay | None], path: Path | None = None) -> None:
@@ -911,24 +913,26 @@ class StatusFeed:
     def _loop(self) -> None:
         next_check, foreign = 0.0, False
         while not self._stop.is_set():
-            relay = self._relay()
+            relay, telemetry = self._relay(), self._telemetry()
             now = time.monotonic()
             if now >= next_check:
                 next_check = now + 0.25
-                foreign = self._feed.pipe is None and self._feed.foreign_session_active()
+                foreign = self._feed.pipe is None and self._feed.foreign_session_active(
+                    ("multiplayer",) if telemetry or relay is not None else ("multiplayer", "telemetry")
+                )
             if foreign:
                 pass
             elif relay is not None:
                 self._feed.publish(
                     relay.peer_states(),
                     relay.world_state(),
-                    modes={"telemetry": self._telemetry(), "multiplayer": True},
+                    modes={"telemetry": telemetry, "multiplayer": True},
                     config=relay.config(),
                     room=room_info(relay.admin()),
                     notices=relay.notices(),
                 )
             else:
-                self._feed.publish([], modes={"telemetry": self._telemetry(), "multiplayer": False})
+                self._feed.publish([], modes={"telemetry": telemetry, "multiplayer": False, "launcher": True})
             self._stop.wait(MP_GHOST_INTERVAL_S if relay is not None and not foreign else 0.25)
 
 

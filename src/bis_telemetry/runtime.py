@@ -69,6 +69,7 @@ class BridgeRuntime:
         self.relay: MpRelay | None = None
         self.owns_relay = False
         self._status_feed: StatusFeed | None = None
+        self._launcher_open = False
 
     @property
     def running(self) -> bool:
@@ -200,9 +201,14 @@ class BridgeRuntime:
         if relay:
             relay.stop()
 
+    def show_launcher(self, is_open: bool) -> None:
+        """Let the game show that the SDK is connected even with nothing running."""
+        self._launcher_open = is_open
+        self._update_status_feed()
+
     def _update_status_feed(self) -> None:
         """Feed the in-game overlay whenever no multiplayer session does it."""
-        needed = self.session is None and (self.running or self.relay is not None)
+        needed = self.session is None and (self.running or self.relay is not None or self._launcher_open)
         if not needed:
             self._stop_status_feed()
         elif self._status_feed is None:

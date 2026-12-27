@@ -948,7 +948,7 @@ def test_status_feed_reports_telemetry_without_multiplayer(tmp_path: Path) -> No
     feed = StatusFeed(lambda: True, lambda: None, path)
     feed.start()
     try:
-        assert _wait_for(lambda: _feed_payload(path).get("modes") == {"telemetry": True, "multiplayer": False})
+        assert _wait_for(lambda: _feed_payload(path).get("modes") == {"telemetry": True, "multiplayer": False, "launcher": True})
     finally:
         feed.stop()
     assert not any((_feed_payload(path).get("modes") or {}).values())

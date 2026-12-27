@@ -195,7 +195,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.60
+# Back in Service neoficiální komunitní SDK 25714832.0.2.61
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 
@@ -203,6 +203,7 @@ Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatel
 
 - Windows 10/11.
 - Python 3.11 nebo novější dostupný jako příkaz `python`; instalace Pythonu musí obsahovat Tkinter.
+- Microsoft Visual C++ (x64) pro UE4SS. Většinou už ho v počítači máš; když chybí, launcher to napíše a nabídne stažení od Microsoftu.
 - Internetové připojení při první instalaci UE4SS.
 
 SDK nepoužívá žádné externí Python balíčky. Python ani samotné binární soubory UE4SS nejsou součástí této složky.

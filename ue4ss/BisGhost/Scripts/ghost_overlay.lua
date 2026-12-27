@@ -8,7 +8,10 @@ local function status_text(payload)
     local parts = {}
     if modes.telemetry == true then parts[#parts + 1] = "telemetrie" end
     if modes.multiplayer == true then parts[#parts + 1] = "multiplayer" end
-    if #parts == 0 then return nil end
+    if #parts == 0 then
+        -- Otherwise a working SDK looks the same as one that did not load.
+        return modes.launcher == true and "SDK připojeno, v launcheru zapni webserver nebo multiplayer" or nil
+    end
     return "SDK běží: " .. table.concat(parts, " + ")
 end
 
