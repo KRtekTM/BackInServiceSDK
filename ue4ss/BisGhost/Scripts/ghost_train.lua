@@ -582,6 +582,8 @@ function train.create(world, pose, model)
         ue.destroy(actor)
         return nil
     end
+    -- A standing car is not moved again, and passengers walk on its floor.
+    ue.straighten(actor, pose)
     return {actor = actor, pose = pose, model = model, meshes = {}, extras = {}, odds = {}, swinging = {}, swung = {}, switched = {},
         mesh_count = 0, collision = false, details_at = 0}
 end

@@ -114,4 +114,77 @@ assert(math.abs(ride.compose(pose, seat.place).point.x + 1951) < 0.01)
 pose, body = ride.car(assert(ride.read({with = "karel", car = "Car_1", x = 1, y = 0, z = 0, yaw = 0})), riders, "me", context, now)
 assert(pose == slot.pose and body == root)
 assert(ride.car({with = "nobody", car = "Car_1"}, riders, "me", context, now) == nil)
+
+-- A train that comes back around its passenger -----------------------------------
+local function near(a, b) return math.abs(a - b) < 0.1 end
+local fallen = object("walker", {x = 5300, y = 1050, z = 105, CharacterMovement = object("movement", {stops = 0})})
+function fallen.CharacterMovement:StopMovementImmediately() self.stops = self.stops + 1 end
+function fallen:K2_GetActorLocation() return {X = self.x, Y = self.y, Z = self.z} end
+function fallen:K2_GetActorRotation() return {Pitch = 0, Yaw = 90, Roll = 0} end
+function fallen:K2_SetActorLocation(p, sweep, hit, teleport)
+    assert(sweep == false and type(hit) == "table" and teleport == true)
+    self.x, self.y, self.z = p.X, p.Y, p.Z
+end
+local passenger = object("controller", {Pawn = fallen})
+local function new_slot(x)
+    return {collision = true, lod = 7, mesh_count = 0, actor = slot.actor, pose = {point = {x = x, y = 1000, z = 0}, rotation = flat}}
+end
+local function frame(enabled)
+    now = now + 16
+    ride.tick(passenger, riders, enabled ~= false)
+    ride.follow(passenger, riders, now)
+end
+ride.reset()
+riders.karel.slots.a = new_slot(5000)
+riders.karel.slots.a.mesh_count = 7
+frame() frame()
+assert(ride.host() == "karel" and fallen.x == 5300 and fallen.z == 105, "a passenger who stands well is left alone")
+ride.left("karel")
+assert(ride.host() == nil and ride.export() == "", "no place in a train that is gone")
+riders.karel.slots.a = nil
+fallen.z = -44
+frame()
+assert(ride.export() == "")
+riders.karel.slots.a = new_slot(5000)
+frame()
+assert(fallen.z == -44, "there is no floor to stand on yet")
+riders.karel.slots.a.mesh_count = 7
+frame()
+assert(near(fallen.x, 5300) and near(fallen.y, 1050) and near(fallen.z, 107), "back at his place in the car")
+for _ = 1, 8 do frame() end
+assert(ride.export():find('"car":"Car_1"', 1, true) and fallen.CharacterMovement.stops == 1)
+-- He falls to the floor and walks on by himself.
+fallen.x, fallen.z = 5200, 105
+frame()
+assert(fallen.x == 5200, "he can walk again")
+-- The train goes on far away: the engine moves him too, or twice as far.
+now = now + 16
+ride.tick(passenger, riders, true)
+riders.karel.slots.a.pose = {point = {x = 45000, y = 1000, z = 50}, rotation = flat}
+ride.follow(passenger, riders, now)
+assert(near(fallen.x, 45200) and near(fallen.z, 157), "carried along")
+fallen.x = 85200
+frame()
+assert(near(fallen.x, 45200), "and not twice")
+for _ = 1, 8 do frame() end
+-- He gets off, and stands on the track when another train appears there.
+fallen.y = 3000
+frame()
+assert(ride.host() == nil)
+fallen.x, fallen.y, fallen.z = 5400, 1100, -40
+riders.karel.slots.a = new_slot(5000)
+riders.karel.slots.a.mesh_count = 7
+frame()
+assert(near(fallen.x, 5400) and near(fallen.y, 1000) and near(fallen.z, 107), "into the aisle of a car he was not in")
+for _ = 1, 8 do frame() end
+-- Beside the train nothing happens, and with the collisions off neither.
+fallen.y, fallen.z = 1300, -40
+frame()
+riders.karel.slots.a = new_slot(5000)
+riders.karel.slots.a.mesh_count = 7
+frame()
+assert(fallen.y == 1300 and fallen.z == -40)
+fallen.y = 1000
+frame(false)
+assert(fallen.z == -40 and ride.export() == "")
 io.write("BisGhost contact harness passed\n")

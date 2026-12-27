@@ -160,6 +160,13 @@ function ue.spawn(world, class_name, pose)
     return actor
 end
 
+-- SpawnActor of UE4SS gets the rotation wrong when there is a pitch in it: on a
+-- slope of 4 % the end of a car is more than half a metre off. For an actor that is
+-- movable and stays where it was spawned.
+function ue.straighten(actor, pose)
+    ue.call(actor, "K2_SetActorRotation", ue.pyr(pose.rotation), true)
+end
+
 function ue.destroy(actor)
     if ue.valid(actor) then ue.call(actor, "K2_DestroyActor") end
 end

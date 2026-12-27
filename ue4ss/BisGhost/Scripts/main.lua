@@ -26,6 +26,7 @@ local fireworks = require("ghost_fireworks")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
+local RIDE_GRACE_MS = 30000
 local SLOT_GRACE_MS = 1000
 local MAX_SPAWNS_PER_FRAME = 4
 local BASE_PARTS = 7
@@ -520,23 +521,30 @@ local function tick()
     world_sync.tick(current_world, payload, now, wall, context, point)
     for _, peer in ipairs(type(payload.peers) == "table" and payload.peers or {}) do
         local id = peer.player_id
-        if type(id) == "string" and id ~= "" and (not level_name or not peer.world_id or peer.world_id == level_name) then
+        local here = not level_name or not peer.world_id or peer.world_id == level_name
+        if not here and ghosts[id] then ghosts[id].elsewhere = true end
+        if type(id) == "string" and id ~= "" and here then
             local ghost = ghosts[id]
             if not ghost then
                 ghost = {id = id, slots = {}, motion = {}, walk = {}, metadata = {}}
                 ghosts[id] = ghost
             end
-            ghost.seen = now
+            ghost.seen, ghost.elsewhere = now, nil
             if ghost.peer ~= peer then
                 remember(ghost, peer, payload, now)
                 ghost.peer = peer
             end
         end
     end
+    ride.tick(context, ghosts, train_collisions)
     for id, ghost in pairs(ghosts) do
-        if now - ghost.seen > PEER_GRACE_MS then
+        -- A train does not vanish from under its passenger when its driver is
+        -- only away for a while.
+        local grace = ride.host() == id and not ghost.elsewhere and RIDE_GRACE_MS or PEER_GRACE_MS
+        if now - ghost.seen > grace then
             remove_player(ghost)
             ghosts[id] = nil
+            ride.left(id)
         end
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
@@ -556,9 +564,9 @@ local function tick()
         return
     end
     train.build_template(now)
-    ride.tick(context, ghosts, train_collisions)
     local cars = candidate_cars(point, now)
     local budget = draw_cars(cars, now, dt, MAX_SPAWNS_PER_FRAME)
+    ride.follow(context, ghosts, now)
     crash.tick(context, cars, ghosts, payload.player_id, train_collisions, now)
     for _, ghost in pairs(ghosts) do
         budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, payload.player_id, now, dt, budget)

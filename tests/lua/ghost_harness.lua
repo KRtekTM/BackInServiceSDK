@@ -166,6 +166,7 @@ function world:SpawnActor(kind, point, angle)
         return true
     end
     function actor:K2_SetActorRelativeRotation(r) root.turn = r.Yaw; return true end
+    function actor:K2_SetActorRotation(r, teleport) assert(teleport == true); self.straight = r end
     function actor:K2_DestroyActor() self.alive = false end
     function actor:SetActorHiddenInGame(hidden) self.hidden = hidden end
     function actor:SetActorEnableCollision(enabled) self.actor_collision = enabled end
@@ -309,6 +310,7 @@ for _, actor in ipairs(spawned) do
         local name = actor.RootComponent.mesh:GetFName():ToString()
         assert(name ~= "Cube")
         class_counts[name] = (class_counts[name] or 0) + 1
+        assert(actor.parent.straight, "a spawned car needs its rotation once more")
         assert(actor.parent.point.X > 27000, "carriers should have moved with the updated feed")
         body_count = body_count + 1
         collision = collision or actor.RootComponent.collision == 3
@@ -360,6 +362,19 @@ now = now + 300
 captured_tick()
 assert(#spawned == saved_count)
 payload = '{"peers":[]}'
+-- The train under a passenger waits half a minute for its driver.
+local ride = require("ghost_ride")
+local host = ride.host
+ride.host = function() return "p1" end
+for _ = 1, 1800 do captured_tick(); now = now + 16 end
+local kept = 0
+for _, actor in ipairs(spawned) do
+    if actor.alive and actor.kind == "StaticMeshActor" and not actor.parent then kept = kept + 1 end
+end
+assert(kept == 3, "only the three cars of the passenger's driver stay")
+for _ = 1, 210 do captured_tick(); now = now + 16 end
+for _, actor in ipairs(spawned) do assert(not actor.alive, "but not for ever") end
+ride.host = host
 for _ = 1, 210 do captured_tick(); now = now + 16 end
 for _, actor in ipairs(spawned) do assert(not actor.alive) end
 assert(next(viewport) == nil, "labels and overlay must disappear with the feed")

@@ -93,6 +93,7 @@ function window.create(world, look, texture, pose, half, height, run, layer, now
     local actor = ue.spawn(world, "StaticMeshActor", {point = {x = p.x + into.x, y = p.y + into.y, z = p.z + into.z}, rotation = pose.rotation})
     if not actor then return nil end
     ue.call(ue.get(actor, "RootComponent"), "SetMobility", 2)
+    ue.straighten(actor, pose)
     local component = ue.result(actor, "AddComponentByClass", kind, false, ue.IDENTITY, false)
     local vertices, triangles, normals, uvs = sheet(half, height, run.first, run.last)
     if not ue.valid(component)
