@@ -142,6 +142,29 @@ open()
 radio.reset()
 assert(mode == "game")
 
+-- On foot with the hand-held radio ---------------------------------------------
+local handset = require("ghost_handset")
+local on_foot, ready, fresh = object({Loco = nil}), false, true
+handset.ready, handset.fresh = function() return ready end, function() return ready and fresh end
+controller.Pawn = on_foot
+open()
+assert(mode == "game" and not radio.writing(), "nothing to speak into")
+ready = true
+tick(12)
+local hint = shown("Enter: napsat")
+fresh = false
+tick(1)
+assert(hint, "the player is told once it is in the hand")
+open()
+assert(mode == "ui" and radio.writing())
+type_text("1")
+assert(mode == "game" and radio.export():find("rozsvícení", 1, true))
+open()
+ready = false
+tick(1)
+assert(mode == "game", "it was put away")
+controller.Pawn = train
+
 -- Listening -------------------------------------------------------------------
 system.comp_able = nil
 local wall = os.time() * 1000

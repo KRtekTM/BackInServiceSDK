@@ -75,18 +75,19 @@ for letter, mirror in pairs({r = 1, l = -1}) do
     grip = grips.can.axis
     local _, hand = torch.can_arm(side, 0, 0, 1, 0)
     assert(near(ue.rotate(hand, {x = mirror * grip.x, y = grip.y, z = grip.z}), {x = 0, y = 0, z = 1}, 1e-3))
-    for _, what in ipairs({"torch", "can", "marker"}) do
+    for _, what in ipairs({"torch", "can", "marker", "handset"}) do
         assert(#side.fingers[what] == #grips[what].bones and side.fingers[what][1][1]:match("_" .. letter .. "$"))
     end
 end
 
 local item = {actor = figure, component = component, pose = {point = {x = 0, y = 0, z = 0}, rotation = {pitch = 0, yaw = 0, roll = 0}}}
-local now, can_state, look = 0, nil, {}
+local now, can_state, look, phone, phone_state = 0, nil, {}, nil, 0
 local function step(value, distance, count, budget, sprayed)
     for _ = 1, count or 1 do
         now = now + 16
         local pose, shine = torch.read(value)
-        budget = torch.update(world, item, {torch = pose, light = shine, can = torch.read(sprayed), can_state = can_state, look = look},
+        budget = torch.update(world, item, {torch = pose, light = shine, can = torch.read(sprayed), can_state = can_state, look = look,
+            phone = torch.read(phone), phone_state = phone_state, phone_look = phone and {base = "radio.png"} or nil},
             (distance or 500) ^ 2, now, 16, budget or 2)
     end
     return budget
@@ -173,6 +174,33 @@ step({100, 0, 0}, 500, 40)
 assert(not item.can and tin.dead and item.torch and spawned.socket == "hand_l" and component.calls.SetVisibility[1] == false)
 step({100, 0, 0}, 500, 120)
 assert(item.torch.lift == 1 and spawned.socket == "hand_r" and bones.hand_r and not bones.hand_l)
+-- The radio has the place of the torch: one goes down before the other comes up.
+local radio, speaking = nil, nil
+local shape = require("ghost_handset_shape")
+function shape.create(_, pictures) radio = object("radio", {pictures = pictures, RootComponent = spawned.RootComponent, K2_AttachToComponent = spawned.K2_AttachToComponent,
+    K2_SetActorRelativeLocation = function() end, K2_SetActorRelativeRotation = function() end, K2_DestroyActor = spawned.K2_DestroyActor}) return radio, radio end
+function shape.speak(_, on) speaking = on end
+phone = {0, 0, 0}
+step(nil, 500, 2)
+assert(not radio and item.torch.what == "torch", "the torch is still going down")
+step(nil, 500, 80)
+assert(spawned.dead and radio.pictures.base == "radio.png" and item.torch.what == "handset" and item.torch.lift == 1 and radio.socket == "hand_r" and speaking == false)
+local calm = item.torch.speak
+phone_state = 1
+step(nil, 500, 40)
+assert(calm == 0 and item.torch.speak == 1 and speaking == true)
+for letter, mirror in pairs({r = 1, l = -1}) do
+    local side = torch.SIDES[letter]
+    for speak = 0, 1 do
+        local _, hand = torch.handset_arm(side, 0, 0, 1, speak)
+        local body = ue.multiply(hand, ue.inverse(side.radio))
+        local front, up = ue.rotate(body, {x = 1, y = 0, z = 0}), ue.rotate(body, {x = 0, y = 0, z = 1})
+        assert(front.y < -0.75 and front.x * mirror * (speak == 0 and 1 or -1) > 0 and up.z > 0.7, "the display looks at its player")
+    end
+end
+phone, phone_state = nil, 0
+step({100, 0, 0}, 500, 80)
+assert(radio.dead and item.torch.what == "torch" and not spawned.dead and spawned.socket == "hand_r")
 torch.drop(item)
 assert(not item.torch and spawned.dead and component.calls.SetVisibility[1] == true)
 torch.drop(item)

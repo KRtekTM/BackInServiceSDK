@@ -3,6 +3,7 @@ local can = require("ghost_can")
 local hiss = require("ghost_hiss")
 local grips = require("ghost_grip")
 local crouch = require("ghost_crouch")
+local handset = require("ghost_handset_shape")
 local torch = {}
 
 -- The game's own item: the model with both of its lights. It has no logic
@@ -20,6 +21,7 @@ local SHADOW_CM = 6000
 local LIFT_MS = 350         -- the arm goes up or down
 local CHANGE_MS = 900
 local FINGERS_CM = 1500     -- farther away the fingers stay as they are
+local SPEAK_MS = 300        -- the radio goes to the mouth
 local REACH_DEG = 70        -- how far to a side the arm follows a turned head
 
 -- The arms of the driver figure while he stands, in the space of his mesh: +Y
@@ -53,6 +55,14 @@ end
 
 local AHEAD, UP = ue.quaternion({pitch = 0, yaw = 90, roll = 0}), {x = 0, y = 0, z = 1}
 
+-- The turn of a thing that stands along ``axis`` with its front to ``front``.
+local function facing(front, axis)
+    local dot = front.x * axis.x + front.y * axis.y + front.z * axis.z
+    front = toward(front.x - dot * axis.x, front.y - dot * axis.y, front.z - dot * axis.z)
+    local upright = turn(UP, axis)
+    return ue.multiply(turn(ue.rotate(upright, {x = 1, y = 0, z = 0}), front), upright)
+end
+
 -- Both hands hold every thing the same way: ``out`` is the way from the body in
 -- the space of the mesh. The places of things and the turns of the fingers are
 -- relative to the bone of the hand, and the left hand is a mirror image.
@@ -69,6 +79,11 @@ for letter, out in pairs({r = -1, l = 1}) do
         if what == "torch" then
             handle = HANDLE
             way = ue.multiply(ue.inverse(side.rest[3]), ue.quaternion({pitch = math.deg(math.asin(stick.z)), yaw = math.deg(math.atan(stick.y, stick.x)), roll = 0}))
+        elseif what == "handset" then
+            -- Its display has to look out of the hand.
+            local front = {x = -out * grip.front.x, y = grip.front.y, z = grip.front.z}
+            handle, way = {x = 0, y = 0, z = grip.zero}, facing(front, axis)
+            side.radio = ue.inverse(way)
         else
             -- The can stands upright and the hand is turned for it.
             local hand = what == "can" and ue.multiply(turn(stick, UP), side.rest[3])
@@ -143,6 +158,19 @@ function torch.can_arm(side, pitch, yaw, lift, shake, marker)
         end)
 end
 
+-- An arm with the radio before the chest, where its player can read the display;
+-- ``speak`` from 0 to 1 brings it to the mouth.
+function torch.handset_arm(side, pitch, yaw, lift, speak)
+    local aim, out = ahead(pitch * 0.4, yaw * 0.6), side.out
+    local x, z = aim.x * 0.3, aim.z * 0.3
+    -- Found by a search for the least bent wrist.
+    local upper = mix(toward(0.48 * out + x, 0.48, z - 0.73), toward(0.48 * out + x, 0.80, z - 0.36), speak)
+    local forearm = mix(toward(x - 0.61 * out, 0.77, z - 0.18), toward(x - 0.77 * out, 0.22, z + 0.60), speak)
+    local front = mix(toward(-0.29 * out - x, -0.81, 0.51 - z), toward(0.07 * out - x, -1, -z), speak)
+    local wanted = ue.multiply(facing(front, mix(toward(0.30 * out, 0.43, 0.85), toward(0.63 * out, 0.03, 0.78), speak)), side.radio)
+    return pose_arm(side, mix(side.upper, upper, lift), mix(side.forearm, forearm, lift), function(_, straight) return mix_turn(straight, wanted, lift) end)
+end
+
 -- What a player told about the torch: light in percent, pitch, and yaw from
 -- the direction the player faces. Returns a pose, to be smoothed together with
 -- the player's steps, and the light, which would only lose its blinks by that.
@@ -214,25 +242,27 @@ local function give(item, held, side)
         true, shape.bones[3])
 end
 
--- ``item`` is the figure and keeps each held thing by its kind, torch or can.
+-- ``item`` is the figure and keeps each held thing by its kind, torch or can. The
+-- radio (its ``look`` is known then) has the place of the torch.
 local function take(world, item, kind, side, now, look)
-    local model = kind == "torch" and class(now) or look
+    local model = look or kind == "torch" and class(now)
     local posed = model and body_of(item)
     if not posed then return nil end
     local spawn = item.pose.inside and {point = {x = 0, y = 0, z = -100000}, rotation = item.pose.rotation} or item.pose
-    local actor
+    local actor, body
     if kind == "can" then actor = can.create(world, look, spawn, now)
+    elseif look then actor, body = handset.create(world, look, spawn, now)
     else actor = ue.result(world, "SpawnActor", model, ue.xyz(spawn.point), ue.pyr(spawn.rotation)) end
     if not ue.valid(actor) then return nil end
     ue.call(actor, "SetActorEnableCollision", false)
     ue.call(posed, "CopyPoseFromSkeletalComponent", item.component)
-    local held = {actor = actor, lift = 0, what = kind == "can" and look.marker and "marker" or kind}
+    local held = {actor = actor, lift = 0, what = kind == "can" and look.marker and "marker" or body and "handset" or kind, body = body}
     if not give(item, held, side) then
         ue.destroy(actor)
         return nil
     end
     show_posed(item, true)
-    if kind == "torch" then held.main, held.fill, held.lens = ue.get(actor, "SpotLight"), ue.get(actor, "gakeGI"), add_lens(actor) end
+    if held.what == "torch" then held.main, held.fill, held.lens = ue.get(actor, "SpotLight"), ue.get(actor, "gakeGI"), add_lens(actor) end
     return held
 end
 
@@ -315,6 +345,8 @@ end
 -- What is in the other hand is put down from there first.
 local function hold(world, item, kind, side, told, distance, now, dt, budget, look)
     local held = item[kind]
+    -- The torch goes down before the radio comes up, and the other way round.
+    if held and kind == "torch" and (held.what == "handset") ~= (look ~= nil) then told = nil end
     if held and look and kind == "can" and (held.what == "marker") ~= (look.marker ~= nil) then
         -- The other thing was taken instead: the arm stays where it is.
         local lift = held.lift
@@ -343,10 +375,24 @@ local function hold(world, item, kind, side, told, distance, now, dt, budget, lo
     end
     if held.side ~= side and held.lift == 0 then give(item, held, side) end
     local aim, last = held.aim, held.arm
+    if held.what == "handset" then
+        local speak = held.speak or 0
+        held.speak = math.max(0, math.min(1, speak + (told and item.speaking and dt or -dt) / SPEAK_MS))
+        if held.speak ~= speak then last = nil end
+        if held.lamp ~= item.speaking then
+            held.lamp = item.speaking
+            handset.speak(held.body, held.lamp)
+        end
+    end
     if not last or held.shake or last.shake or last.lift ~= held.lift or last.side ~= held.side or math.abs(last.pitch - aim.pitch) > 0.1 or math.abs(last.yaw - aim.yaw) > 0.1 then
         local eased = held.lift * held.lift * (3 - 2 * held.lift)
         local side = SIDES[held.side]
-        local bones, hand = (kind == "can" and torch.can_arm or torch.arm)(side, aim.pitch, aim.yaw, eased, held.shake, held.what == "marker")
+        local bones, hand
+        if held.speak then
+            bones, hand = torch.handset_arm(side, aim.pitch, aim.yaw, eased, held.speak * held.speak * (3 - 2 * held.speak))
+        else
+            bones, hand = (kind == "can" and torch.can_arm or torch.arm)(side, aim.pitch, aim.yaw, eased, held.shake, held.what == "marker")
+        end
         held.arm = {lift = held.lift, side = held.side, pitch = aim.pitch, yaw = aim.yaw, shake = held.shake, bones = bones, hand = hand}
     end
     return budget
@@ -355,7 +401,8 @@ end
 -- ``hands`` says what the player holds: ``torch`` and ``can`` are smoothed poses
 -- from torch.read or nil, ``light`` the newest known light, ``can_state``
 -- 1 for a can that sprays and 2 for a shaken one, 5 and 6 the same for a marker,
--- and ``look`` its pictures. The right hand is the one that paints: a torch is
+-- and ``look`` its pictures. ``phone`` is the pose of the radio, ``phone_state``
+-- 1 while the player speaks into it and ``phone_look`` its pictures. The right hand is the one that paints: a torch is
 -- there only when it is alone. ``crouch`` says that the player crouches.
 -- ``distance`` is squared. Call after the figure has moved.
 function torch.update(world, item, hands, distance, now, dt, budget)
@@ -364,11 +411,13 @@ function torch.update(world, item, hands, distance, now, dt, budget)
     -- A change of the marker for the can is too short to give the torch back.
     if painting or item.can then item.painted = now end
     local busy = item.painted and now - item.painted < CHANGE_MS
-    budget = hold(world, item, "torch", busy and "l" or "r", hands.torch, distance, now, dt, budget)
+    local phone = hands.phone and hands.phone_look
+    item.speaking = hands.phone_state == 1
+    budget = hold(world, item, "torch", busy and "l" or "r", phone and hands.phone or hands.torch, distance, now, dt, budget, phone or nil)
     if not item.torch or item.torch.side == "l" then
         budget = hold(world, item, "can", "r", painting, distance, now, dt, budget, hands.look)
     end
-    if item.torch then shine(item.torch, hands.torch and hands.light or 0, distance) end
+    if item.torch and item.torch.what == "torch" then shine(item.torch, hands.torch and hands.light or 0, distance) end
     if item.can then spray(world, item.can, hands.can and hands.can_state or 0, distance, now) end
     if not item.torch and not item.can and not item.low then return budget end
     ue.call(item.posed, "CopyPoseFromSkeletalComponent", item.component)
@@ -391,6 +440,7 @@ end
 
 function torch.reset()
     torch.retry = nil
+    handset.reset()
     can.reset()
     hiss.reset()
 end

@@ -6,6 +6,7 @@ local ride = require("ghost_ride")
 local notices = require("ghost_notices")
 local radio = require("ghost_radio")
 local spray = require("ghost_spray")
+local handset = require("ghost_handset")
 local forager = require("ghost_forager")
 local tv = require("ghost_tv")
 local fireworks = require("ghost_fireworks")
@@ -419,7 +420,7 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     end
     if not authority and matching then events.tick(world, context, state, viewer, now) end
     if now >= next_export then
-        local seat, can = ride.export(), spray.export()
+        local seat, can = ride.export(), spray.export() .. handset.export()
         next_export = now + ((seat ~= "" or can ~= "") and 50 or passengers.moving() and 100 or 125)
         passengers.scan(context, now, crowd.tells)
         local active = events.read(world)

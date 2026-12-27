@@ -1,9 +1,10 @@
 import time
+from pathlib import Path
 
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, Vec3
 from bis_telemetry.mp import MpClient, MpRelay
-from bis_telemetry.radio import RadioDesk, RadioLog, RadioWatcher, presets, station_of
+from bis_telemetry.radio import RadioDesk, RadioLog, RadioWatcher, handset_pictures, presets, station_of
 
 
 def _wait_for(condition) -> bool:
@@ -21,10 +22,19 @@ def test_prepared_messages_follow_the_room_and_the_station() -> None:
     assert dark[0] == "Prosím o rozsvícení světel v tunelech." and lit[0] == "Prosím o zhasnutí světel v tunelech."
     assert dark[3] == "" and lit[3] == "Čekám ve stanici Flora."
     snapshot = mock_snapshot()
+    snapshot.player_avatar.mode = "driving"
     snapshot.train.render_position = Vec3(x=-209300.0, y=431000.0, z=12444.0)
     assert station_of(snapshot) == "Flora"
     snapshot.train.render_position = Vec3(x=9e7, y=9e7, z=0.0)
     assert station_of(snapshot) is None
+    snapshot.player_avatar.mode, snapshot.player_avatar.position = "onfoot", Vec3(x=-209300.0, y=431000.0, z=12444.0)
+    assert station_of(snapshot) == "Flora"
+
+
+def test_pictures_of_the_handset_are_part_of_the_package() -> None:
+    pictures = handset_pictures()
+    assert sorted(pictures) == ["base", "normal", "orm", "screen"]
+    assert all(Path(path).is_absolute() and Path(path).read_bytes().startswith(b"\x89PNG") for path in pictures.values())
 
 
 def test_watcher_passes_on_only_what_is_said_during_the_session() -> None:

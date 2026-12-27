@@ -90,6 +90,8 @@ $requiredFiles = @(
     "src/bis_telemetry/static/trains/81-71.svg",
     "src/bis_telemetry/static/spray/can.png",
     "src/bis_telemetry/static/spray/hiss.wav",
+    "src/bis_telemetry/static/handset/handset.png",
+    "src/bis_telemetry/static/handset/screen.png",
     "src/bis_telemetry/static/spray/shake.wav",
     "src/bis_telemetry/static/vlak/tiles.png",
     "src/bis_telemetry/static/vlak/glass.png",
@@ -148,6 +150,7 @@ try {
                 return $relative -ieq "dashboard.html" -or
                     $relative.StartsWith("static/trains/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/spray/", [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $relative.StartsWith("static/handset/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/mushroom/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/vlak/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/fireworks/", [System.StringComparison]::OrdinalIgnoreCase) -or
@@ -160,7 +163,7 @@ try {
             $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
         }
     )
-    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg", "static/spray/can.png", "static/spray/hiss.wav", "static/spray/shake.wav", "static/mushroom/mushroom.png", "static/vlak/tiles.png", "static/vlak/glass.png", "static/vlak/snow.png", "static/fireworks/show1.wav", "static/voice/offer1.wav", "fonts/Knewave-Regular.ttf")) {
+    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg", "static/spray/can.png", "static/handset/handset.png", "static/handset/screen.png", "static/spray/hiss.wav", "static/spray/shake.wav", "static/mushroom/mushroom.png", "static/vlak/tiles.png", "static/vlak/glass.png", "static/vlak/snow.png", "static/fireworks/show1.wav", "static/voice/offer1.wav", "fonts/Knewave-Regular.ttf")) {
         if ($packageRelativePaths -notcontains $requiredPackagePath) {
             throw "Chybí povinný runtime soubor balíčku: $requiredPackagePath"
         }
@@ -211,7 +214,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.81
+# Back in Service neoficiální komunitní SDK 25714832.0.2.82
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 

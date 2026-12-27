@@ -138,8 +138,10 @@ function can.shape()
     return {metal, plastic}
 end
 
+can.builder, can.vertex, can.triangle = builder, vertex, triangle
+
 local shapes = {}
-local function add_section(component, index, mesh)
+function can.add_section(component, index, mesh)
     return ue.call(component, "CreateMeshSection_LinearColor", index, mesh.vertices, mesh.triangles, mesh.normals, mesh.uvs, {}, {}, {}, {},
         mesh.tangents, false, false)
 end
@@ -152,7 +154,7 @@ function can.picture(world, path)
     return ue.valid(texture) and texture or nil
 end
 
-local function material_now(now)
+function can.material(now)
     for _, path in ipairs({MATERIAL, SPARE_MATERIAL}) do
         local found = ue.object(path)
         if found then return found, NAMES[path] end
@@ -177,7 +179,7 @@ end
 -- ``look`` has the paths of the pictures: base, orm, normal, plastic, paint, or
 -- ``marker`` and marker_orm when it is the marker that should be made.
 function can.create(world, look, pose, now)
-    local parent, names = material_now(now)
+    local parent, names = can.material(now)
     local kind = ue.object("/Script/ProceduralMeshComponent.ProceduralMeshComponent")
     if not parent or not kind or type(look) ~= "table" then return nil end
     local normal = can.picture(world, look.normal)
@@ -199,7 +201,7 @@ function can.create(world, look, pose, now)
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetReceivesDecals", false)
     for index, mesh in ipairs(shapes[kind_of]) do
-        if not add_section(component, index - 1, mesh) then
+        if not can.add_section(component, index - 1, mesh) then
             ue.destroy(actor)
             return nil
         end

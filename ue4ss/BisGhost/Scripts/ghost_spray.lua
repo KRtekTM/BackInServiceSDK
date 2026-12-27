@@ -5,6 +5,7 @@ local ride = require("ghost_ride")
 local can = require("ghost_can")
 local hiss = require("ghost_hiss")
 local graffiti = require("ghost_graffiti")
+local handset = require("ghost_handset")
 local spray = {}
 
 -- The player's own marker and spray can. Shift+F takes the marker into the right
@@ -69,23 +70,35 @@ local function place_torch(actor, y, z)
 end
 
 -- The game's torch goes below the view from hand to hand: it is in the left one
--- as long as the right one has something else.
+-- as long as the right one has something else. The radio does the same by itself.
 local function pass_torch(pawn, dt)
     local wanted = (out ~= "none" or item) and 1 or 0
     local actor = ue.get(ue.get(pawn, "Equip"), "ChildActor")
     if not ue.valid(actor) or ue.class_name(actor) ~= TORCH_CLASS or ue.get(pawn, "equipped") == false then
-        actor, passed = nil, wanted
+        actor = nil
     end
     if lamp and (not actor or ue.key(lamp) ~= ue.key(actor)) then
         if ue.valid(lamp) then place_torch(lamp, 0, 0) end
         lamp = nil
     end
-    if not actor or (passed == wanted and (lamp or wanted == 0)) then return actor end
+    if not actor then
+        -- An empty hand needs no time.
+        if handset.held() and passed ~= wanted then
+            passed = wanted > passed and math.min(1, passed + dt / PASS_MS) or math.max(wanted, passed - dt / PASS_MS)
+        elseif not handset.held() then
+            passed = wanted
+        end
+        return handset.held() or nil
+    end
+    if passed == wanted and (lamp or wanted == 0) then return actor end
     passed = wanted > passed and math.min(1, passed + dt / PASS_MS) or math.max(wanted, passed - dt / PASS_MS)
     lamp = passed > 0 and actor or nil
     place_torch(actor, TORCH_SIDE_CM * passed * passed * (3 - 2 * passed), TORCH_DOWN_CM * math.sin(math.pi * passed))
     return actor
 end
+
+-- How far the thing of the other hand is on its way to the left one, 0 to 1.
+function spray.passed() return passed end
 
 function spray.release()
     block(nil)

@@ -374,6 +374,22 @@ def test_section_of_the_own_train_reaches_the_other_games(tmp_path: Path) -> Non
     assert extract_local_state(snapshot, "guest", "Guest")["train"]["traffic"] == {"section": None, "head": 4500, "busy": ["80"]}
 
 
+def test_handset_of_a_player_reaches_the_other_games(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    data = {**mock_snapshot(now=1_700_000_000.0).to_dict(), "connected": True}
+    for told, expected in (([12.5, -30, 1], [12.5, -30, 1]), ([1, 2], None), ("x", None)):
+        state = extract_local_state(TelemetrySnapshot.from_dict({**data, "handset": told}), "guest", "Guest")
+        assert state["player_avatar"]["handset"] == expected
+        feed = GhostFeed(tmp_path / "feed.json")
+        feed.publish([expand_state(json.loads(json.dumps(StatePacker().pack(state))))], own_id="host")
+        text = (tmp_path / "feed.json").read_text(encoding="utf-8")
+        feed.stop()
+        assert text.count('"handset":[') == (1 if expected else 0)
+        json.loads(text)
+
+
 def test_guest_controls_survive_host_change_and_reach_late_joiner() -> None:
     def wait_for(predicate) -> None:
         deadline = time.monotonic() + 3

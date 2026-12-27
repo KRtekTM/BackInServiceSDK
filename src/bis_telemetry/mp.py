@@ -26,7 +26,7 @@ from .fireworks import Launches, assets as firework_assets, is_recent
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures, voices
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
-from .radio import GRAFFITI, LIGHTS, RadioDesk, RadioLog, RadioWatcher, presets, station_of
+from .radio import GRAFFITI, LIGHTS, RadioDesk, RadioLog, RadioWatcher, handset_pictures, presets, station_of
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 from .roomclock import RoomClock
 from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
@@ -246,7 +246,8 @@ def extract_local_state(
         "clock": snapshot.clock.current_time,
         # The main menu has not loaded the profile yet.
         "stats": {} if snapshot.world_id in MENU_WORLDS else player_stats(snapshot.player_stats),
-        "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride, "spray": snapshot.spray},
+        "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride, "spray": snapshot.spray,
+                          "handset": snapshot.handset},
         "train": {
             "consist_id": consist_id,
             "name": train.name,
@@ -304,7 +305,7 @@ _CAR_DYNAMIC_KEYS = (
     "cab_light_on", "open_doors",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching", "mushroom", "fireworks")
-_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray")
+_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray", "handset")
 
 
 def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -767,7 +768,7 @@ class GhostFeed:
                 # Only a consist without measured cars is placed by the train.
                 "train": named(peer.get("train")) if measured else peer.get("train"),
                 "consist": [named(car) for car in peer.get("consist") or []],
-                "player_avatar": named({key: value for key, value in (peer.get("player_avatar") or {}).items() if key not in ("torch", "spray")})}
+                "player_avatar": named({key: value for key, value in (peer.get("player_avatar") or {}).items() if key not in ("torch", "spray", "handset")})}
         if peer.get("paint"):
             head["paint"] = peer["paint"]
         if isinstance(peer.get("passengers"), dict):
@@ -782,9 +783,10 @@ class GhostFeed:
         torch = (peer.get("player_avatar") or {}).get("torch")
         if isinstance(torch, dict):
             people += b',"torch":[' + ",".join(number(torch.get(key)) for key in ("light", "pitch", "yaw")).encode("ascii") + b"]"
-        spray = (peer.get("player_avatar") or {}).get("spray")
-        if isinstance(spray, list) and len(spray) == 3:
-            people += b',"spray":[' + ",".join(map(number, spray)).encode("ascii") + b"]"
+        for key in ("spray", "handset"):
+            held = (peer.get("player_avatar") or {}).get(key)
+            if isinstance(held, list) and len(held) == 3:
+                people += b',"%s":[' % key.encode("ascii") + ",".join(map(number, held)).encode("ascii") + b"]"
         return encode_message(head)[:-2] + people + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
 
     @staticmethod
@@ -889,7 +891,7 @@ class GhostFeed:
                 for car in (peer.get("consist") or [])[:16]
             ]
             render_peer["paint"] = files.paint(peer.get("name"))
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_crouching", "is_in_train", "ride", "torch", "spray", "mushroom", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_crouching", "is_in_train", "ride", "torch", "spray", "handset", "mushroom", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:
@@ -2463,7 +2465,7 @@ class MpSession:
                 room["mushroom"] = True
             if room is not None and config.get("radio_chat"):
                 room["radio"] = {"presets": presets(config.get("tunnel_lights") is True, station_of(snapshot)),
-                                 "messages": self._client.radio()}
+                                 "messages": self._client.radio(), "handset": handset_pictures()}
             peers = self._remote_peers()
             shared = self._client is not None and config.get("shared_passengers") is True
             if shared:

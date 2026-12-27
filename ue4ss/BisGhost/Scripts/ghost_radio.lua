@@ -1,11 +1,12 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
+local handset = require("ghost_handset")
 local radio = {}
 
--- The chat over the radio of the cab. Who sits in the cab, looks at the radio and
--- is not wanted by the dispatcher picks a prepared message by its number or writes
--- an own one. Everybody in the room sees it, on foot too. The SDK words the prepared
+-- The chat over the radio. Who sits in the cab, looks at the radio and is not
+-- wanted by the dispatcher, or has the hand-held radio in hand on foot, picks a
+-- prepared message by its number or writes an own one. Everybody in the room sees it, on foot too. The SDK words the prepared
 -- messages and passes everything on, see radio.py.
 local SHOW_MS, SOUND_MS, SOUND_FADE_S = 10000, 600, 0.25
 local LOOK_MS, FOCUS_MS, GIVE_UP_MS = 100, 300, 2000
@@ -82,6 +83,7 @@ local function busy(pawn, phone)
 end
 
 local function free(context)
+    if handset.ready() then return true end
     local pawn = ue.get(context, "Pawn")
     if not ue.valid(pawn) or ue.get(pawn, "isPossess?") ~= true then return false end
     local phone = looked_at(context, pawn)
@@ -274,6 +276,8 @@ local function offer(world, visible)
     end
 end
 
+function radio.writing() return panel ~= nil end
+
 function radio.tick(world, context, payload, now)
     if sound and now >= sound.ends then
         if ue.valid(sound.component) then ue.call(sound.component, "FadeOut", SOUND_FADE_S, 0, 0) end
@@ -296,7 +300,7 @@ function radio.tick(world, context, payload, now)
         next_look = now + LOOK_MS
         offered = free(context) and ue.get(context, "bShowMouseCursor") ~= true
     end
-    offer(world, offered)
+    offer(world, offered and (not handset.ready() or handset.fresh(now)))
     enter = enter or {KeyName = FName("Enter")}
     if offered and ue.result(context, "WasInputKeyJustPressed", enter) == true then
         offered = false

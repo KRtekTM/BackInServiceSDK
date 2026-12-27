@@ -21,6 +21,7 @@ local notices = require("ghost_notices")
 local radio = require("ghost_radio")
 local graffiti = require("ghost_graffiti")
 local spray = require("ghost_spray")
+local handset = require("ghost_handset")
 local hiss = require("ghost_hiss")
 local crouch = require("ghost_crouch")
 local mushroom = require("ghost_mushroom")
@@ -96,7 +97,8 @@ local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
     -- The passengers of a train are plain numbers too.
-    local walkers, riders, people, torch, can
+    local walkers, riders, people, torch, can, phone
+    text, phone = split_list(text, "handset")
     text, can = split_list(text, "spray")
     text, torch = split_list(text, "torch")
     text, walkers = split_list(text, "walkers")
@@ -109,7 +111,7 @@ local function decode_peer(row)
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
         passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
         crowd = head.crowd, people = numbers_of(head, "people", people),
-        torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), paint = head.paint,
+        torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), handset = numbers_of(head, "handset", phone), paint = head.paint,
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
 
@@ -192,6 +194,7 @@ local function reset_world()
     torches.reset()
     graffiti.reset()
     spray.reset()
+    handset.reset()
     crouch.reset()
     tv.reset()
     train_collisions = false
@@ -284,20 +287,21 @@ local function remember(ghost, peer, payload, now)
     local before = ghost.ride
     if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
     ghost.ride, ghost.world_place = seat, avatar_pos and {point = avatar_pos, rotation = avatar_rotation}
-    local torch, can
+    local torch, can, phone
     torch, ghost.light = torches.read(peer.torch or avatar.torch)
     ghost.paint = nil
     if peer.spray and type(peer.paint) == "string" then
         can = torches.read({0, peer.spray[1], peer.spray[2]})
         ghost.paint, ghost.can_state = can and peer.paint, peer.spray[3]
     end
+    if peer.handset then phone, ghost.phone_state = torches.read({0, peer.handset[1], peer.handset[2]}), peer.handset[3] end
     if seat then
-        motion.push(ghost.walk, {body = seat.place, torch = torch, can = can}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        motion.push(ghost.walk, {body = seat.place, torch = torch, can = can, phone = phone}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     elseif avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
             yaw = avatar_rotation and avatar_rotation.yaw or 0, pitch = 0, roll = 0,
-        }}, torch = torch, can = can}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        }}, torch = torch, can = can, phone = phone}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     else
         ghost.on_foot = false
@@ -336,6 +340,11 @@ end
 -- marker.
 local function can_look(paint, state)
     return paint and can.look(last_payload and last_payload.spray_can, (state or 0) >= 4, paint) or nil
+end
+
+local function phone_look()
+    local room = last_payload and last_payload.room
+    return type(room) == "table" and type(room.radio) == "table" and room.radio.handset or nil
 end
 
 local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt, budget)
@@ -390,6 +399,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
         (ghost.mushroom and mushroom or avatars).animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now, pose and ghost.crouching)
         -- A mushroom has no hands.
         if not ghost.mushroom then budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
+            phone = walk and walk.phone, phone_state = ghost.phone_state, phone_look = phone_look(),
             can_state = ghost.can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget) end
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
@@ -568,6 +578,7 @@ local function tick()
     crouch.tick(current_world, context, dt)
     hiss.tick(current_world, payload.spray_can, now)
     spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
+    handset.tick(current_world, context, payload, spray.passed(), radio.writing(), now, dt)
     tv.tick(current_world, level_name, context, payload, point, now)
     graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
     forager.tick(current_world, context, camera, payload, level_name, point, now, dt)
@@ -600,6 +611,7 @@ if ModRef then ModRef.OnUnload = function()
     ars.release()
     radio.release()
     spray.release()
+    handset.release()
     hiss.release()
     crouch.release()
     tv.release()

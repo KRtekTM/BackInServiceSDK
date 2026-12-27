@@ -22,6 +22,7 @@ def test_bisghost_lua_harness() -> None:
         ("ghost_torch_harness.lua", "BisGhost torch harness passed"),
         ("ghost_graffiti_harness.lua", "BisGhost graffiti harness passed"),
         ("ghost_spray_harness.lua", "BisGhost spray harness passed"),
+        ("ghost_handset_harness.lua", "BisGhost handset harness passed"),
         ("ghost_hiss_harness.lua", "BisGhost hiss harness passed"),
         ("ghost_crouch_harness.lua", "BisGhost crouch harness passed"),
         ("ghost_passengers_harness.lua", "BisGhost passengers harness passed"),

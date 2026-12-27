@@ -277,7 +277,7 @@ class ConsistVehicle:
         )
 
 
-def _spray(raw: Any) -> list[float] | None:
+def _held(raw: Any) -> list[float] | None:
     if not isinstance(raw, list) or len(raw) != 3:
         return None
     values = [_as_float(value) for value in raw]
@@ -430,6 +430,8 @@ class TelemetrySnapshot:
     # 6 while it is shaken; then the newest painting with its own number.
     spray: list[float] | None = None
     paint: dict[str, Any] | None = None
+    # The hand-held radio: pitch, yaw from the view, and 1 while its player speaks.
+    handset: list[float] | None = None
     # Number of the mushroom that turned this player into one.
     mushroom: int | None = None
     # The game this player plays on the television: level, run and moves.
@@ -482,7 +484,8 @@ class TelemetrySnapshot:
             walkers=list(payload["walkers"]) if isinstance(payload.get("walkers"), list) else None,
             crowd=dict(payload["crowd"]) if isinstance(payload.get("crowd"), dict) else None,
             people=list(payload["people"]) if isinstance(payload.get("people"), list) else None,
-            spray=_spray(payload.get("spray")),
+            spray=_held(payload.get("spray")),
+            handset=_held(payload.get("handset")),
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,
             tv=dict(payload["tv"]) if isinstance(payload.get("tv"), dict) else None,

@@ -1,4 +1,4 @@
-"""The chat over the radio of the cab.
+"""The chat over the radio of the cab and the hand-held one.
 
 The game shows the prepared messages this module words and reports what its
 player sent. The relay passes it on to everybody in the room, on foot too, and
@@ -8,6 +8,7 @@ remembers what only the administrator of the relay can fulfil.
 from __future__ import annotations
 
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 from .model import TelemetrySnapshot
@@ -19,6 +20,13 @@ LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 SEND_GAP_S = 2.0
 REQUEST_S = 600.0
 SENT = 4
+HANDSET_DIR = Path(__file__).with_name("static") / "handset"
+
+
+def handset_pictures() -> dict[str, str]:
+    """What the game dresses the hand-held radio in."""
+    return {key: (HANDSET_DIR / name).resolve().as_posix() for key, name in (
+        ("base", "handset.png"), ("normal", "handset_normal.png"), ("orm", "handset_orm.png"), ("screen", "screen.png"))}
 
 
 def presets(lit: bool, station: str | None) -> list[str]:
@@ -40,9 +48,11 @@ REQUESTS = {1: LIGHTS, 2: GRAFFITI}
 
 
 def station_of(snapshot: TelemetrySnapshot) -> str | None:
-    """The station the train of the player stands or rides in."""
-    point = snapshot.train.render_position
-    if point.x is None or point.y is None:
+    """The station the player walks in, or the one the driven train is in."""
+    avatar = snapshot.player_avatar
+    on_foot = avatar is not None and avatar.mode == "onfoot"
+    point = avatar.position if on_foot else snapshot.train.render_position
+    if not on_foot and (point.x is None or point.y is None):
         point = snapshot.train.world_position
     if point.x is None or point.y is None:
         return None

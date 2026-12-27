@@ -87,6 +87,16 @@ def away(point, thing):
     return length(sub(from_axis, times(thing["axis"], along))), along
 
 
+def surface(point, thing):
+    """How far a point is from the surface of the thing around its axis."""
+    if "box" not in thing:
+        return away(point, thing)[0] - thing["radius"]
+    from_axis, (deep, wide, corner) = sub(point, thing["point"]), thing["box"]
+    x = abs(dot(from_axis, thing["front"])) - deep + corner
+    y = abs(dot(from_axis, cross(thing["axis"], thing["front"]))) - wide + corner
+    return math.hypot(max(x, 0), max(y, 0)) + min(max(x, y), 0) - corner
+
+
 def cost(name, angles, thing):
     places, _ = chain(name, angles, thing)
     limits = LIMITS.get(name, LIMITS["other"])
@@ -95,10 +105,10 @@ def cost(name, angles, thing):
     for index in range(3):
         for part in (0.25, 0.5, 0.75, 1.0):
             point = add(times(places[index], 1 - part), times(places[index + 1], part))
-            distance, along = away(point, thing)
+            _, along = away(point, thing)
             if not thing["from"] - 0.5 < along < thing["to"] + 0.5:
                 continue
-            gap = distance - thing["radius"] - THICK[name]
+            gap = surface(point, thing) - THICK[name]
             total += 60 * gap * gap if gap < 0 else 0 if goal else (0.2, 1, 1.5)[index] * gap * gap
     if goal:
         total += 6 * dot(sub(places[3], goal), sub(places[3], goal))
@@ -145,7 +155,18 @@ def pinch(along, thumb, palm, thick):
     return add(PEN_POINT, times(PEN_AXIS, along), times(way, 0.95 + thick))
 
 
+# The hand-held radio has corners: halves of its depth and width and the radius of
+# its edges, see ghost_handset_shape.lua. Its back leans on the palm.
+RADIO_AXIS = unit(hand(1, 0.05, 0))
+RADIO_FRONT = sub(hand(0, -math.cos(math.radians(52)), math.sin(math.radians(52))), (0, 0, 0))
+RADIO_FRONT = unit(sub(RADIO_FRONT, times(RADIO_AXIS, dot(RADIO_FRONT, RADIO_AXIS))))
+RADIO_LEFT = cross(RADIO_AXIS, RADIO_FRONT)
+RADIO_POINT = hand(-1.6, 8.6, 4.1)
+
+
 THINGS = {
+    "handset": {**thing(RADIO_POINT, RADIO_AXIS, 2.4, 5.7, 12, {"thumb": add(RADIO_POINT, times(RADIO_AXIS, 2.9), times(RADIO_LEFT, -3.1), times(RADIO_FRONT, 1.6))}),
+                "front": RADIO_FRONT, "box": (1.7, 2.8, 0.9)},
     "torch": thing(hand(-1.4, 9.3, 3.2), hand(1, 0.45, 0), 1.9, 7.5, 25),
     "can": thing(CAN_POINT, CAN_AXIS, 3.2, 18.9 - NOZZLE, 15.8,
                  {"index": add(CAN_POINT, times(CAN_AXIS, NOZZLE + 1.4), times(TIPS, 0.2)),
@@ -162,11 +183,12 @@ def main():
              "return {"]
     for what, held in THINGS.items():
         p, a = held["point"], held["axis"]
-        lines.append(f"    {what} = {{point = {{x = {p[0]:.3f}, y = {p[1]:.3f}, z = {p[2]:.3f}}}, axis = {{x = {a[0]:.4f}, y = {a[1]:.4f}, z = {a[2]:.4f}}}, zero = {held['zero']:.2f}, bones = {{")
+        front = "front = {{x = {:.4f}, y = {:.4f}, z = {:.4f}}}, ".format(*held["front"]) if "front" in held else ""
+        lines.append(f"    {what} = {{{front}point = {{x = {p[0]:.3f}, y = {p[1]:.3f}, z = {p[2]:.3f}}}, axis = {{x = {a[0]:.4f}, y = {a[1]:.4f}, z = {a[2]:.4f}}}, zero = {held['zero']:.2f}, bones = {{")
         for name in FINGERS:
             angles = bend(name, held)
             places, turns = chain(name, angles, held)
-            gaps = [away(point, held)[0] - held["radius"] - THICK[name] for point in places]
+            gaps = [surface(point, held) - THICK[name] for point in places]
             print(what, name, [round(a) for a in angles], "gaps", [round(g, 1) for g in gaps], "along", round(away(places[3], held)[1], 1))
             for index, q in enumerate(turns, 1):
                 lines.append(f'        {{"{name}_0{index}", {{x = {q[0]:.4f}, y = {q[1]:.4f}, z = {q[2]:.4f}, w = {q[3]:.4f}}}}},')
