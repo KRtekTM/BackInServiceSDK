@@ -585,7 +585,9 @@ function crowd.tick(world, payload, viewer, now, dt)
         next_scan = now + SCAN_MS
         local here = scan(now)
         if host == payload.player_id then here = limit(here, now) end
-        tell(here)
+        -- Before the relay has said who makes the people, these may be about to go. The
+        -- one who makes them would count them, too, and send his own away as too many.
+        tell(host and here or {})
         scanned = true
     end
     tick_copies(world, viewer, now, dt, payload.player_id)

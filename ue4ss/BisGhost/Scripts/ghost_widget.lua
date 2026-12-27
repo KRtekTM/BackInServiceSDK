@@ -7,6 +7,9 @@ local widget = {}
 -- only fonts with a pre-baked glyph atlas and silently renders nothing).
 local FONT = "/Game/GEN3/FONT/Fira/FiraSans-Regular_Font1.FiraSans-Regular_Font1"
 local HIT_TEST_INVISIBLE, HIDDEN = 3, 2
+local LAYOUT = "/Script/UMG.Default__WidgetLayoutLibrary"
+-- Texts to be read: names over players and things give way to them.
+local front = {}
 
 local function construct(class, outer)
     local kind = ue.object("/Script/UMG." .. class)
@@ -41,7 +44,7 @@ function widget.create(world, text, options)
         label:SetFont(font)
         if options.centered then label:SetJustification(1) end
     end)
-    local item = {root = root, label = label, visible = true}
+    local item = {root = root, label = label, visible = true, anchor = options.anchor, alignment = options.alignment}
     if not widget.set_text(item, text) or not ue.call(root, "AddToViewport", options.order or 0) then
         ue.call(root, "RemoveFromParent")
         return nil
@@ -55,6 +58,7 @@ function widget.create(world, text, options)
         ue.call(root, "SetRenderOpacity", options.opacity)
         item.opacity = options.opacity
     end
+    if options.front then front[item] = true end
     return item
 end
 
@@ -69,17 +73,51 @@ function widget.show(item, visible)
 end
 
 function widget.remove(item)
+    if item then front[item] = nil end
     if item and ue.valid(item.root) then ue.call(item.root, "RemoveFromParent") end
 end
 
--- Pins the widget above a world position. Returns false when it is off screen.
+local function size_of(item)
+    local size = ue.result(item.root, "GetDesiredSize")
+    local x, y = tonumber(ue.get(size, "X")), tonumber(ue.get(size, "Y"))
+    if x and y then return x, y end
+end
+
+-- Whether the widget with its lower middle at this place would be under a text.
+local function covered(item, controller, x, y)
+    if next(front) == nil then return false end
+    local layout = ue.object(LAYOUT)
+    local width, height, view, scale
+    for other in pairs(front) do
+        if not widget.valid(other) then
+            front[other] = nil
+        elseif other.visible and other.anchor and other.alignment then
+            if not width then
+                width, height = size_of(item)
+                view, scale = ue.result(layout, "GetViewportSize", controller), ue.result(layout, "GetViewportScale", controller)
+                if not width or not view or type(scale) ~= "number" or scale <= 0 then return false end
+            end
+            local wide, high = size_of(other)
+            if wide then
+                local left = view.X / scale * other.anchor.X - wide * other.alignment.X
+                local top = view.Y / scale * other.anchor.Y - high * other.alignment.Y
+                if x + width / 2 > left and x - width / 2 < left + wide and y > top and y - height < top + high then return true end
+            end
+        end
+    end
+    return false
+end
+
+-- Pins the widget above a world position. Returns false when it is off screen or
+-- under a text.
 function widget.place(item, camera, point, scale, opacity)
     local controller = ue.get(camera, "PCOwner")
-    local layout = ue.object("/Script/UMG.Default__WidgetLayoutLibrary")
+    local layout = ue.object(LAYOUT)
     local screen = {}
     local visible = ue.valid(controller)
         and ue.result(layout, "ProjectWorldLocationToWidgetPosition", controller, ue.xyz(point), screen, false) == true
         and type(screen.X) == "number" and type(screen.Y) == "number"
+        and not covered(item, controller, screen.X, screen.Y)
     if visible then
         ue.call(item.root, "SetPositionInViewport", {X = screen.X, Y = screen.Y}, false)
         if math.abs((item.scale or 1) - scale) > 0.01 then

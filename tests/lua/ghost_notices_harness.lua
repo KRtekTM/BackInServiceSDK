@@ -39,7 +39,8 @@ local context = object("controller", {MyHUD = object("hud", {HUD = object("main"
 
 local notices = require("ghost_notices")
 local now = 0
-local function tick(payload) now, time = now + 300, time + 0.3; notices.tick(object("world"), context, payload, now) end
+local writing = false
+local function tick(payload) now, time = now + 300, time + 0.3; notices.tick(object("world"), context, payload, now, writing) end
 local room = {admin = false}
 
 -- From the room --------------------------------------------------------------
@@ -105,6 +106,12 @@ assert(labels[#labels].text == "Vítej v multiplayeru.\n\nAI vlaky: jezdí\nKoli
 middle = root
 tick({room = room, config = {disable_ai_trains = false, train_collisions = false, ars_limits = false}})
 assert(labels[#labels].text:find("Limity ARS: vypnuté", 1, true) and root == middle, "it follows a change while it is shown")
+writing = true
+tick({room = room, config = {disable_ai_trains = false, train_collisions = false}})
+assert(middle.visibility == 2 and not middle.dead, "the menu of the radio is at the same place")
+writing = false
+tick({room = room, config = {disable_ai_trains = false, train_collisions = false}})
+assert(middle.visibility == 3)
 for _ = 1, 50 do tick({room = room, config = {disable_ai_trains = false, train_collisions = false}}) end
 assert(middle.dead)
 before = #labels

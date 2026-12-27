@@ -109,7 +109,7 @@ end
 -- An unseen text box over the whole screen takes the keyboard, and with it every
 -- click: the game gets neither. What it holds is drawn by an ordinary text.
 local function open(world, context, now)
-    local text = widget.create(world, " ", {size = 18, order = 101, anchor = {X = 0.5, Y = 0.38}, alignment = {X = 0.5, Y = 0.5}})
+    local text = widget.create(world, " ", {size = 18, order = 101, front = true, anchor = {X = 0.5, Y = 0.38}, alignment = {X = 0.5, Y = 0.5}})
     if not text then return end
     panel = {text = text, controller = context, opened = now, focused = false, note = nil}
     local ok = pcall(function()
@@ -262,7 +262,7 @@ local function show(world, now)
         widget.set_text(log, text)
         widget.show(log, true)
     else
-        log = widget.create(world, text, {size = 18, order = 100, anchor = {X = 0.5, Y = 0.05}, alignment = {X = 0.5, Y = 0}})
+        log = widget.create(world, text, {size = 18, order = 100, front = true, anchor = {X = 0.5, Y = 0.05}, alignment = {X = 0.5, Y = 0}})
     end
     if log then for _, line in ipairs(lines) do line.ends = line.ends or time + SHOW_MS end end
 end
@@ -272,7 +272,7 @@ local function offer(world, visible)
     if hint then
         widget.show(hint, visible)
     elseif visible then
-        hint = widget.create(world, HINT, {size = 16, order = 100, centered = true, anchor = {X = 0.5, Y = 0.75}, alignment = {X = 0.5, Y = 0.5}})
+        hint = widget.create(world, HINT, {size = 16, order = 100, front = true, centered = true, anchor = {X = 0.5, Y = 0.75}, alignment = {X = 0.5, Y = 0.5}})
     end
 end
 

@@ -113,6 +113,14 @@ run(1500)
 assert(crowd.export() == ',"crowd":{"station":"0:0","looks":[]},"people":[]', crowd.export())
 assert(platform.station_closed and entrance.spawner_disabled and elsewhere.station_closed and platform.starts == 0)
 
+-- Who joins in a full station does not tell about people who are to go in a moment:
+-- the one who makes them would count everybody twice and send his own away.
+person(10, 10)
+run(1200)
+assert(#living() == 1 and #rows() == 0, "nobody is told before the relay says who makes the people")
+npcs = {}
+run(600)
+
 -- The first one there makes them, at most 50.
 room("me")
 run(1500)

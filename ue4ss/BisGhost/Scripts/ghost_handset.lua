@@ -14,15 +14,18 @@ local RAISE_MS, TURN_MS = 320, 220
 local FREE_MS = 150                -- the F that puts it away is not one for the torch
 local SPEAK_MS = 1200              -- it stays at the mouth after a message
 local HINT_MS = 8000
+local TORCH_ID, ASK_MS = "1", 1000 -- the torch in the player's inventory
 local DOWN_CM = 26
 local HELD = {point = {x = 24, y = 10.5, z = -14}, rotation = {pitch = 0, yaw = 170, roll = 0}}
 local SPEAKING = {point = {x = 19, y = 7.5, z = -11.5}, rotation = {pitch = -10, yaw = 172, roll = 8}}
 local key
 local out, item, raised, near, wait, blocked, free_at, speak_until, view, last, taken, retry, side
+local owned, next_ask, item_id
 
 function handset.reset()
     -- Nothing is destroyed here: the world is going away with everything in it.
     out, item, raised, near, wait, blocked, free_at, speak_until, view, last, taken, retry, side = false, nil, 0, 0, 0, nil, 0, 0, nil, nil, 0, 0, 0
+    owned, next_ask = true, 0
     shape.reset()
 end
 
@@ -35,6 +38,19 @@ local function block(pawn)
         if ue.valid(blocked) then pcall(function() blocked.equip_busy = false end) end
         blocked = nil
     end
+end
+
+-- Without a torch the game answers its key by telling where to buy one. That is not
+-- what somebody who wants the radio needs to read.
+local function has_torch(pawn, now)
+    if now < next_ask then return owned end
+    next_ask = now + ASK_MS
+    item_id = item_id or FName(TORCH_ID)
+    local found = {}
+    local inventory = ue.get(pawn, "AC_Inventory")
+    local ok = ue.valid(inventory) and ue.call(inventory, "InventoryContainsItem", item_id, 1, found, {}, {}, {})
+    owned = not ok or found.ContainsNumber ~= false
+    return owned
 end
 
 local function put_away()
@@ -57,7 +73,7 @@ function handset.fresh(now) return handset.ready() and now - taken < HINT_MS end
 
 local function keys(context, pawn, velocity, now)
     local actor = ue.get(ue.get(pawn, "Equip"), "ChildActor")
-    local equipped, busy = ue.get(pawn, "equipped") == true, ue.get(pawn, "equip_busy") == true
+    local equipped, busy = ue.get(pawn, "equipped") == true, ue.get(pawn, "equip_busy") == true and blocked == nil
     local torch = equipped and ue.class_name(actor) == TORCH_CLASS
     local before = last or {equipped = equipped, busy = busy, torch = torch}
     last = {equipped = equipped, busy = busy, torch = torch}
@@ -134,7 +150,8 @@ function handset.tick(world, context, payload, aside, writing, now, dt)
     keys(context, pawn, ue.result(pawn, "GetVelocity"), now)
     -- With the inventory open the player may take something else. Before the radio
     -- comes the game has the first word, it may still take the torch out.
-    block((out and now >= wait or now < free_at) and ue.get(context, "bShowMouseCursor") ~= true and pawn or nil)
+    local mine = out and now >= wait or now < free_at or ue.get(pawn, "equipped") ~= true and not has_torch(pawn, now)
+    block(mine and ue.get(context, "bShowMouseCursor") ~= true and pawn or nil)
     local camera = ue.get(pawn, "FirstPersonCamera")
     if not ue.valid(camera) then return end
     hold(world, camera, look, now, dt)

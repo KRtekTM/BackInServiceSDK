@@ -35,9 +35,15 @@ function camera:K2_GetComponentLocation() return {X = 0, Y = 0, Z = 0} end
 function camera:K2_GetComponentRotation() return {Pitch = 10, Yaw = 30, Roll = 0} end
 local torch, equip = object("FLASHLIGHT_IITEM_BP_C"), object("equip")
 local pawn = object("pawn", {equip_busy = false, equipped = false, FirstPersonCamera = camera, Equip = equip})
+local owned, told = true, 0
+pawn.AC_Inventory = object("inventory")
+function pawn.AC_Inventory:InventoryContainsItem(id, _, found)
+    assert(id == "1")
+    found.ContainsNumber = owned
+end
 function pawn:GetVelocity() return {X = self.speed or 0, Y = 0, Z = 0} end
 function pawn:K2_GetActorRotation() return {Pitch = 0, Yaw = 10, Roll = 0} end
-local held, struck, game, owned = {}, false, nil, true
+local held, struck, game = {}, false, nil
 local context = object("context", {Pawn = pawn, bShowMouseCursor = false})
 function context:IsInputKeyDown(key) return held[key.KeyName] == true end
 function context:WasInputKeyJustPressed() return struck end
@@ -47,6 +53,7 @@ local function run(ms)
     for _ = 1, math.ceil(ms / 16) do
         now = now + 16
         -- The game: one second of moving the torch, meanwhile its key does nothing.
+        if struck and not owned and not pawn.equip_busy then told = told + 1 end
         if struck and owned and not pawn.equip_busy then
             pawn.equipped, pawn.equip_busy, game = not pawn.equipped, true, now + 1000
             if pawn.equipped then equip.ChildActor = torch end
@@ -114,9 +121,27 @@ context.bShowMouseCursor, pawn.equipped, equip.ChildActor, pawn.equip_busy, game
 
 -- Who has no torch goes straight to the radio.
 owned = false
-run(50)
+run(1100)
 press()
 assert(handset.ready() and state() == 0)
+press()
+assert(not handset.held() and handset.export() == "")
+press()
+assert(handset.ready() and told == 0, "the game does not say that there is no torch")
+press()
+context.bShowMouseCursor = true
+run(50)
+assert(pawn.equip_busy == false, "from the inventory something else can be taken")
+context.bShowMouseCursor, owned = false, true
+run(1100)
+assert(pawn.equip_busy == false)
+press()
+assert(pawn.equipped and not handset.held(), "a torch bought meanwhile works")
+press()
+press()
+owned = false
+run(1100)
+press()
 
 -- In a cab and without the chat of the room everything is as the game had it.
 pawn.Loco = object("train")

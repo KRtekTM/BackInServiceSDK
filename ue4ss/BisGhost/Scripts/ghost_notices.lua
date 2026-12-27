@@ -128,7 +128,8 @@ local function show(world, now)
     if item then for _, line in ipairs(lines) do line.ends = line.ends or time + SHOW_MS end end
 end
 
-function notices.tick(world, context, payload, now)
+-- ``writing``: the player reads or writes a message of the radio at that place.
+function notices.tick(world, context, payload, now, writing)
     for _, notice in ipairs(type(payload.notices) == "table" and payload.notices or {}) do
         if type(notice.id) == "number" and notice.id > last_id and type(notice.text) == "string" then
             last_id = notice.id
@@ -142,6 +143,7 @@ function notices.tick(world, context, payload, now)
         welcome(world, payload, now)
         show(world, now)
     end
+    if widget.valid(welcome_item) then widget.show(welcome_item, not writing) end
 end
 
 notices.reset()
