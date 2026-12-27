@@ -13,13 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 def _player(monkeypatch) -> None:
     for name in ("BIS_MP_REMOTE_FILE", "BIS_MP_REMOTE_PIPE", "BIS_TELEMETRY_HOME"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("USERPROFILE", r"C:\Users\Kelimek")
-    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\Kelimek\AppData\Local")
+    monkeypatch.setenv("USERPROFILE", r"C:\Users\Hrac")
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\Hrac\AppData\Local")
 
 
 def test_only_the_file_for_the_game_leaves_appdata(monkeypatch) -> None:
-    assert mp_remote_file() == Path(r"C:\Users\Kelimek\.backinservice-sdk\mp_remote.json")
-    assert sdk_home() == Path(r"C:\Users\Kelimek\AppData\Local\BackInServiceSDK")  # settings stay
+    assert mp_remote_file() == Path(r"C:\Users\Hrac\.backinservice-sdk\mp_remote.json")
+    assert sdk_home() == Path(r"C:\Users\Hrac\AppData\Local\BackInServiceSDK")  # settings stay
     monkeypatch.setenv("BIS_TELEMETRY_HOME", r"D:\sdk")
     assert mp_remote_file() == Path(r"D:\sdk\mp_remote.json")
     assert sdk_home() == Path(r"D:\sdk")
