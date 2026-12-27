@@ -37,6 +37,8 @@ OPTION_TEXTS = {
     ("tunnel_lights", False): "Tunely zhasly.",
     ("radio_chat", True): "Chat přes vysílačku je zapnutý.",
     ("radio_chat", False): "Chat přes vysílačku je vypnutý.",
+    ("shared_passengers", True): "Cestující ve stanicích jsou teď společní.",
+    ("shared_passengers", False): "Cestující ve stanicích má teď každý svoje.",
     ("ars_limits", True): "Limity ARS jsou zapnuté, zase hlídají rychlost.",
     ("ars_limits", False): "Limity ARS jsou vypnuté, rychlost nehlídají.",
 }

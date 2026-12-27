@@ -10,6 +10,7 @@ local forager = require("ghost_forager")
 local tv = require("ghost_tv")
 local fireworks = require("ghost_fireworks")
 local passengers = require("ghost_passengers")
+local crowd = require("ghost_crowd")
 local traffic = require("ghost_traffic")
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
@@ -420,11 +421,11 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     if now >= next_export then
         local seat, can = ride.export(), spray.export()
         next_export = now + ((seat ~= "" or can ~= "") and 50 or passengers.moving() and 100 or 125)
-        passengers.scan(context, now)
+        passengers.scan(context, now, crowd.tells)
         local active = events.read(world)
         for id, request in pairs(signal_requests) do if now > request[3] then signal_requests[id] = nil end end
         local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
-        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. radio.export() .. forager.export() .. fireworks.export() .. seat .. can .. tv.export() .. passengers.export() .. traffic.export() .. ',"signals":' .. fields(signal_values, tostring)
+        share('"world_id":"' .. level .. '"' .. list .. crash.export() .. notices.export() .. radio.export() .. forager.export() .. fireworks.export() .. seat .. can .. tv.export() .. passengers.export() .. crowd.export() .. traffic.export() .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
             .. ',"signal_changes":' .. fields(signal_requests, function(value) return string.format("[%d,%d]", value[1], value[2]) end)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))

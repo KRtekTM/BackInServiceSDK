@@ -66,7 +66,7 @@ assert(labels[#labels].text:match("po načtení$"))
 notices.reset()
 time = time + 30
 local waiting = {admin = false, needs_cab = true}
-local rules = {disable_ai_trains = true, train_collisions = true, ars_limits = false}
+local rules = {disable_ai_trains = true, train_collisions = true, ars_limits = false, shared_passengers = true}
 local function reminder()
     for index = #labels, 1, -1 do
         if labels[index].text:match("^Vítej v multiplayeru%..*\n\nOstatní hráči uvidí tvoji soupravu, až usedneš do její kabiny") then return labels[index], index end
@@ -76,7 +76,7 @@ tick({room = waiting, config = rules})
 assert(not reminder(), "not while the world is still settling")
 for _ = 1, 12 do tick({room = waiting, config = rules}) end
 local text, position = reminder()
-assert(text.text:find("\n\nAI vlaky: vypnuté\nKolize souprav: zapnuté\nLimity ARS: vypnuté\n\n", 1, true), text.text)
+assert(text.text:find("\n\nAI vlaky: vypnuté\nKolize souprav: zapnuté\nLimity ARS: vypnuté\nSpoleční cestující: zapnutí\n\n", 1, true), text.text)
 local middle = root
 assert(text and text.centered == 1 and middle.anchors.Minimum.X == 0.5 and middle.anchors.Maximum.Y > 0.3)
 tick({room = waiting, config = rules, notices = {{id = 50, text = "Hráč Eva se připojil."}}})
@@ -101,10 +101,10 @@ local before = #labels
 for _ = 1, 9 do tick({room = room, config = {disable_ai_trains = false, train_collisions = false}}) end
 assert(#labels == before, "not while the world is still settling")
 for _ = 1, 3 do tick({room = room, config = {disable_ai_trains = false, train_collisions = false}}) end
-assert(labels[#labels].text == "Vítej v multiplayeru.\n\nAI vlaky: jezdí\nKolize souprav: vypnuté\nLimity ARS: zapnuté")
+assert(labels[#labels].text == "Vítej v multiplayeru.\n\nAI vlaky: jezdí\nKolize souprav: vypnuté\nLimity ARS: zapnuté\nSpoleční cestující: vypnutí")
 middle = root
 tick({room = room, config = {disable_ai_trains = false, train_collisions = false, ars_limits = false}})
-assert(labels[#labels].text:match("Limity ARS: vypnuté$") and root == middle, "it follows a change while it is shown")
+assert(labels[#labels].text:find("Limity ARS: vypnuté", 1, true) and root == middle, "it follows a change while it is shown")
 for _ = 1, 50 do tick({room = room, config = {disable_ai_trains = false, train_collisions = false}}) end
 assert(middle.dead)
 before = #labels

@@ -18,6 +18,7 @@ from typing import Any, Callable
 from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
+from .crowd_room import CrowdView, Crowds, crowd as told_crowd
 from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
 from .tv_room import TILES as TV_TILES, Televisions, game as tv_game
 from .ipc import RemotePipeServer
@@ -52,6 +53,7 @@ MENU_WORLDS = {"StartMenu"}
 MP_GHOST_INTERVAL_S = 1 / 60
 MP_WORLD_INTERVAL_S = 0.15
 PAINT_INTERVAL_S = 0.12
+CROWD_INTERVAL_S = 0.2  # the game itself makes a new list twice a second
 MAX_WORLD_OBJECTS = 4096
 MAX_SIGNAL_ASPECT = 31
 # How long the administrator's game may take to show a route of another player.
@@ -771,6 +773,9 @@ class GhostFeed:
         if isinstance(peer.get("passengers"), dict):
             head["passengers"] = peer["passengers"]
         people = b""
+        if isinstance(peer.get("crowd"), dict):
+            head["crowd"] = {key: peer["crowd"][key] for key in ("station", "looks")}
+            people = b',"people":[' + ",".join(map(str, peer["crowd"]["people"])).encode("ascii") + b"]"
         for key in ("riders", "walkers"):
             if isinstance(peer.get(key), list) and peer[key]:
                 people += b',"%s":[' % key.encode("ascii") + ",".join(map(number, peer[key][:1000])).encode("ascii") + b"]"
@@ -833,6 +838,7 @@ class GhostFeed:
         clock_offset_ms: int = 0,
         tv: list[dict[str, Any]] | None = None,
         fireworks_start: int | None = None,
+        station: dict[str, Any] | None = None,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -841,7 +847,7 @@ class GhostFeed:
         paint = files.paint(own_name) if graffiti is not None else None
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
                                  peer.get("received_ms"), peer.get("connected"),
-                                 files.paint(peer.get("name"))) for peer in peers)
+                                 files.paint(peer.get("name")), (peer.get("crowd") or {}).get("revision")) for peer in peers)
         mode_payload = {key: bool(value) for key, value in (modes or {}).items() if isinstance(value, bool)}
         config_payload = {key: bool(value) for key, value in (config or {}).items() if isinstance(value, bool)}
         signature = (
@@ -855,6 +861,7 @@ class GhostFeed:
             None if graffiti is None else (files.revision, unfinished(graffiti)),
             paint,
             tv,
+            station,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -869,7 +876,7 @@ class GhostFeed:
             if not self.pipe and (cached := self._peer_rows.get(player_id)) and cached[0] == peer_signature:
                 rows[player_id] = cached
                 continue
-            render_peer = _pick(peer, ("player_id", "name", "seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms", "world_id", "passengers", "riders", "walkers"))
+            render_peer = _pick(peer, ("player_id", "name", "seq", "timestamp_ms", "avatar_timestamp_ms", "received_ms", "world_id", "passengers", "riders", "walkers", "crowd"))
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
                 "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",
@@ -902,6 +909,8 @@ class GhostFeed:
         }
         if tv:
             payload["tv"] = tv
+        if station:
+            payload["crowd"] = station
         if graffiti is not None:
             can = files.can()
             payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
@@ -1011,6 +1020,8 @@ class MpRelay:
             "tunnel_lights": self.tunnel_lights,
             "ars_limits": self.ars_limits,
             "radio_chat": self.radio_chat,
+            # With AI trains every game has its own trains, which take its own people.
+            "shared_passengers": self.shared_passengers and self.disable_ai_trains,
         }
 
     @staticmethod
@@ -1024,6 +1035,7 @@ class MpRelay:
             "ars_limits": bool(data.get("ars_limits", True)),
             # Nor would it pass the messages on.
             "radio_chat": bool(data.get("radio_chat")),
+            "shared_passengers": bool(data.get("shared_passengers")),
         }
 
     def __init__(
@@ -1036,6 +1048,7 @@ class MpRelay:
         tunnel_lights: bool = False,
         ars_limits: bool = True,
         radio_chat: bool = True,
+        shared_passengers: bool = True,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         self.host = host
@@ -1045,6 +1058,8 @@ class MpRelay:
         self.tunnel_lights = bool(tunnel_lights)
         self.ars_limits = bool(ars_limits)
         self.radio_chat = bool(radio_chat)
+        self.shared_passengers = bool(shared_passengers)
+        self._crowds = Crowds()
         self._radio = RadioDesk()
         self._board = NoticeBoard(notices)
         self._notices = NoticeLog()
@@ -1090,6 +1105,14 @@ class MpRelay:
         """Whether the drivers can write to the room by radio; it can change while the room is open."""
         self._set_option("radio_chat", enabled)
 
+    def set_shared_passengers(self, enabled: bool) -> None:
+        """Whether all players in a station see the same people; it can change while the room is open."""
+        if self.disable_ai_trains:
+            self._set_option("shared_passengers", enabled)
+        if not enabled:
+            with self._lock:
+                self._crowds.clear()
+
     def radio_requests(self) -> dict[str, str]:
         """What the players ask the administrator of the relay for, and who."""
         with self._lock:
@@ -1131,6 +1154,29 @@ class MpRelay:
         elif told["tv"]:
             # Somebody else was faster: their game returns to this player's screen.
             self._send_locked(client, told)
+
+    def _tell_station_locked(self, player_ids: Collection[str]) -> None:
+        """Who makes the people in the station, and all the people there."""
+        for client, info in self._clients.items():
+            if info.get("player_id") in player_ids:
+                self._send_locked(client, {"schema": MP_SCHEMA, "type": "crowd", **self._crowds.state(info["player_id"])})
+
+    def _handle_crowd_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
+        player_id, world_id = info.get("player_id"), _as_str(message.get("world_id"))
+        told = told_crowd(message.get("crowd"), message.get("people"))
+        if not player_id or told is None or not self.config()["shared_passengers"]:
+            return
+        if not world_id or world_id in MENU_WORLDS:
+            told = {"station": "", "looks": [], "people": []}
+        came, left = self._crowds.update(player_id, world_id or "", told)
+        self._tell_station_locked(left)
+        if came:
+            self._tell_station_locked({player_id})
+        others = self._crowds.others(player_id)
+        news = {"schema": MP_SCHEMA, "type": "crowd", "player_id": player_id, "crowd": told}
+        for client, other in self._clients.items():
+            if other.get("player_id") in others:
+                self._send_locked(client, news)
 
     def _handle_graffiti_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
         world_id, piece = _as_str(message.get("world_id")), message.get("piece")
@@ -1409,6 +1455,9 @@ class MpRelay:
                     exclude=client,
                 )
                 self._broadcast_roster_locked()
+                if self._crowds.host(player_id):
+                    # Back before the old connection was closed.
+                    self._tell_station_locked({player_id})
                 if not known:
                     self._announce_locked(self._board.joined(info["name"]), exclude=client)
                 return
@@ -1430,6 +1479,9 @@ class MpRelay:
                 return
             if kind == "tv":
                 self._handle_tv_locked(client, info, message)
+                return
+            if kind == "crowd":
+                self._handle_crowd_locked(info, message)
                 return
             if kind == "world_state":
                 self._handle_world_locked(client, info, message)
@@ -1680,7 +1732,7 @@ class MpRelay:
         # behind, replace its unsent snapshot from that player rather than
         # making it replay a queue of stale positions after it becomes writable.
         dynamic = is_dynamic_state(payload)
-        if (kind == "state" and player_id) or kind == "world_state":
+        if (kind in ("state", "crowd") and player_id) or kind == "world_state":
             for index in range(len(outbound) - 1, -1, -1):
                 frame = outbound[index]
                 if (frame["type"] == kind and frame["player_id"] == player_id and frame["offset"] == 0
@@ -1738,6 +1790,7 @@ class MpRelay:
                 if not self._connected_locked(player_id):
                     self._announce_locked(self._board.left(player_id, info["name"]))
                     self._radio.left(player_id)
+                    self._tell_station_locked(self._crowds.leave(player_id))
                     if player_id == previous_host and selected_host:
                         self._announce_locked(self._board.new_admin(next(
                             other["name"] for other in self._clients.values() if other.get("player_id") == selected_host)))
@@ -1800,6 +1853,8 @@ class MpClient:
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
         self._tv = Televisions()
+        self._crowds = CrowdView()
+        self._pending_crowd: dict[str, Any] | None = None
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -1929,6 +1984,21 @@ class MpClient:
         with self._lock:
             return self._tv.feed(time.monotonic())
 
+    def publish_crowd(self, world_id: str | None, told: dict[str, Any], people: list[Any]) -> None:
+        """The people of this game in the station of its player; only the newest list matters."""
+        if self.connected:
+            with self._state_lock:
+                self._pending_crowd = {"schema": MP_SCHEMA, "type": "crowd", "world_id": world_id, "crowd": told, "people": people}
+
+    def station(self) -> dict[str, Any] | None:
+        """The station of the player and who makes the people there."""
+        with self._lock:
+            return self._crowds.place()
+
+    def with_people(self, peers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._crowds.with_people(peers)
+
     def graffiti(self) -> list[dict[str, Any]]:
         """Paintings of the room, the last known ones while it reconnects."""
         with self._lock:
@@ -1989,6 +2059,8 @@ class MpClient:
                 state, self._pending_gates = self._pending_gates, None
             elif self._pending_signals is not None:
                 state, self._pending_signals = self._pending_signals, None
+            elif self._pending_crowd is not None:
+                state, self._pending_crowd = self._pending_crowd, None
             else:
                 state = self._pending_notices.popleft() if self._pending_notices else None
             return state
@@ -2143,6 +2215,7 @@ class MpClient:
                 self._pending_world = None
                 self._pending_gates = None
                 self._pending_signals = None
+                self._pending_crowd = None
                 self._pending_notices.clear()
                 # Force a full keyframe after reconnect so receivers can
                 # rebuild the consist shape for this peer.
@@ -2151,6 +2224,7 @@ class MpClient:
                 self._last_full_ms = 0.0
                 self._last_queued_ms = 0.0
             with self._lock:
+                self._crowds.clear()
                 self._players.clear()
                 self._peers.clear()
                 self._world = None
@@ -2204,6 +2278,8 @@ class MpClient:
                 self._graffiti = kept + received_graffiti(message.get("add"))
             elif kind == "tv":
                 self._tv.show(message.get("tv"), time.monotonic())
+            elif kind == "crowd":
+                self._crowds.show(message)
             elif kind == "notice":
                 self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "radio":
@@ -2211,6 +2287,8 @@ class MpClient:
             elif kind == "config":
                 if isinstance(message.get("server_config"), dict):
                     self._server_config = MpRelay.normalized_config(message["server_config"])
+                    if not self._server_config["shared_passengers"]:
+                        self._crowds.clear()
             elif kind == "world_host":
                 self._world_selected_host_id = _as_str(message.get("selected_host_id"))
                 epoch = int(message.get("world_epoch") or 0)
@@ -2328,6 +2406,8 @@ class MpSession:
         self._sent_paint: tuple[Any, Any] = (None, None)
         self._paint_sent_at = 0.0
         self._sent_tv: dict[str, Any] | None = None
+        self._sent_crowd: Any = None
+        self._crowd_sent_at = 0.0
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
         self._radio_watcher = RadioWatcher()
@@ -2385,6 +2465,9 @@ class MpSession:
                 room["radio"] = {"presets": presets(config.get("tunnel_lights") is True, station_of(snapshot)),
                                  "messages": self._client.radio()}
             peers = self._remote_peers()
+            shared = self._client is not None and config.get("shared_passengers") is True
+            if shared:
+                peers = self._client.with_people(peers)
             launches = [snapshot.fireworks, *((peer.get("player_avatar") or {}).get("fireworks") for peer in peers)]
             self._ghost_feed.publish(
                 peers,
@@ -2400,6 +2483,7 @@ class MpSession:
                 own_name=self.name,
                 clock_offset_ms=self._client.clock_offset_ms() if self._client else 0,
                 fireworks_start=self._launches.update(launches, self._room_ms()),
+                station=self._client.station() if shared else None,
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2519,11 +2603,23 @@ class MpSession:
             if self._client:
                 self._client.publish(local)
                 self._publish_world(snapshot, started)
+                self._publish_crowd(snapshot, started)
                 for notice in self._watcher.update(snapshot, started):
                     self._client.publish_notice(notice)
                 for said in self._radio_watcher.update(snapshot):
                     self._client.publish_radio(said)
             self._stop.wait(max(0, MP_STATE_INTERVAL_S - (time.monotonic() - started)))
+
+    def _publish_crowd(self, snapshot: TelemetrySnapshot, now: float) -> None:
+        client = self._client
+        if (client is None or not client.connected or not snapshot.connected or snapshot.crowd is None
+                or not client.server_config().get("shared_passengers")):
+            self._sent_crowd = None  # a new connection hears everything again
+            return
+        told = (snapshot.world_id, snapshot.crowd, snapshot.people or [])
+        if told != self._sent_crowd and now - self._crowd_sent_at >= CROWD_INTERVAL_S:
+            self._sent_crowd, self._crowd_sent_at = told, now
+            client.publish_crowd(*told)
 
     def _publish_world(self, snapshot: TelemetrySnapshot, now: float) -> None:
         client = self._client

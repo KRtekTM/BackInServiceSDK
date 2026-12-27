@@ -102,6 +102,7 @@ def cmd_mp_relay(args: argparse.Namespace) -> int:
         tunnel_lights=args.tunnel_lights,
         ars_limits=not args.no_ars_limits,
         radio_chat=not args.no_radio_chat,
+        shared_passengers=not args.no_shared_passengers,
         notices=args.notices,
     )
     relay.start()
@@ -244,6 +245,8 @@ def build_parser() -> argparse.ArgumentParser:
                          help="Light the lamps in the tunnels for every player")
     relay_p.add_argument("--no-radio-chat", action="store_true",
                          help="Do not pass on what drivers write to the others by radio")
+    relay_p.add_argument("--no-shared-passengers", action="store_true",
+                         help="Let every player have their own people in the stations; with AI trains it is always so")
     relay_p.add_argument("--no-ars-limits", action="store_true",
                          help="Let every player drive over the speed limit without the ARS stepping in")
     relay_p.add_argument("--notices", type=notice_kinds, default=DEFAULT_NOTICES, metavar="KINDS",

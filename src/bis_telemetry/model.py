@@ -421,6 +421,10 @@ class TelemetrySnapshot:
     passengers: dict[str, Any] | None = None
     riders: list[Any] | None = None
     walkers: list[Any] | None = None
+    # The station of the player and the looks of the people this game has in
+    # it, then those people as flat numbers.
+    crowd: dict[str, Any] | None = None
+    people: list[Any] | None = None
     # The spray can in hand: pitch, yaw from the view, and 1 while it sprays;
     # or 2 while it is shaken; with the marker 4, 5 while it writes and
     # 6 while it is shaken; then the newest painting with its own number.
@@ -476,6 +480,8 @@ class TelemetrySnapshot:
             passengers=dict(payload["passengers"]) if isinstance(payload.get("passengers"), dict) else None,
             riders=list(payload["riders"]) if isinstance(payload.get("riders"), list) else None,
             walkers=list(payload["walkers"]) if isinstance(payload.get("walkers"), list) else None,
+            crowd=dict(payload["crowd"]) if isinstance(payload.get("crowd"), dict) else None,
+            people=list(payload["people"]) if isinstance(payload.get("people"), list) else None,
             spray=_spray(payload.get("spray")),
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,

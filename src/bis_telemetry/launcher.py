@@ -127,6 +127,7 @@ class LauncherApp(tk.Tk):
         self.tunnel_lights_var = tk.BooleanVar(value=preferences.get("tunnel_lights_enabled", False))
         self.ars_limits_var = tk.BooleanVar(value=preferences.get("ars_limits_enabled", True))
         self.radio_chat_var = tk.BooleanVar(value=preferences.get("radio_chat_enabled", True))
+        self.shared_passengers_var = tk.BooleanVar(value=preferences.get("shared_passengers_enabled", True))
         self.notice_vars = {
             kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
             for kind in NOTICE_KINDS
@@ -331,7 +332,7 @@ class LauncherApp(tk.Tk):
         self.relay_group = ttk.LabelFrame(root, text="Multiplayer relay")
         self.relay_group.grid(row=2, column=1, rowspan=2, sticky="nsew", padx=(7, 14), pady=6)
         self.relay_group.columnconfigure(0, weight=1)
-        self.relay_group.rowconfigure(7, weight=1)
+        self.relay_group.rowconfigure(8, weight=1)
         ttk.Label(self.relay_group, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
@@ -350,6 +351,7 @@ class LauncherApp(tk.Tk):
             world_row,
             text="Vypnout AI vlaky",
             variable=self.disable_ai_trains_var,
+            command=self._offer_shared_passengers,
         )
         self.disable_ai_check.pack(side="left", padx=(0, 16))
         self.train_collisions_check = ttk.Checkbutton(
@@ -381,14 +383,23 @@ class LauncherApp(tk.Tk):
             command=self._apply_radio_chat,
         )
         self.radio_chat_check.pack(side="left", padx=(0, 16))
-        self.demo_check = ttk.Checkbutton(
+        self.shared_passengers_check = ttk.Checkbutton(
             drive_row,
+            text="Společní cestující",
+            variable=self.shared_passengers_var,
+            command=self._apply_shared_passengers,
+        )
+        self.shared_passengers_check.pack(side="left", padx=(0, 16))
+        demo_row = ttk.Frame(self.relay_group)
+        demo_row.grid(row=6, column=0, sticky="w", padx=10, pady=2)
+        self.demo_check = ttk.Checkbutton(
+            demo_row,
             text="Demo vzdáleného vlaku",
             variable=self.demo_var,
         )
         self.demo_check.pack(side="left")
         notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
-        notice_group.grid(row=6, column=0, sticky="ew", padx=10, pady=(6, 0))
+        notice_group.grid(row=7, column=0, sticky="ew", padx=10, pady=(6, 0))
         last_row = (len(NOTICE_LABELS) - 1) // 2
         for index, (kind, label) in enumerate(NOTICE_LABELS.items()):
             ttk.Checkbutton(notice_group, text=label, variable=self.notice_vars[kind], command=self._apply_notices).grid(
@@ -396,7 +407,7 @@ class LauncherApp(tk.Tk):
                 row=index // 2, column=index % 2, sticky="w", padx=8, pady=(0, 6 if index // 2 == last_row else 0)
             )
         relay_btns = ttk.Frame(self.relay_group)
-        relay_btns.grid(row=7, column=0, sticky="sew", padx=10, pady=8)
+        relay_btns.grid(row=8, column=0, sticky="sew", padx=10, pady=8)
         self.relay_btn = self._make_icon_button(
             relay_btns,
             "Spustit multiplayer relay",
@@ -642,6 +653,7 @@ class LauncherApp(tk.Tk):
             self.tunnel_lights_var,
             self.ars_limits_var,
             self.radio_chat_var,
+            self.shared_passengers_var,
             *self.notice_vars.values(),
             self.source_var,
             self.name_var,
@@ -679,6 +691,7 @@ class LauncherApp(tk.Tk):
                     "tunnel_lights_enabled": self.tunnel_lights_var.get(),
                     "ars_limits_enabled": self.ars_limits_var.get(),
                     "radio_chat_enabled": self.radio_chat_var.get(),
+                    "shared_passengers_enabled": self.shared_passengers_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
@@ -920,6 +933,7 @@ class LauncherApp(tk.Tk):
             self.disable_ai_check,
             self.train_collisions_check,
         )
+        self._offer_shared_passengers()
         # The demo train is made by the webserver, not by the relay.
         lock(self.runtime.running, self.demo_check)
         lock(
@@ -1251,6 +1265,14 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_radio_chat(self.radio_chat_var.get())
 
+    def _offer_shared_passengers(self) -> None:
+        """AI trains are different in every game and would take the shared people away."""
+        self.shared_passengers_check.state(["!disabled" if self.disable_ai_trains_var.get() else "disabled"])
+
+    def _apply_shared_passengers(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_shared_passengers(self.shared_passengers_var.get())
+
     def _show_requests(self) -> None:
         """Who asks by radio for what only this window can do."""
         running = self.runtime.relay_running and self.runtime.relay is not None
@@ -1280,6 +1302,7 @@ class LauncherApp(tk.Tk):
                 tunnel_lights=self.tunnel_lights_var.get(),
                 ars_limits=self.ars_limits_var.get(),
                 radio_chat=self.radio_chat_var.get(),
+                shared_passengers=self.shared_passengers_var.get(),
                 notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001

@@ -16,6 +16,7 @@ local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local own = require("ghost_own")
 local passengers = require("ghost_passengers")
+local crowd = require("ghost_crowd")
 local notices = require("ghost_notices")
 local radio = require("ghost_radio")
 local graffiti = require("ghost_graffiti")
@@ -95,17 +96,19 @@ local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
     -- The passengers of a train are plain numbers too.
-    local walkers, riders, torch, can
+    local walkers, riders, people, torch, can
     text, can = split_list(text, "spray")
     text, torch = split_list(text, "torch")
     text, walkers = split_list(text, "walkers")
     text, riders = split_list(text, "riders")
+    text, people = split_list(text, "people")
     local head = peer_heads[text] or decode(text .. "}")
     local n, count = {}, 0
     for value in list:gmatch("[^,]+") do count = count + 1; n[count] = tonumber(value) end
     return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
         passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
+        crowd = head.crowd, people = numbers_of(head, "people", people),
         torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), paint = head.paint,
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
@@ -207,6 +210,7 @@ local function reset_world()
     ride.reset()
     own.reset()
     passengers.reset()
+    crowd.reset()
 end
 
 local function get_world()
@@ -525,6 +529,7 @@ local function tick()
     train_collisions = collisions
     local point = get_camera()
     world_sync.tick(current_world, payload, now, wall, context, point)
+    crowd.tick(current_world, payload, point, now, dt)
     for _, peer in ipairs(type(payload.peers) == "table" and payload.peers or {}) do
         local id = peer.player_id
         local here = not level_name or not peer.world_id or peer.world_id == level_name
@@ -586,6 +591,7 @@ reset_world()
 if RegisterLoadMapPreHook then RegisterLoadMapPreHook(reset_world) end
 if ModRef then ModRef.OnUnload = function()
     passengers.release()
+    crowd.release(world)
     for _, ghost in pairs(ghosts) do remove_player(ghost) end
     for _, actor in ipairs(retired) do ue.destroy(actor) end
     menu.release()

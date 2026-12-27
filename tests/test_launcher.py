@@ -192,6 +192,7 @@ def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -
 def test_multiplayer_groups_follow_ghost_install_and_busy_state(monkeypatch) -> None:
     app = LauncherApp()
     try:
+        app.disable_ai_trains_var.set(True)
         monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
         base_status = {
             "game_found": True,
@@ -440,6 +441,20 @@ def test_tunnel_lights_can_be_switched_while_the_relay_runs() -> None:
         app.ars_limits_check.invoke()
         app.ars_limits_check.invoke()
         assert switched == [False, True, False, True]
+
+        # The people in the stations can be shared only without AI trains.
+        app.runtime.relay = None
+        app._sync_controls(status)
+        app.disable_ai_trains_var.set(True)
+        app.shared_passengers_var.set(True)
+        app.disable_ai_check.invoke()
+        assert "disabled" in app.shared_passengers_check.state()
+        app.disable_ai_check.invoke()
+        assert "disabled" not in app.shared_passengers_check.state() and app.shared_passengers_var.get()
+        shared = []
+        app.runtime.relay = SimpleNamespace(set_shared_passengers=shared.append)
+        app.shared_passengers_check.invoke()
+        assert shared == [False]
 
         # And the chat over the radio. What drivers ask for shows at its control.
         app.runtime.relay = SimpleNamespace(set_radio_chat=switched.append,

@@ -66,7 +66,7 @@ local function nearest_car(cars, point, limit)
     return found
 end
 
-local function row_of(npc, cars, record, now)
+local function row_of(npc, cars, record, now, told)
     local inside = ue.get(npc, "isAttached?") == true
     if inside and record and record.row and now < record.check_at and cars[record.car_key] then return record.row end
     local car, mesh
@@ -74,6 +74,8 @@ local function row_of(npc, cars, record, now)
         local parent = ue.result(npc, "GetAttachParentActor")
         car = ue.valid(parent) and cars[ue.key(parent)] or nil
         if not car then return nil end
+    elseif told and told(npc) then
+        return nil
     elseif not record then
         -- Somebody the game has just sent to one of our cars.
         if ue.get(npc, "isCalled?") ~= true then return nil end
@@ -119,7 +121,8 @@ local function quoted(list)
     return #list > 0 and '"' .. table.concat(list, '","') .. '"' or ""
 end
 
-function passengers.scan(context, now)
+-- ``told``: whether the others know about somebody on the platform already.
+function passengers.scan(context, now, told)
     if now < next_scan then return end
     local cars, count = own_cars(context, now)
     next_scan = now + (walking and SCAN_MS or IDLE_SCAN_MS)
@@ -132,7 +135,7 @@ function passengers.scan(context, now)
         if ue.valid(npc) and #riders + #walkers < MAX_ROWS then
             local key = ue.key(npc)
             local record = known[key]
-            local row = row_of(npc, cars, record, now)
+            local row = row_of(npc, cars, record, now, told)
             if row then
                 if not record then
                     record = {id = next_id}

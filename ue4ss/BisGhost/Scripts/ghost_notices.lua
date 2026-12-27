@@ -33,6 +33,7 @@ local function settings(config)
     return "\n\nAI vlaky: " .. (config.disable_ai_trains and "vypnuté" or "jezdí")
         .. "\nKolize souprav: " .. (config.train_collisions and "zapnuté" or "vypnuté")
         .. "\nLimity ARS: " .. (config.ars_limits == false and "vypnuté" or "zapnuté")
+        .. "\nSpoleční cestující: " .. (config.shared_passengers and "zapnutí" or "vypnutí")
 end
 
 -- A large text in the middle of the screen, once after the world has loaded.
