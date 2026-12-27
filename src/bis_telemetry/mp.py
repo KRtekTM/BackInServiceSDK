@@ -1082,6 +1082,7 @@ class MpRelay:
             if getattr(self, name) != bool(enabled):
                 setattr(self, name, bool(enabled))
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "config", "server_config": self.config()})
+                self._announce_locked(self._board.option_changed(name, bool(enabled)))
 
     def graffiti(self) -> list[dict[str, Any]]:
         with self._lock:

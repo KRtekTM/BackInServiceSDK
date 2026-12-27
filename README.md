@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.78
+# Back in Service neoficiální komunitní SDK 25714832.0.2.79
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.78`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.79`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -189,6 +189,8 @@ Pod tímto textem se hráčům na 8 sekund objevují zprávy o dění v místnos
 | `arrivals` | příjezd hráče do konkrétní stanice | ano |
 | `messages` | ostatní hlášky, které hra hráči vypsala | ne |
 
+Když správce relay za běhu rozsvítí nebo zhasne tunely nebo přepne limity ARS, dozví se to hráči vždy, bez ohledu na tenhle výběr.
+
 Zprávy jsou jen informativní, v cizí hře nic nespouštějí. Osobní nápovědy hry (například „nelze“ nebo „chybí vám“) se neposílají.
 
 Instalace `BisGhost`: v ovládacím okně zaškrtni multiplayer ghost a nainstaluj UE4SS. Pak spusť hru, relay a webserver s připojeným klientem.
@@ -202,7 +204,7 @@ python -m bis_telemetry --source live serve --mp-demo
 
 Demo peer se umístí na aktuální trať hráče.
 
-Přivolanou soupravu ostatní hráči uvidí, až když usedneš do její kabiny. V místnosti na to po načtení světa upozorní text uprostřed obrazovky; zmizí za 15 sekund, nebo hned po usednutí. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane tvoje, i když z kabiny odejdeš.
+Přivolanou soupravu ostatní hráči uvidí, až když usedneš do její kabiny. V místnosti na to po načtení světa upozorní uvítání uprostřed obrazovky; zmizí za 15 sekund, nebo hned po usednutí. Uvítání také ukáže, jak je místnost nastavená: jestli jezdí AI vlaky a jestli jsou zapnuté kolize souprav a limity ARS. Která souprava je aktivní, ukazuje dashboard. Souprava zůstane tvoje, i když z kabiny odejdeš.
 
 Pohyb se vyhodnocuje každý herní snímek. Spojení posílá nový pohyb nejvýše 30× za sekundu, mezi plnými snímky jen změněné hodnoty, a relay nahrazuje čekající pozice čerstvějšími. Vzdáleným hráčům posílá polohu méně často, takže i plná místnost s 35 hráči zůstává plynulá. `BisGhost` používá krátkou rezervu podle intervalu vzorků a zpoždění sítě (35–170 ms) a při krátkém výpadku pohyb dopočítá a zvolní. Skutečná poloha a natočení jednotlivých vozů se čtou zvlášť od souřadnic mapy; měřeným vozům se nepřepisují rozestupy. Větší skok polohy se zobrazí rovnou a krátká ztráta dat nevytváří soupravu znovu.
 

@@ -183,6 +183,29 @@ def test_relay_tells_the_room_about_players_and_the_new_administrator() -> None:
         relay.stop()
 
 
+def test_room_is_always_told_about_changed_options() -> None:
+    relay = MpRelay("127.0.0.1", 0, notices=())
+    relay.start()
+    client = MpClient("127.0.0.1", relay.port, "eva", "Eva")
+    client.start()
+    try:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not client.connected:
+            time.sleep(0.02)
+        relay.set_tunnel_lights(False)  # nothing changes, nothing is told
+        relay.set_tunnel_lights(True)
+        relay.set_tunnel_lights(False)
+        relay.set_ars_limits(False)
+        expected = ["Tunely se rozsvítily.", "Tunely zhasly.", "Limity ARS jsou vypnuté, rychlost nehlídají."]
+        while time.monotonic() < deadline and len(client.notices()) < 3:
+            time.sleep(0.02)
+        assert [item["text"] for item in client.notices()] == expected
+        assert [item["text"] for item in relay.notices()] == expected
+    finally:
+        client.stop()
+        relay.stop()
+
+
 def test_relay_command_takes_the_kinds_of_notices():
     parser = build_parser()
     assert parser.parse_args(["mp-relay"]).notices == DEFAULT_NOTICES

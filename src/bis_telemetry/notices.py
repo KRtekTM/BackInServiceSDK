@@ -30,6 +30,15 @@ NOTICE_KINDS = tuple(NOTICE_LABELS)
 # The other messages of the game mostly matter only to the player who got them.
 DEFAULT_NOTICES = frozenset(NOTICE_KINDS) - {"messages"}
 
+# What the room hears when its administrator changes an option. These are always
+# told: they change what every player sees or may do.
+OPTION_TEXTS = {
+    ("tunnel_lights", True): "Tunely se rozsvítily.",
+    ("tunnel_lights", False): "Tunely zhasly.",
+    ("ars_limits", True): "Limity ARS jsou zapnuté, zase hlídají rychlost.",
+    ("ars_limits", False): "Limity ARS jsou vypnuté, rychlost nehlídají.",
+}
+
 MAX_TEXT = 120
 CRASH_WINDOW_S = 0.7
 CRASH_QUIET_S = 5.0
@@ -193,6 +202,10 @@ class NoticeBoard:
 
     def new_admin(self, name: str) -> dict[str, Any] | None:
         return self._notice("admin", f"Novým správcem místnosti je hráč {name}.")
+
+    def option_changed(self, name: str, enabled: bool) -> dict[str, Any] | None:
+        text = OPTION_TEXTS.get((name, enabled))
+        return {"kind": "settings", "text": text} if text else None
 
     def reported(self, player_id: str, name: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
         """A notice for the other players from one player's report."""

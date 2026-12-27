@@ -8,11 +8,12 @@ local SHOW_MS = 8000
 local MAX_LINES = 6
 local POLL_MS = 250
 local MAX_SAID = 8
-local NEEDS_CAB = "Vítej v multiplayeru.\n\nOstatní hráči uvidí tvoji soupravu, až usedneš do její kabiny.\nAktivní soupravu poznáš na dashboardu."
-local NEEDS_CAB_AFTER_MS = 3000 -- the game may seat the player right after loading
-local NEEDS_CAB_SHOW_MS = 15000
+local WELCOME = "Vítej v multiplayeru."
+local NEEDS_CAB = "Ostatní hráči uvidí tvoji soupravu, až usedneš do její kabiny.\nAktivní soupravu poznáš na dashboardu."
+local WELCOME_AFTER_MS = 3000 -- the game may seat the player right after loading
+local WELCOME_SHOW_MS = 15000
 local item, retry_at, next_poll, on_screen
-local cab_item, cab_since, cab_ends
+local welcome_item, welcome_since, welcome_ends, needed_cab, told
 local lines, last_id = {}, 0
 local said, counter = {}, os.time() * 1000
 
@@ -23,25 +24,43 @@ function notices.reset()
     widget.remove(item)
     -- The lines stay: one that came during a loading screen is shown after it.
     item, retry_at, next_poll, on_screen = nil, 0, 0, nil
-    widget.remove(cab_item)
-    cab_item, cab_since, cab_ends = nil, nil, nil
+    widget.remove(welcome_item)
+    welcome_item, welcome_since, welcome_ends, needed_cab, told = nil, nil, nil, nil, nil
+end
+
+local function settings(config)
+    if type(config) ~= "table" then return "" end
+    return "\n\nAI vlaky: " .. (config.disable_ai_trains and "vypnuté" or "jezdí")
+        .. "\nKolize souprav: " .. (config.train_collisions and "zapnuté" or "vypnuté")
+        .. "\nLimity ARS: " .. (config.ars_limits == false and "vypnuté" or "zapnuté")
 end
 
 -- A large text in the middle of the screen, once after the world has loaded.
-local function remind(world, room, now)
-    if type(room) ~= "table" or room.needs_cab ~= true then
-        widget.remove(cab_item)
-        cab_item, cab_since, cab_ends = nil, nil, nil
+local function welcome(world, payload, now)
+    local room = payload.room
+    if type(room) ~= "table" then
+        widget.remove(welcome_item)
+        welcome_item, welcome_since, welcome_ends = nil, nil, nil
         return
     end
-    cab_since = cab_since or now
-    if cab_ends and now >= cab_ends then
-        widget.remove(cab_item)
-        cab_item = nil
-    elseif not cab_ends and now - cab_since >= NEEDS_CAB_AFTER_MS then
-        cab_item = widget.create(world, NEEDS_CAB, {size = 28, order = 100, centered = true,
+    local cab, rules = room.needs_cab == true, settings(payload.config)
+    if cab ~= needed_cab then
+        -- Whoever sits down wants to see the track, and has read the rest.
+        widget.remove(welcome_item)
+        welcome_item, welcome_since, welcome_ends, needed_cab = nil, nil, nil, cab
+    end
+    welcome_since = welcome_since or now
+    local text = WELCOME .. rules .. (cab and "\n\n" .. NEEDS_CAB or "")
+    if welcome_ends and now >= welcome_ends then
+        widget.remove(welcome_item)
+        welcome_item = nil
+    elseif not welcome_ends and now - welcome_since >= WELCOME_AFTER_MS and (cab or rules ~= told) then
+        welcome_item = widget.create(world, text, {size = 28, order = 100, centered = true,
             anchor = {X = 0.5, Y = 0.42}, alignment = {X = 0.5, Y = 0.5}})
-        if cab_item then cab_ends = now + NEEDS_CAB_SHOW_MS end
+        if welcome_item then welcome_ends, told = now + WELCOME_SHOW_MS, rules end
+    elseif widget.valid(welcome_item) then
+        widget.set_text(welcome_item, text)
+        told = rules
     end
 end
 
@@ -119,7 +138,7 @@ function notices.tick(world, context, payload, now)
     if now >= next_poll then
         next_poll = now + POLL_MS
         if type(payload.room) == "table" then listen(context) else on_screen = nil end
-        remind(world, payload.room, now)
+        welcome(world, payload, now)
         show(world, now)
     end
 end
