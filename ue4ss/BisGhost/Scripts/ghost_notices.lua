@@ -35,6 +35,8 @@ local function settings(config)
         .. "\nKolize souprav: " .. (config.train_collisions and "zapnuté" or "vypnuté")
         .. "\nLimity ARS: " .. (config.ars_limits == false and "vypnuté" or "zapnuté")
         .. "\nSpoleční cestující: " .. (config.shared_passengers and "zapnutí" or "vypnutí")
+        .. "\nPřímé interakce vysílačkou: " .. (config.radio_actions and "zapnuté" or "vypnuté")
+        .. "\nOsobní vybavení: " .. (config.buy_equipment and "k nákupu v obchodě" or "má každý")
 end
 
 -- A large text in the middle of the screen, once after the world has loaded.

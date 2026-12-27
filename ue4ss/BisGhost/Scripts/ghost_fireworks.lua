@@ -20,14 +20,16 @@ local SOUND_CM_S, HEARD_CM = 34300, 90000
 local SET_CM, SET_KEEP_CM, SKY_CM, SKY_KEEP_CM = 15000, 17000, 80000, 90000
 local BELOW_CM = 700          -- somebody deeper than this is in a tunnel
 local OFFER_CM, FORGET_CM = 190, 260
+local REMOTE_CM = 5000        -- how far the hand-held radio reaches the device
 local FIRE, REFUSE = "E", "Q"
 local READY = "Ohňostroj je připravený k odpálení.\n[E]  odpálit        [Q]  teď ne"
 local STARTED = "Odpočet běží!\nUstup o pár kroků a dívej se nahoru."
+local STARTED_FAR = "Odpočet běží!\nDívej se nahoru."
 local WAIT = "Kompakty ještě dohořívají.\nZnovu půjdou odpálit za %d s."
 local VOLUME = 0.9
 local STOCK_S = 0.004         -- of every frame until everything is prepared
 
-local own, scene, words, words_kind, refused, speakers, running
+local own, scene, words, words_kind, refused, speakers, running, remote
 local stocked, KEYS = false, {}
 
 local function key(name)
@@ -62,7 +64,7 @@ end
 
 function fireworks.reset()
     widget.remove(words)
-    scene, words, words_kind, refused, speakers, running = nil, nil, nil, false, {}, nil
+    scene, words, words_kind, refused, speakers, running, remote = nil, nil, nil, false, {}, nil, nil
     stocked = false
     sky.reset()
 end
@@ -247,13 +249,32 @@ local function walking(context)
     return motion.point(ue.result(pawn, "K2_GetActorLocation"))
 end
 
+-- The device from a distance: nil out of reach, or after how many seconds it can fire.
+function fireworks.reached() return remote and remote.wait end
+
+-- The same as pressing its button, with the same lock.
+function fireworks.fire()
+    if not remote or remote.wait > 0 then return false end
+    own = math.floor(remote.seconds * 1000)
+    remote.wait = LOCK_S
+    return true
+end
+
+local function reach(context, since, seconds)
+    local point = scene and scene.step >= 3 and walking(context) or nil
+    remote = point and motion.distance_squared(point, DEVICE) <= REMOTE_CM ^ 2
+        and {seconds = seconds, wait = since and math.max(1, math.ceil(LOCK_S - since)) or 0} or nil
+end
+
 local function talk(world, context, since, seconds)
     local point = scene and scene.step >= 3 and walking(context) or nil
     local far = point and math.sqrt((point.x - DEVICE.x) ^ 2 + (point.y - DEVICE.y) ^ 2) or math.huge
     if point and math.abs(point.z - DEVICE.z) > 300 then far = math.huge end
     local near = far < (words and FORGET_CM or OFFER_CM)
     if not near then refused = false end
-    if since and since < COUNTDOWN_S and own and far < 1500 then return say(world, "started", STARTED) end
+    if since and since < COUNTDOWN_S and own and point then
+        return say(world, far < 1500 and "started" or "far", far < 1500 and STARTED or STARTED_FAR)
+    end
     if not near or refused or forager.offering() or ue.get(context, "bShowMouseCursor") == true then return say(world, nil) end
     if since then
         if since < COUNTDOWN_S + sky.length() then return say(world, nil) end
@@ -273,6 +294,7 @@ end
 function fireworks.tick(world, context, payload, level, viewer, now)
     local look = type(payload.fireworks) == "table" and payload.fireworks or nil
     local seconds = look and level == LEVEL and viewer and forager.room_seconds()
+    remote = nil
     if not seconds then
         if scene or words then
             put_away()
@@ -320,6 +342,7 @@ function fireworks.tick(world, context, payload, level, viewer, now)
     running = seen
     sound(start, since, distance, course)
     talk(world, context, since, seconds)
+    reach(context, since, seconds)
 end
 
 function fireworks.release()

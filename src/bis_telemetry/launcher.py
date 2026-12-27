@@ -128,6 +128,8 @@ class LauncherApp(tk.Tk):
         self.ars_limits_var = tk.BooleanVar(value=preferences.get("ars_limits_enabled", True))
         self.radio_chat_var = tk.BooleanVar(value=preferences.get("radio_chat_enabled", True))
         self.shared_passengers_var = tk.BooleanVar(value=preferences.get("shared_passengers_enabled", True))
+        self.radio_actions_var = tk.BooleanVar(value=preferences.get("radio_actions_enabled", True))
+        self.buy_equipment_var = tk.BooleanVar(value=preferences.get("buy_equipment_enabled", True))
         self.notice_vars = {
             kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
             for kind in NOTICE_KINDS
@@ -376,13 +378,6 @@ class LauncherApp(tk.Tk):
             command=self._apply_ars_limits,
         )
         self.ars_limits_check.pack(side="left", padx=(0, 16))
-        self.radio_chat_check = ttk.Checkbutton(
-            drive_row,
-            text="Chat přes vysílačku",
-            variable=self.radio_chat_var,
-            command=self._apply_radio_chat,
-        )
-        self.radio_chat_check.pack(side="left", padx=(0, 16))
         self.shared_passengers_check = ttk.Checkbutton(
             drive_row,
             text="Společní cestující",
@@ -390,11 +385,32 @@ class LauncherApp(tk.Tk):
             command=self._apply_shared_passengers,
         )
         self.shared_passengers_check.pack(side="left", padx=(0, 16))
-        demo_row = ttk.Frame(self.relay_group)
-        demo_row.grid(row=6, column=0, sticky="w", padx=10, pady=2)
+        self.buy_equipment_check = ttk.Checkbutton(
+            drive_row,
+            text="Osobní vybavení z obchodu",
+            variable=self.buy_equipment_var,
+            command=self._apply_buy_equipment,
+        )
+        self.buy_equipment_check.pack(side="left")
+        radio_row = ttk.Frame(self.relay_group)
+        radio_row.grid(row=6, column=0, sticky="w", padx=10, pady=2)
+        self.radio_chat_check = ttk.Checkbutton(
+            radio_row,
+            text="Chat přes vysílačku",
+            variable=self.radio_chat_var,
+            command=self._apply_radio_chat,
+        )
+        self.radio_chat_check.pack(side="left", padx=(0, 16))
+        self.radio_actions_check = ttk.Checkbutton(
+            radio_row,
+            text="Přímé interakce vysílačkou",
+            variable=self.radio_actions_var,
+            command=self._apply_radio_actions,
+        )
+        self.radio_actions_check.pack(side="left", padx=(0, 16))
         self.demo_check = ttk.Checkbutton(
-            demo_row,
-            text="Demo vzdáleného vlaku",
+            radio_row,
+            text="Demo vlak",
             variable=self.demo_var,
         )
         self.demo_check.pack(side="left")
@@ -654,6 +670,8 @@ class LauncherApp(tk.Tk):
             self.ars_limits_var,
             self.radio_chat_var,
             self.shared_passengers_var,
+            self.radio_actions_var,
+            self.buy_equipment_var,
             *self.notice_vars.values(),
             self.source_var,
             self.name_var,
@@ -692,6 +710,8 @@ class LauncherApp(tk.Tk):
                     "ars_limits_enabled": self.ars_limits_var.get(),
                     "radio_chat_enabled": self.radio_chat_var.get(),
                     "shared_passengers_enabled": self.shared_passengers_var.get(),
+                    "radio_actions_enabled": self.radio_actions_var.get(),
+                    "buy_equipment_enabled": self.buy_equipment_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
@@ -1265,6 +1285,14 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_radio_chat(self.radio_chat_var.get())
 
+    def _apply_radio_actions(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_radio_actions(self.radio_actions_var.get())
+
+    def _apply_buy_equipment(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_buy_equipment(self.buy_equipment_var.get())
+
     def _offer_shared_passengers(self) -> None:
         """AI trains are different in every game and would take the shared people away."""
         self.shared_passengers_check.state(["!disabled" if self.disable_ai_trains_var.get() else "disabled"])
@@ -1277,6 +1305,9 @@ class LauncherApp(tk.Tk):
         """Who asks by radio for what only this window can do."""
         running = self.runtime.relay_running and self.runtime.relay is not None
         asked = self.runtime.relay.radio_requests() if running else {}
+        # A player may have switched the tunnels with the hand-held radio.
+        if running and self.runtime.relay.tunnel_lights != self.tunnel_lights_var.get():
+            self.tunnel_lights_var.set(self.runtime.relay.tunnel_lights)
 
         def text(label: str, request: str, room: int) -> str:
             name = asked.get(request)
@@ -1303,6 +1334,8 @@ class LauncherApp(tk.Tk):
                 ars_limits=self.ars_limits_var.get(),
                 radio_chat=self.radio_chat_var.get(),
                 shared_passengers=self.shared_passengers_var.get(),
+                radio_actions=self.radio_actions_var.get(),
+                buy_equipment=self.buy_equipment_var.get(),
                 notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001

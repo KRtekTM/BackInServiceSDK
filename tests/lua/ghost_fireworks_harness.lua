@@ -210,18 +210,39 @@ assert(visible() == 0 and shown("Znovu půjdou odpálit"), "the smoke is gone be
 tick(150)
 assert(shown("k odpálení") and fireworks.export() == "")
 
+-- The hand-held radio does the same from a distance, under the same lock.
+local home = here.X
+start = nil
+here.X = -311640 + 4500
+tick(2)
+assert(fireworks.reached() == 0 and not shown("odpálit"))
+here.X = -311640 + 5300
+tick(2)
+assert(not fireworks.reached() and not fireworks.fire(), "too far")
+here.X = -311640 + 4500
+tick(2)
+assert(fireworks.fire() and not fireworks.fire())
+launch = tonumber(fireworks.export():match('^,"fireworks":(%d+)$'))
+assert(math.abs(launch - seconds * 1000) < 100)
+tick(2)
+assert(shown("Dívej se nahoru") and fireworks.reached() >= 79 and not fireworks.fire())
+tick(50 * 81)
+assert(fireworks.reached() == 0 and fireworks.export() == "")
+here.X = home
+
 -- Another player started it 5 seconds ago: it is seen and heard from the middle.
 start = math.floor(seconds * 1000) - 5000
 tick(3)
-assert(visible() > 0 and played() == 2 and math.abs(skipped_to() - 5) < 0.2 and not shown("odpálit"))
+assert(fireworks.reached() == 75 and not fireworks.fire(), "nor while the show of somebody else goes on")
+assert(visible() > 0 and played() == 3 and math.abs(skipped_to() - 5) < 0.2 and not shown("odpálit"))
 -- From far away the sound comes later than the light.
 tick(50 * 80)
 here = {X = -312110 + 34300, Y = 881500, Z = 9620}
 start = math.floor(seconds * 1000)
 tick(40)
-assert(played() == 2)
-tick(15)
 assert(played() == 3)
+tick(15)
+assert(played() == 4)
 -- In a tunnel nothing is heard.
 here.Z = 5000
 for _, speaker in ipairs(speakers) do speaker.faded = false end

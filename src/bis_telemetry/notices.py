@@ -39,6 +39,10 @@ OPTION_TEXTS = {
     ("radio_chat", False): "Chat přes vysílačku je vypnutý.",
     ("shared_passengers", True): "Cestující ve stanicích jsou teď společní.",
     ("shared_passengers", False): "Cestující ve stanicích má teď každý svoje.",
+    ("radio_actions", True): "Ruční vysílačkou teď jde ovládat světla v tunelech a ohňostroj.",
+    ("radio_actions", False): "Ruční vysílačkou teď jde jen psát zprávy.",
+    ("buy_equipment", True): "Fix, sprej a vysílačku si teď každý musí koupit v obchodě.",
+    ("buy_equipment", False): "Fix, sprej a vysílačku má teď každý hráč rovnou.",
     ("ars_limits", True): "Limity ARS jsou zapnuté, zase hlídají rychlost.",
     ("ars_limits", False): "Limity ARS jsou vypnuté, rychlost nehlídají.",
 }
@@ -210,6 +214,10 @@ class NoticeBoard:
     def option_changed(self, name: str, enabled: bool) -> dict[str, Any] | None:
         text = OPTION_TEXTS.get((name, enabled))
         return {"kind": "settings", "text": text} if text else None
+
+    def lights_switched(self, name: str, enabled: bool) -> dict[str, Any]:
+        """A player did it by radio. Like the other options it is always told."""
+        return {"kind": "settings", "text": clean_text(f"Hráč {name} vysílačkou {'rozsvítil' if enabled else 'zhasnul'} tunely.")}
 
     def reported(self, player_id: str, name: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
         """A notice for the other players from one player's report."""

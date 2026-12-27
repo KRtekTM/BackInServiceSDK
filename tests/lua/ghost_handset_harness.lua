@@ -35,11 +35,11 @@ function camera:K2_GetComponentLocation() return {X = 0, Y = 0, Z = 0} end
 function camera:K2_GetComponentRotation() return {Pitch = 10, Yaw = 30, Roll = 0} end
 local torch, equip = object("FLASHLIGHT_IITEM_BP_C"), object("equip")
 local pawn = object("pawn", {equip_busy = false, equipped = false, FirstPersonCamera = camera, Equip = equip})
-local owned, told = true, 0
+local owned, bought, told = true, false, 0
 pawn.AC_Inventory = object("inventory")
 function pawn.AC_Inventory:InventoryContainsItem(id, _, found)
-    assert(id == "1")
-    found.ContainsNumber = owned
+    assert(id == "1" or id == "BisRadio")
+    if id == "1" then found.ContainsNumber = owned else found.ContainsNumber = bought end
 end
 function pawn:GetVelocity() return {X = self.speed or 0, Y = 0, Z = 0} end
 function pawn:K2_GetActorRotation() return {Pitch = 0, Yaw = 10, Roll = 0} end
@@ -149,6 +149,18 @@ run(16)
 assert(current().dead and pawn.equip_busy == false and handset.export() == "")
 pawn.Loco = nil
 run(50)
+press()
+assert(handset.ready())
+-- A room where it has to be bought: only the torch until then.
+payload.config = {buy_equipment = true}
+run(1100)
+assert(not handset.held() and pawn.equip_busy == false)
+press()
+assert(not handset.held() and handset.export() == "")
+bought = true
+run(1100)
+owned = false
+run(1100)
 press()
 assert(handset.ready())
 payload.room.radio = nil

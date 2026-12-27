@@ -6,10 +6,11 @@ local can = require("ghost_can")
 local hiss = require("ghost_hiss")
 local graffiti = require("ghost_graffiti")
 local handset = require("ghost_handset")
+local shop = require("ghost_shop")
 local spray = {}
 
 -- The player's own marker and spray can. Shift+F takes the marker into the right
--- hand, then the can, then nothing. The torch (F) goes to the left one meanwhile.
+-- hand, then the can, then nothing; what has to be bought first is left out. The torch (F) goes to the left one meanwhile.
 -- The right mouse button (the left one is the torch's) writes or sprays the
 -- nickname on what is in front as long as it is held.
 local NEXT = {none = "marker", marker = "can", can = "none"}
@@ -256,6 +257,12 @@ local function hold(world, camera, look, now, dt)
     ue.call(item, "K2_SetActorRelativeRotation", {Pitch = r.pitch - (1 - eased) * 25, Yaw = r.yaw, Roll = r.roll + roll}, false, {}, true)
 end
 
+-- The next thing this player has.
+local function after(what, pawn, payload, now)
+    repeat what = NEXT[what] until what == "none" or shop.owns(pawn, what, payload, now)
+    return what
+end
+
 function spray.tick(world, context, payload, ghosts, collisions, now, dt)
     view = nil
     local look = type(payload.spray) == "table" and payload.spray or nil
@@ -270,8 +277,13 @@ function spray.tick(world, context, payload, ghosts, collisions, now, dt)
     local shift = not running and (down(context, "LeftShift") or down(context, "RightShift"))
     local free = ue.get(context, "bShowMouseCursor") ~= true
     if pressed(context, "F") and free then
-        if shift then out = NEXT[out] end
+        if shift then
+            local before = out
+            out = after(out, pawn, payload, now)
+            if before == "none" and out == "none" then shop.missing(now) end
+        end
     end
+    if out ~= "none" and not shop.owns(pawn, out, payload, now) then out = "none" end
     block(shift and pawn or nil)
     local camera = ue.get(pawn, "FirstPersonCamera")
     local torch = pass_torch(pawn, dt)

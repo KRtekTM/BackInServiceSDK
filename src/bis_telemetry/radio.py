@@ -19,6 +19,8 @@ LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 # The game itself makes the player wait a little longer.
 SEND_GAP_S = 2.0
 REQUEST_S = 600.0
+# What the hand-held radio can do with the tunnels, in the words of its menu.
+LIGHTS_ACTIONS = {True: "Rozsvítit světla v tunelech", False: "Zhasnout světla v tunelech"}
 SENT = 4
 HANDSET_DIR = Path(__file__).with_name("static") / "handset"
 
@@ -74,7 +76,8 @@ class RadioWatcher:
         self._last = max([item["id"] for item in said] + [known or 0])
         if known is None:
             return []  # said before this session began
-        return [{"text": item.get("text"), "preset": item.get("preset")} for item in said if item["id"] > known]
+        return [{"action": item["action"], "on": item.get("on")} if "action" in item
+                else {"text": item.get("text"), "preset": item.get("preset")} for item in said if item["id"] > known]
 
 
 class RadioLog:
@@ -100,6 +103,7 @@ class RadioDesk:
 
     def __init__(self) -> None:
         self._sent: dict[str, float] = {}
+        self._acted: dict[str, float] = {}
         self._requests: dict[str, tuple[str, float]] = {}
 
     def say(self, player_id: str, name: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
@@ -114,8 +118,16 @@ class RadioDesk:
             self._requests[request] = (name, now)
         return {"player_id": player_id, "name": name, "text": text}
 
+    def may_act(self, player_id: str, now: float) -> bool:
+        """Whether this player did not do anything by radio a moment ago."""
+        if now - self._acted.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
+            return False
+        self._acted[player_id] = now
+        return True
+
     def left(self, player_id: str) -> None:
         self._sent.pop(player_id, None)
+        self._acted.pop(player_id, None)
 
     def fulfilled(self, request: str) -> None:
         self._requests.pop(request, None)

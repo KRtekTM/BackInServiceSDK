@@ -176,6 +176,8 @@ class BridgeRuntime:
         ars_limits: bool = True,
         radio_chat: bool = True,
         shared_passengers: bool = True,
+        radio_actions: bool = True,
+        buy_equipment: bool = True,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         if self.relay is not None:
@@ -189,6 +191,8 @@ class BridgeRuntime:
             ars_limits=ars_limits,
             radio_chat=radio_chat,
             shared_passengers=shared_passengers,
+            radio_actions=radio_actions,
+            buy_equipment=buy_equipment,
             notices=notices,
         )
         try:

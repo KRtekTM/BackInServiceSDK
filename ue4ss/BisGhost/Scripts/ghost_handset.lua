@@ -1,12 +1,13 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local shape = require("ghost_handset_shape")
+local shop = require("ghost_shop")
 local handset = {}
 
 -- The player's own hand-held radio. F of the game takes the torch out; the next F
 -- changes it for the radio and another one puts the radio away. It is held where
 -- the torch would be, so in the left hand while the right one has the marker or
--- the can. The chat itself is in ghost_radio.
+-- the can. Who has not bought it has only the torch. The chat itself is in ghost_radio.
 local TORCH_CLASS = "FLASHLIGHT_IITEM_BP_C"
 local SPRINT_CM_S = 280            -- like in ghost_spray: a runner holds Shift
 local LOWER_MS, WAIT_MS = 500, 250 -- the torch goes down first
@@ -140,7 +141,7 @@ function handset.tick(world, context, payload, aside, writing, now, dt)
     local look = set and type(set.handset) == "table" and set.handset
     local pawn = ue.get(context, "Pawn")
     local on_foot = ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco")) and type(ue.get(pawn, "equip_busy")) == "boolean"
-    if not look or not on_foot then
+    if not look or not on_foot or not shop.owns(pawn, "radio", payload, now) then
         if out or item or blocked then handset.release() end
         last = nil
         return

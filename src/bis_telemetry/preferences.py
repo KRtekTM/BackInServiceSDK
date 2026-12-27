@@ -30,6 +30,8 @@ LAUNCHER_BOOLEAN_SETTINGS = (
     "ars_limits_enabled",
     "radio_chat_enabled",
     "shared_passengers_enabled",
+    "radio_actions_enabled",
+    "buy_equipment_enabled",
 )
 LAUNCHER_SOURCES = frozenset({"auto", "live", "ue4ss", "mock"})
 

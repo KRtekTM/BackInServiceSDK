@@ -850,8 +850,12 @@ def test_relay_sends_ai_and_collision_config_to_client() -> None:
             time.sleep(0.02)
         assert client.connected
         assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True, "tunnel_lights": False,
-                                          "ars_limits": True, "radio_chat": True, "shared_passengers": True}
+                                          "ars_limits": True, "radio_chat": True, "shared_passengers": True,
+                                          "radio_actions": True, "buy_equipment": True}
         assert MpRelay.normalized_config({})["radio_chat"] is False  # an older relay would not pass it on
+        assert not MpRelay.normalized_config({})["radio_actions"] and not MpRelay.normalized_config({})["buy_equipment"]
+        relay.set_buy_equipment(False)
+        assert _wait_for(lambda: client.server_config()["buy_equipment"] is False)
 
         # Tunnel lights follow the relay while the room is open, both ways.
         for lit in (True, False):

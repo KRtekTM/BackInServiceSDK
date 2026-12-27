@@ -163,7 +163,56 @@ open()
 ready = false
 tick(1)
 assert(mode == "game", "it was put away")
-controller.Pawn = train
+
+-- What the radio in the hand does by itself, where the room allows it ----------
+ready = true
+local function offers(part) return shown("vybere, Esc zavře").text:find(part, 1, true) ~= nil end
+local fireworks, wait, fired = require("ghost_fireworks"), nil, 0
+fireworks.reached = function() return wait end
+fireworks.fire = function() fired = fired + 1; return true end
+set.lights = {on = true, text = "Rozsvítit světla v tunelech"}
+tick(80)
+open()
+assert(shown("Co udělat vysílačkou?") and shown("1   Rozsvítit světla") and shown("2   Prosím o umytí") and shown("5   Napsat vlastní"))
+assert(not offers("1   Prosím") and not offers("Odpálit ohňostroj"))
+type_text("é")
+assert(mode == "ui" and fired == 0, "the fireworks are too far")
+type_text("+")
+assert(mode == "game" and radio.export():find(',"action":"tunnel_lights","on":true}', 1, true), radio.export())
+open()
+type_text("1")
+assert(mode == "ui" and shown("Další zpráva půjde"), "not too often")
+wait = 45
+tick(1)
+assert(shown("0   Odpálit ohňostroj (půjde za 45 s)"))
+type_text("0")
+assert(mode == "ui" and fired == 0 and shown("znovu půjdou odpálit za 45 s"))
+wait = 0
+tick(1)
+type_text("0")
+assert(mode == "game" and fired == 1)
+tick(12)
+assert(shown("odpálit ohňostroj vysílačkou"), "told when the device is in reach")
+tick(200)
+assert(labels[#labels].text and radio.export():find("tunnel_lights", 1, true))
+
+-- Without the chat only that is left, and the radio of a cab has nothing to offer.
+set.presets = {}
+open()
+assert(shown("1   Rozsvítit světla") and not offers("Napsat vlastní"))
+type_text("2")
+assert(mode == "ui")
+type_text("0")
+assert(mode == "game" and fired == 2)
+ready, controller.Pawn, phone.Code = false, train, name("0")
+open()
+assert(mode == "game")
+set.presets = presets
+open()
+assert(mode == "ui" and shown("1   Prosím o rozsvícení") and not offers("Odpálit ohňostroj"), "in a cab only the messages")
+radio.reset()
+set.lights = nil
+tick(80)
 
 -- Listening -------------------------------------------------------------------
 system.comp_able = nil

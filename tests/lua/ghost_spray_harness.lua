@@ -122,6 +122,32 @@ local alive = 0
 for _, item in ipairs(made) do alive = alive + (item.dead and 0 or 1) end
 assert(alive == 1)
 
+-- In a room where things have to be bought only those are taken.
+local owned = {}
+local shop = require("ghost_shop")
+pawn.AC_Inventory = object("inventory")
+function pawn.AC_Inventory:InventoryContainsItem(id, _, found) found.ContainsNumber = owned[id] == true end
+local missed = 0
+shop.missing = function() missed = missed + 1 end
+payload.config = {buy_equipment = true}
+run(5000)
+assert(not state() and current().dead, "the free one is taken away")
+cycle()
+run(2000)
+assert(not state() and missed == 1)
+owned.BisSpray = true
+run(1100)
+cycle()
+run(5000)
+assert(state() == 0 and current().look.base and missed == 1, "the can comes without the marker")
+cycle()
+run(2000)
+assert(not state() and missed == 1)
+payload.config = nil
+cycle()
+run(5000)
+assert(state() == 4)
+
 -- Without the room everything is as the game had it.
 payload.spray = nil
 run(16)

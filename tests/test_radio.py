@@ -59,6 +59,45 @@ def test_desk_holds_back_a_flood_and_remembers_requests() -> None:
     assert desk.requests(5000) == {}
 
 
+def test_hand_held_radio_switches_the_tunnels_for_the_room() -> None:
+    watcher = RadioWatcher()
+    snapshot = TelemetrySnapshot.from_dict({"connected": True, "radio": []})
+    watcher.update(snapshot)
+    snapshot.radio = [{"id": 3, "action": "tunnel_lights", "on": True}]
+    (action,) = watcher.update(snapshot)
+    assert action == {"action": "tunnel_lights", "on": True}
+
+    relay = MpRelay("127.0.0.1", 0, radio_chat=False)
+    relay.start()
+    eva, karel = (MpClient("127.0.0.1", relay.port, name.lower(), name) for name in ("Eva", "Karel"))
+    eva.start()
+    karel.start()
+    try:
+        assert _wait_for(lambda: eva.connected and karel.connected)
+        for wrong in ({"action": "tunnel_lights"}, {"action": "tunnel_lights", "on": 1}, {"action": "graffiti", "on": True}):
+            eva.publish_radio(wrong)
+        eva.publish_radio(action)
+        assert _wait_for(lambda: relay.tunnel_lights and karel.server_config()["tunnel_lights"] and eva.server_config()["tunnel_lights"])
+        assert _wait_for(lambda: karel.notices() and eva.notices())
+        assert karel.notices()[-1]["text"] == "Hráč Eva vysílačkou rozsvítil tunely."
+        eva.publish_radio({"action": "tunnel_lights", "on": False})
+        time.sleep(0.3)
+        assert relay.tunnel_lights, "not twice in a moment"
+        karel.publish_radio({"action": "tunnel_lights", "on": False})
+        assert _wait_for(lambda: not relay.tunnel_lights and not eva.server_config()["tunnel_lights"])
+
+        relay.set_radio_actions(False)
+        assert _wait_for(lambda: karel.server_config()["radio_actions"] is False)
+        time.sleep(2.1)
+        karel.publish_radio(action)
+        time.sleep(0.3)
+        assert not relay.tunnel_lights
+    finally:
+        eva.stop()
+        karel.stop()
+        relay.stop()
+
+
 def test_log_numbers_messages_and_knows_the_own_ones() -> None:
     log = RadioLog()
     for number in range(6):
