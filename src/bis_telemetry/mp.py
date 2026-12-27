@@ -18,6 +18,7 @@ from typing import Any, Callable
 from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
+from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
 from .ipc import RemotePipeServer
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
@@ -46,6 +47,7 @@ MP_FAR_INTERVAL_S = 0.33
 MENU_WORLDS = {"StartMenu"}
 MP_GHOST_INTERVAL_S = 1 / 60
 MP_WORLD_INTERVAL_S = 0.15
+PAINT_INTERVAL_S = 0.12
 MAX_WORLD_OBJECTS = 4096
 MAX_SIGNAL_ASPECT = 31
 # How long the administrator's game may take to show a route of another player.
@@ -237,7 +239,7 @@ def extract_local_state(
         "clock": snapshot.clock.current_time,
         # The main menu has not loaded the profile yet.
         "stats": {} if snapshot.world_id in MENU_WORLDS else player_stats(snapshot.player_stats),
-        "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride},
+        "player_avatar": {**player_avatar_state(snapshot.player_avatar), "ride": snapshot.ride, "spray": snapshot.spray},
         "train": {
             "consist_id": consist_id,
             "name": train.name,
@@ -295,7 +297,7 @@ _CAR_DYNAMIC_KEYS = (
     "cab_light_on", "open_doors",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
-_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch")
+_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray")
 
 
 def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -688,6 +690,7 @@ class GhostFeed:
         self._next_heartbeat = 0.0
         self._peer_rows: dict[str, tuple[tuple[Any, ...], bytes]] = {}
         self._file: Any = None
+        self._graffiti = GraffitiFiles(self.path.parent)
 
     def _write(self, body: bytes) -> None:
         """Overwrite the snapshot in place, through a file that stays open.
@@ -757,7 +760,9 @@ class GhostFeed:
                 # Only a consist without measured cars is placed by the train.
                 "train": named(peer.get("train")) if measured else peer.get("train"),
                 "consist": [named(car) for car in peer.get("consist") or []],
-                "player_avatar": named({key: value for key, value in (peer.get("player_avatar") or {}).items() if key != "torch"})}
+                "player_avatar": named({key: value for key, value in (peer.get("player_avatar") or {}).items() if key not in ("torch", "spray")})}
+        if peer.get("paint"):
+            head["paint"] = peer["paint"]
         if isinstance(peer.get("passengers"), dict):
             head["passengers"] = peer["passengers"]
         people = b""
@@ -767,6 +772,9 @@ class GhostFeed:
         torch = (peer.get("player_avatar") or {}).get("torch")
         if isinstance(torch, dict):
             people += b',"torch":[' + ",".join(number(torch.get(key)) for key in ("light", "pitch", "yaw")).encode("ascii") + b"]"
+        spray = (peer.get("player_avatar") or {}).get("spray")
+        if isinstance(spray, list) and len(spray) == 3:
+            people += b',"spray":[' + ",".join(map(number, spray)).encode("ascii") + b"]"
         return encode_message(head)[:-2] + people + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
 
     @staticmethod
@@ -801,6 +809,7 @@ class GhostFeed:
         self._last_signature = None
         self.publish([])
         self._close()
+        self._graffiti.stop()
         if self.pipe:
             self.pipe.stop()
 
@@ -814,9 +823,17 @@ class GhostFeed:
         room: dict[str, Any] | None = None,
         own_id: str | None = None,
         notices: list[dict[str, Any]] | None = None,
+        graffiti: list[dict[str, Any]] | None = None,
+        own_name: str | None = None,
     ) -> None:
+        names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
+        files = self._graffiti
+        if graffiti is not None:
+            files.update(graffiti, [name for name in (*names.values(), own_name) if name])
+        paint = files.paint(own_name) if graffiti is not None else None
         peer_signatures = tuple((peer.get("player_id"), peer.get("seq"), peer.get("timestamp_ms"),
-                                 peer.get("received_ms"), peer.get("connected")) for peer in peers)
+                                 peer.get("received_ms"), peer.get("connected"),
+                                 files.paint(peer.get("name"))) for peer in peers)
         mode_payload = {key: bool(value) for key, value in (modes or {}).items() if isinstance(value, bool)}
         config_payload = {key: bool(value) for key, value in (config or {}).items() if isinstance(value, bool)}
         signature = (
@@ -827,6 +844,8 @@ class GhostFeed:
             config_payload,
             room,
             [item["id"] for item in notices or []],
+            None if graffiti is None else (files.revision, unfinished(graffiti)),
+            paint,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -853,7 +872,8 @@ class GhostFeed:
                             "saloon_light_on", "cab_light_on", "open_doors", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "torch", "world_position", "rotation"))
+            render_peer["paint"] = files.paint(peer.get("name"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "torch", "spray", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:
@@ -870,6 +890,9 @@ class GhostFeed:
             "player_id": own_id,
             "notices": notices or [],
         }
+        if graffiti is not None:
+            can = files.can()
+            payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
         try:
             if self.pipe:
                 self.pipe.publish({**payload, "world": world, "peers": render_peers})
@@ -934,6 +957,7 @@ class StatusFeed:
                     config=relay.config(),
                     room=room_info(relay.admin()),
                     notices=relay.notices(),
+                    graffiti=relay.graffiti(),
                 )
             else:
                 self._feed.publish([], modes={"telemetry": telemetry, "multiplayer": False, "launcher": True})
@@ -1017,6 +1041,7 @@ class MpRelay:
         self._world_full_revision = 0
         self._world_frames: dict[int, bytes] = {}
         self._state_no = 0
+        self._wall = GraffitiWall()
 
     def set_notices(self, kinds: Collection[str]) -> None:
         """What the room is told about; it can change while the room is open."""
@@ -1029,6 +1054,32 @@ class MpRelay:
             if self.tunnel_lights != bool(enabled):
                 self.tunnel_lights = bool(enabled)
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "config", "server_config": self.config()})
+
+    def graffiti(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._wall.pieces
+
+    def wash_graffiti(self) -> int:
+        """Removes every painting from the games of all players."""
+        with self._lock:
+            count = self._wall.wash()
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
+            return count
+
+    def _handle_graffiti_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
+        world_id, piece = _as_str(message.get("world_id")), message.get("piece")
+        if not info.get("player_id") or not world_id or world_id in MENU_WORLDS or not isinstance(piece, dict):
+            return
+        # A copy of a train holds paint only where it is solid.
+        if "car" in piece and (not self.train_collisions or not self._connected_locked(str(piece.get("with")))):
+            return
+        grown = self._wall.grow(info["player_id"], piece)
+        if grown:
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "parts": {str(grown["id"]): grown["part"]}})
+            return
+        added = self._wall.add(info["player_id"], info["name"], world_id, piece, time.monotonic())
+        if added:
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "add": [added[0]], "drop": added[1]})
 
     def notices(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -1282,6 +1333,7 @@ class MpRelay:
                     "selected_world_host_id": self._selected_world_host_locked(),
                     "world_epoch": self._world_epoch,
                     "server_config": self.config(),
+                    "graffiti": self._wall.pieces,
                     "wire": WIRE_VERSION,
                 }
                 self._send_locked(client, welcome)
@@ -1298,6 +1350,9 @@ class MpRelay:
                     # The sender has read it on the screen already.
                     self._announce_locked(self._board.reported(
                         info["player_id"], info["name"], message, time.monotonic()), exclude=client)
+                return
+            if kind == "graffiti":
+                self._handle_graffiti_locked(info, message)
                 return
             if kind == "world_state":
                 self._handle_world_locked(client, info, message)
@@ -1663,6 +1718,7 @@ class MpClient:
         self._pending_signals: dict[str, Any] | None = None
         self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
         self._notices = NoticeLog()
+        self._graffiti: list[dict[str, Any]] = []
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -1763,6 +1819,16 @@ class MpClient:
         if self.connected:
             with self._state_lock:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": "notice", **notice})
+
+    def publish_graffiti(self, world_id: str, piece: dict[str, Any]) -> None:
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "graffiti", "world_id": world_id, "piece": piece})
+
+    def graffiti(self) -> list[dict[str, Any]]:
+        """Paintings of the room, the last known ones while it reconnects."""
+        with self._lock:
+            return self._graffiti
 
     def notices(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -2007,6 +2073,7 @@ class MpClient:
                     self._last_dynamic_sig = None
                     self._last_full_ms = 0.0
                     self._last_queued_ms = 0.0
+                self._graffiti = received_graffiti(message.get("graffiti"))
                 self._packer = StatePacker() if message.get("wire") == WIRE_VERSION else None
                 self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
                 self._world_epoch = int(message.get("world_epoch") or 0)
@@ -2020,6 +2087,12 @@ class MpClient:
                         self._peers[player_id] = stored
                         changed = True
                 self._store_players_locked(message.get("players") or [])
+            elif kind == "graffiti":
+                dropped = message.get("drop") or []
+                kept = [] if message.get("clear") else [item for item in self._graffiti if item["id"] not in dropped]
+                parts = message.get("parts") or {}
+                kept = [{**item, "part": parts[str(item["id"])]} if str(item["id"]) in parts else item for item in kept]
+                self._graffiti = kept + received_graffiti(message.get("add"))
             elif kind == "notice":
                 self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "config":
@@ -2139,6 +2212,8 @@ class MpSession:
         self._last_world_publish = 0.0
         self._sent_gate_versions: dict[str, int] = {}
         self._sent_signal_versions: dict[str, int] = {}
+        self._sent_paint: tuple[Any, Any] = (None, None)
+        self._paint_sent_at = 0.0
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
         self._stop = threading.Event()
@@ -2192,6 +2267,8 @@ class MpSession:
                 room=room_info(self._client.admin() if self._client else None, self.player_id, snapshot),
                 own_id=self.player_id,
                 notices=self._client.notices() if self._client else None,
+                graffiti=self._client.graffiti() if self._client else None,
+                own_name=self.name,
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2315,6 +2392,12 @@ class MpSession:
         client = self._client
         if client is None or not client.connected or not snapshot.connected:
             return
+        if snapshot.paint and snapshot.world_id:
+            # The game repeats a painting for a while, so that none is missed.
+            paint = (snapshot.paint.get("id"), snapshot.paint.get("part"))
+            if paint != self._sent_paint and (paint[0] != self._sent_paint[0] or now - self._paint_sent_at >= PAINT_INTERVAL_S):
+                self._sent_paint, self._paint_sent_at = paint, now
+                client.publish_graffiti(snapshot.world_id, snapshot.paint)
         observed = client.world_state()
         if client.is_world_authority() and now - self._last_world_publish >= MP_WORLD_INTERVAL_S:
             epoch = client.world_epoch()

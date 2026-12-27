@@ -45,6 +45,7 @@ function avatar.create(world, pose, parent, seat, now, to_component)
         return nil
     end
     ue.call(component, "SetCollisionEnabled", 0)
+    ue.call(component, "SetReceivesDecals", false) -- graffiti belongs on the wall behind
     return {actor = actor, component = component, pose = pose, parent = parent and ue.key(parent), speed = 0}
 end
 

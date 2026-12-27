@@ -88,6 +88,8 @@ $requiredFiles = @(
     "src/bis_telemetry/__main__.py",
     "src/bis_telemetry/dashboard.html",
     "src/bis_telemetry/static/trains/81-71.svg",
+    "src/bis_telemetry/static/spray/can.png",
+    "src/bis_telemetry/fonts/Knewave-Regular.ttf",
     "ue4ss/BisTelemetry/enabled.txt",
     "ue4ss/BisTelemetry/Scripts/main.lua",
     "ue4ss/BisGhost/enabled.txt",
@@ -136,7 +138,9 @@ try {
                     return $true
                 }
                 return $relative -ieq "dashboard.html" -or
-                    $relative.StartsWith("static/trains/", [System.StringComparison]::OrdinalIgnoreCase)
+                    $relative.StartsWith("static/trains/", [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $relative.StartsWith("static/spray/", [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $relative.StartsWith("fonts/", [System.StringComparison]::OrdinalIgnoreCase)
             }
     )
     $packageRelativePaths = @(
@@ -144,7 +148,7 @@ try {
             $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
         }
     )
-    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg")) {
+    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg", "static/spray/can.png", "fonts/Knewave-Regular.ttf")) {
         if ($packageRelativePaths -notcontains $requiredPackagePath) {
             throw "Chybí povinný runtime soubor balíčku: $requiredPackagePath"
         }
@@ -195,7 +199,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.63
+# Back in Service neoficiální komunitní SDK 25714832.0.2.64
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 

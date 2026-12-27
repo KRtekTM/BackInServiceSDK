@@ -277,6 +277,13 @@ class ConsistVehicle:
         )
 
 
+def _spray(raw: Any) -> list[float] | None:
+    if not isinstance(raw, list) or len(raw) != 3:
+        return None
+    values = [_as_float(value) for value in raw]
+    return None if None in values else values  # type: ignore[return-value]
+
+
 def _torch(raw: Any) -> dict[str, float] | None:
     values = {key: _as_float(raw.get(key)) for key in ("light", "pitch", "yaw")} if isinstance(raw, dict) else {}
     return values if values and None not in values.values() else None  # type: ignore[return-value]
@@ -411,6 +418,10 @@ class TelemetrySnapshot:
     passengers: dict[str, Any] | None = None
     riders: list[Any] | None = None
     walkers: list[Any] | None = None
+    # The spray can in hand: pitch, yaw from the view, and 1 while it sprays;
+    # or 2 while it is shaken; then the newest painting with its own number.
+    spray: list[float] | None = None
+    paint: dict[str, Any] | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
@@ -453,6 +464,8 @@ class TelemetrySnapshot:
             passengers=dict(payload["passengers"]) if isinstance(payload.get("passengers"), dict) else None,
             riders=list(payload["riders"]) if isinstance(payload.get("riders"), list) else None,
             walkers=list(payload["walkers"]) if isinstance(payload.get("walkers"), list) else None,
+            spray=_spray(payload.get("spray")),
+            paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},

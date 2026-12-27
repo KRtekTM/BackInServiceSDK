@@ -385,6 +385,8 @@ class LauncherApp(tk.Tk):
             self._toggle_relay,
         )
         self.relay_btn.pack(side="left")
+        self.wash_btn = ttk.Button(relay_btns, text="Umýt místnost od graffiti", command=self._wash_graffiti, state="disabled")
+        self.wash_btn.pack(side="left", padx=(8, 0))
 
         self.client_group = ttk.LabelFrame(root, text="Multiplayer klient")
         self.client_group.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
@@ -793,6 +795,7 @@ class LauncherApp(tk.Tk):
             text="Vypnout multiplayer relay" if self.runtime.relay_running else "Spustit multiplayer relay"
         )
         self._set_button_icon(self.relay_btn, "stop" if self.runtime.relay_running else "network")
+        self.wash_btn.configure(state="normal" if self.runtime.relay_running else "disabled")
         self.client_btn.configure(text="Odpojit klienta" if self.mp_var.get() else "Připojit klienta")
         self._set_button_icon(self.client_btn, "disconnect" if self.mp_var.get() else "connect")
 
@@ -1215,6 +1218,11 @@ class LauncherApp(tk.Tk):
     def _apply_tunnel_lights(self) -> None:
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_tunnel_lights(self.tunnel_lights_var.get())
+
+    def _wash_graffiti(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            count = self.runtime.relay.wash_graffiti()
+            self.status_var.set(f"Místnost je umytá, zmizelo graffiti: {count}." if count else "V místnosti žádné graffiti není.")
 
     def _start_relay(self) -> None:
         try:

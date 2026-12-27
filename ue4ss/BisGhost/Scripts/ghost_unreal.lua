@@ -124,6 +124,10 @@ function ue.xyz(p)
     return { X = p.x, Y = p.y, Z = p.z }
 end
 
+function ue.xyz_of(actor)
+    return motion.point(ue.result(actor, "K2_GetActorLocation")) or {x = 0, y = 0, z = 0}
+end
+
 function ue.pyr(r)
     return { Pitch = r.pitch, Yaw = r.yaw, Roll = r.roll }
 end
@@ -161,6 +165,7 @@ function ue.destroy(actor)
 end
 
 local identity = { pitch = 0, yaw = 0, roll = 0 }
+ue.IDENTITY = {Rotation = {X = 0, Y = 0, Z = 0, W = 1}, Translation = {X = 0, Y = 0, Z = 0}, Scale3D = {X = 1, Y = 1, Z = 1}}
 
 -- ``parent`` is an actor, or a component when ``to_component`` is set.
 -- ``bone`` names the part of that component to follow; the actor keeps its size

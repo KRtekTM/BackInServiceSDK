@@ -15,6 +15,8 @@ local ride = require("ghost_ride")
 local own = require("ghost_own")
 local passengers = require("ghost_passengers")
 local notices = require("ghost_notices")
+local graffiti = require("ghost_graffiti")
+local spray = require("ghost_spray")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -52,6 +54,7 @@ end
 
 local pipe = env("BIS_MP_REMOTE_PIPE")
 local path = feed_path()
+graffiti.setup(path)
 
 local function known(value)
     return value ~= 1e9 and value or nil
@@ -82,7 +85,8 @@ local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
     -- The passengers of a train are plain numbers too.
-    local walkers, riders, torch
+    local walkers, riders, torch, can
+    text, can = split_list(text, "spray")
     text, torch = split_list(text, "torch")
     text, walkers = split_list(text, "walkers")
     text, riders = split_list(text, "riders")
@@ -92,7 +96,7 @@ local function decode_peer(row)
     return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
         passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
-        torch = numbers_of(head, "torch", torch),
+        torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), paint = head.paint,
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
 
@@ -173,6 +177,8 @@ local function reset_world()
     ghosts, retired = {}, {}
     avatars.reset()
     torches.reset()
+    graffiti.reset()
+    spray.reset()
     train_collisions = false
     train.reset()
     world_sync.reset()
@@ -213,7 +219,7 @@ end
 
 local function drop_figure(ghost)
     if not ghost.avatar then return end
-    ue.destroy(torches.drop(ghost.avatar))
+    torches.drop(ghost.avatar)
     ue.destroy(ghost.avatar.actor)
     ghost.avatar = nil
 end
@@ -222,7 +228,7 @@ local function remove_player(ghost)
     widget.remove(ghost.label)
     ghost.label = nil
     if ghost.avatar then
-        ue.destroy(torches.drop(ghost.avatar))
+        torches.drop(ghost.avatar)
         ue.call(ghost.avatar.actor, "SetActorHiddenInGame", true)
         retired[#retired + 1] = ghost.avatar.actor
     end
@@ -257,15 +263,20 @@ local function remember(ghost, peer, payload, now)
     local before = ghost.ride
     if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
     ghost.ride, ghost.world_place = seat, avatar_pos and {point = avatar_pos, rotation = avatar_rotation}
-    local torch
+    local torch, can
     torch, ghost.light = torches.read(peer.torch or avatar.torch)
+    ghost.paint = nil
+    if peer.spray and type(peer.paint) == "string" then
+        can = torches.read({0, peer.spray[1], peer.spray[2]})
+        ghost.paint, ghost.can_state = can and peer.paint, peer.spray[3]
+    end
     if seat then
-        motion.push(ghost.walk, {body = seat.place, torch = torch}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        motion.push(ghost.walk, {body = seat.place, torch = torch, can = can}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     elseif avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
             yaw = avatar_rotation and avatar_rotation.yaw or 0, pitch = 0, roll = 0,
-        }}, torch = torch}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        }}, torch = torch, can = can}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     else
         ghost.on_foot = false
@@ -298,6 +309,13 @@ local function update_label(ghost, point, anchor, now)
     widget.set_text(ghost.label, ghost.name)
     local far = math.max(0, math.min(1, (distance - 1500) / (LABEL_DISTANCE_CM - 1500)))
     widget.place(ghost.label, camera, anchor, 1 - 0.45 * far, 1 - 0.5 * far)
+end
+
+-- The pictures of a can: the same print for everybody, their own color.
+local function can_look(paint)
+    local common = last_payload and last_payload.spray_can
+    if not paint or type(common) ~= "table" then return nil end
+    return {base = common.base, orm = common.orm, normal = common.normal, plastic = common.plastic, paint = paint}
 end
 
 local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt, budget)
@@ -346,7 +364,8 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     end
     if ghost.avatar then
         avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
-        budget = torches.update(world, ghost.avatar, walk and walk.torch, ghost.light, motion.distance_squared(point, avatar_point), now, dt, budget)
+        budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
+            can_state = ghost.can_state, look = can_look(ghost.paint)}, motion.distance_squared(point, avatar_point), now, dt, budget)
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)
@@ -511,6 +530,8 @@ local function tick()
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now)
+    spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
+    graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
     if next(ghosts) == nil then
         passengers.release()
         return
@@ -535,6 +556,8 @@ if ModRef then ModRef.OnUnload = function()
     menu.release()
     ai.release()
     tunnel.release()
+    spray.release()
+    graffiti.release()
     close_feed()
     reset_world()
 end end

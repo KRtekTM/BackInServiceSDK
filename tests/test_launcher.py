@@ -209,6 +209,8 @@ def test_multiplayer_groups_follow_ghost_install_and_busy_state(monkeypatch) -> 
         def assert_groups_disabled(disabled: bool) -> None:
             for group in groups:
                 for widget in walk(group):
+                    if widget is app.wash_btn:
+                        continue  # needs a running relay as well
                     state = widget.state()
                     assert ("disabled" in state) is disabled
 

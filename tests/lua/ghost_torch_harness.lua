@@ -68,12 +68,13 @@ local rest = ue.rotate(ue.quaternion(torch.arm(30, 0, 0).hand_r), in_hand)
 assert(math.abs(rest.x - GRIP.x) < 1e-3 and math.abs(rest.z - GRIP.z) < 1e-3, "without lift the arm keeps hanging")
 
 local item = {actor = figure, component = component, pose = {point = {x = 0, y = 0, z = 0}, rotation = {pitch = 0, yaw = 0, roll = 0}}}
-local now = 0
-local function step(value, distance, count, budget)
+local now, can_state = 0, nil
+local function step(value, distance, count, budget, sprayed)
     for _ = 1, count or 1 do
         now = now + 16
         local pose, shine = torch.read(value)
-        budget = torch.update(world, item, pose, shine, (distance or 500) ^ 2, now, 16, budget or 2)
+        budget = torch.update(world, item, {torch = pose, light = shine, can = torch.read(sprayed), can_state = can_state, look = {}},
+            (distance or 500) ^ 2, now, 16, budget or 2)
     end
     return budget
 end
@@ -114,5 +115,27 @@ spawned.dead = true -- destroyed by the game
 step({100, 0, 0})
 step({100, 0, 0})
 assert(item.torch and not spawned.dead)
-assert(torch.drop(item) == spawned and not item.torch and not torch.drop(item) and not torch.drop(nil))
+-- The can in the other hand: shaken, spraying, and gone without the torch.
+local can, hiss, sounds = require("ghost_can"), require("ghost_hiss"), {}
+local tin
+function can.create() tin = object("can", {RootComponent = spawned.RootComponent, K2_AttachToComponent = spawned.K2_AttachToComponent,
+    K2_DestroyActor = spawned.K2_DestroyActor}) return tin, tin end
+function hiss.shake(_, _, _, distance) sounds.shaken = distance; return 0.5 end
+function hiss.start() sounds.hiss = "on"; return "hiss" end
+function hiss.stop(playing) if playing then sounds.hiss = "off" end end
+can_state = 2
+step({100, 0, 0}, 500, 40, 2, {0, 0, 0})
+assert(item.can and item.torch and tin.socket == "hand_l" and bones.upperarm_l and bones.hand_l and bones.hand_r)
+assert(sounds.shaken == 500 ^ 2 and not sounds.hiss and item.can.arm.shake == 0.5)
+can_state = 1
+step({100, 0, 0}, 500, 1, 2, {0, 0, 0})
+assert(sounds.hiss == "on" and not item.can.shake)
+step({100, 0, 0}, 500, 1)
+assert(sounds.hiss == "off", "a can that is put away is silent at once")
+step({100, 0, 0}, 500, 40)
+assert(not item.can and tin.dead and item.torch and component.calls.SetVisibility[1] == false)
+torch.drop(item)
+assert(not item.torch and spawned.dead and component.calls.SetVisibility[1] == true)
+torch.drop(item)
+torch.drop(nil)
 io.write("BisGhost torch harness passed\n")
