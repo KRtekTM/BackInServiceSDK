@@ -24,7 +24,7 @@ package.preload.ghost_forager = function() return {
 } end
 
 -- Everything of the engine that the show asks for.
-local waves, made = {}, {}
+local waves, made, lost = {}, {}, {}
 local function component(kind)
     local item = object(kind, {AttenuationOverrides = {}})
     for _, name in ipairs({"SetCollisionEnabled", "SetCollisionProfileName", "SetCastShadow", "SetMeshSectionVisible", "SetMobility",
@@ -61,6 +61,8 @@ local world = object("world", {SpawnActor = function(_, class) return actor(clas
 local importer = object("importer", {ImportAudioFromFile = function(_, path, format)
     local number = tonumber(path:match("^show(%d)$"))
     assert(number and format == 2)
+    lost[number] = (lost[number] or 0) + 1
+    if number == 2 and lost[number] == 1 then return end   -- once it gets lost
     waves[#waves + 1] = object("wave", {Duration = 20.4 + 0.1 * number, asked = 0,
         -- The game ignores a move of a sound that has not really begun to play.
         GetPlaybackTime = function(self) self.asked = self.asked + 1 return self.asked > 1 and (self.at or 0.05) or 0 end,
@@ -163,7 +165,7 @@ local function visible()
 end
 tick(3, "StartMenu")
 assert(#made == 0 and not shown("Ohňostroj"))
-tick(2600)
+tick(3200)
 assert(shown("odpálit") and visible() == 0 and fireworks.export() == "")
 local speakers = {}
 for _, item in ipairs(made) do if item.part and item.part.wave then speakers[#speakers + 1] = item.part end end

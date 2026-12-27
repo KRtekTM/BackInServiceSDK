@@ -3,6 +3,7 @@ local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
 local avatars = require("ghost_avatar")
 local mushroom = require("ghost_mushroom")
+local voice = require("ghost_forager_voice")
 local forager = {}
 
 -- Hóstibař picks mushrooms in the grass around the Hostivař depot and offers
@@ -103,6 +104,7 @@ function forager.reset()
     shown_seconds = nil
     body, body_pawn, body_retry = nil, nil, 0
     mushroom.reset()
+    voice.reset()
 end
 
 -- For the SDK, which tells the others and answers in ``room.mushroom``.
@@ -209,11 +211,13 @@ end
 
 -- What he says, another line every time, and the plain words below it.
 local said = {}
-local function middle_text(world, kind, text)
+local function middle_text(world, kind, text, distance)
     said[kind] = (said[kind] or os.time()) + 1
-    text = "„" .. TALK[kind][said[kind] % #TALK[kind] + 1] .. "“" .. (text and "\n\n" .. text or "")
+    local number = said[kind] % #TALK[kind] + 1
+    local spoken_ms = 1000 * voice.say(kind, number, distance) + 500
+    text = "„" .. TALK[kind][number] .. "“" .. (text and "\n\n" .. text or "")
     return widget.create(world, text, {size = 24, order = 100, centered = true,
-        anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}})
+        anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}}), spoken_ms
 end
 
 local function offer_mushroom(world, context, pose, player, may_eat, now)
@@ -227,17 +231,19 @@ local function offer_mushroom(world, context, pose, player, may_eat, now)
     end
     if not offer and news then return end
     if not offer or not widget.valid(offer) then
-        offer = middle_text(world, "offer", OFFER)
+        offer = middle_text(world, "offer", OFFER, distance)
         if not offer then return end
     end
     if ue.result(context, "WasInputKeyJustPressed", key(REFUSE)) == true then
         refused = true
         widget.remove(news)
-        news, news_ends = middle_text(world, "refused"), now + BYE_MS
+        news, news_ends = middle_text(world, "refused", nil, distance)
+        news_ends = now + math.max(BYE_MS, news_ends)
     elseif ue.result(context, "WasInputKeyJustPressed", key(ACCEPT)) == true then
         meal, meal_at = os.time() * 1000 + math.floor(now) % 1000, os.clock()
         widget.remove(news)
-        news, news_ends = middle_text(world, "eaten", NEWS), now + NEWS_MS
+        news, news_ends = middle_text(world, "eaten", NEWS, distance)
+        news_ends = now + math.max(NEWS_MS, news_ends)
     else
         return
     end
@@ -307,16 +313,21 @@ function forager.tick(world, context, camera, payload, level, viewer, now, dt)
         if figure then put_away() end
         widget.remove(offer)
         offer = nil
+        voice.release()
         return
     end
     local pose, standing = forager.at(places, seconds)
     show(world, camera, look, pose, standing, viewer, player, now, dt)
+    -- He is heard as long as his words can be read.
+    if not offer and not news then voice.stop() end
+    if figure then voice.tick(world, look.voices, pose.point, math.sqrt(motion.distance_squared(viewer, pose.point)), now) else voice.release() end
     -- Only a player of the room can be seen as a mushroom by the others.
     offer_mushroom(world, context, pose, player, figure ~= nil and not meal and type(payload.player_id) == "string", now)
 end
 
 function forager.release()
     put_away()
+    voice.release()
     if body then ue.destroy(body.actor) end
     forager.reset()
 end

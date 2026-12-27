@@ -656,6 +656,8 @@ def test_missing_visual_cpp_is_offered_but_does_not_block_the_installation(monke
         monkeypatch.setattr("bis_telemetry.launcher.webbrowser.open", opened.append)
         monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
         missing = {"missing_libraries": ("msvcp140_atomic_wait.dll",)}
+        # The window looks around by itself after a while; it must not see the real game.
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: _shown_status(**missing))
         app._load_check = LoadCheck()
 
         app._sync_controls(_shown_status(**missing, ue4ss_installed=False, telemetry_mod=False, ghost_mod=False))

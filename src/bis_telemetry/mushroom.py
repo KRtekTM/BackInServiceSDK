@@ -6,11 +6,14 @@ room (ghost_forager.lua), so the relay knows nothing about him.
 
 from __future__ import annotations
 
+import re
+import wave
 from functools import lru_cache
 from pathlib import Path
 
 PICTURES_DIR = Path(__file__).with_name("static") / "mushroom"
 PICTURES = ("mushroom", "mushroom_normal", "mushroom_orm", "basket", "basket_normal", "basket_orm")
+VOICES_DIR = Path(__file__).with_name("static") / "voice"
 # An answer that took longer says little about the clock of the relay.
 MAX_TRIP_MS = 1500
 SAMPLES = 8
@@ -20,6 +23,22 @@ SAMPLES = 8
 def pictures() -> dict[str, str]:
     """Where the game finds the pictures of its models."""
     return {name: str((PICTURES_DIR / f"{name}.png").resolve()).replace("\\", "/") for name in PICTURES}
+
+
+@lru_cache(maxsize=1)
+def voices() -> dict[str, dict[str, object]]:
+    """The recorded lines of ghost_forager_talk.lua, such as offer1. The game knows a sound by its length."""
+    found: dict[str, dict[str, object]] = {}
+    for file in sorted(VOICES_DIR.glob("*.wav")):
+        if not re.fullmatch(r"(offer|eaten|refused)[1-9]", file.stem):
+            continue
+        try:
+            with wave.open(str(file), "rb") as sound:
+                seconds = sound.getnframes() / sound.getframerate()
+        except (OSError, EOFError, wave.Error, ZeroDivisionError):
+            continue
+        found[file.stem] = {"file": str(file.resolve()).replace("\\", "/"), "seconds": round(seconds, 4)}
+    return found
 
 
 class RoomTime:

@@ -22,7 +22,7 @@ from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_gra
 from .tv_room import TILES as TV_TILES, Televisions, game as tv_game
 from .ipc import RemotePipeServer
 from .fireworks import Launches, assets as firework_assets, is_recent
-from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures
+from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures, voices
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
@@ -905,7 +905,7 @@ class GhostFeed:
             can = files.can()
             payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
         if room is not None:
-            payload["forager"] = {"clock_offset_ms": clock_offset_ms, **mushroom_pictures()}
+            payload["forager"] = {"clock_offset_ms": clock_offset_ms, **mushroom_pictures(), "voices": voices()}
             payload["fireworks"] = {"start": fireworks_start, **firework_assets()}
         try:
             if self.pipe:

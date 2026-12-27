@@ -72,6 +72,40 @@ mushroom.create = function()
     return item
 end
 
+local imports = {}
+-- The sounds of the game: a file is a wave a while after it was asked for.
+local waves, coming, speakers, recordings, spoken = {object("music", {Duration = 1.5})}, {}, {}, nil, nil
+local real_empty = mushroom.empty
+mushroom.empty = function(...)
+    local actor, mesh = real_empty(...)
+    function actor:K2_TeleportTo(point) self.point = point return true end
+    function actor:AddComponentByClass()
+        local item = object("speaker", {AttenuationOverrides = {}})
+        function item:SetSound(sound) self.sound = sound end
+        function item:SetVolumeMultiplier(value) self.loud = value end
+        function item:Play() for _, other in ipairs(speakers) do assert(not other.playing, "two lines at once") end self.playing, spoken = true, self end
+        function item:FadeOut() self.playing = nil end
+        item.mouth = actor
+        speakers[#speakers + 1] = item
+        return item
+    end
+    return actor, mesh
+end
+StaticFindObject = function(path)
+    return object(path, {CreateRuntimeAudioImporter = function() return object("importer", {ImportAudioFromFile = function(_, file)
+        assert(#coming == 0, "one after another")
+        imports[file] = (imports[file] or 0) + 1
+        -- The first one gets lost.
+        if file ~= "broken" and not (file == "refused2" and imports[file] == 1) then coming[1] = {file = file, at = time + 0.5} end
+    end}) end})
+end
+FindAllOf = function()
+    if coming[1] and time >= coming[1].at then
+        waves[#waves + 1] = object("wave", {Duration = 1.5, file = table.remove(coming).file})
+    end
+    return waves
+end
+
 local forager = require("ghost_forager")
 local places = forager.schedule(require("ghost_forager_route"))
 assert(places.total > 45 and places.total < 80)
@@ -106,7 +140,7 @@ local function tick(count, level)
     for _ = 1, count or 1 do
         now, time = now + 20, time + 0.02
         forager.tick(object("world"), context, object("camera"), {room = room, player_id = "me", generated_ms = base + now % 5000 - offset,
-            forager = room and {clock_offset_ms = offset, mushroom = "m.png"}}, level or "Metromap_03_23", {x = 0, y = 0, z = 100}, now, 20)
+            forager = room and {clock_offset_ms = offset, mushroom = "m.png", voices = recordings}}, level or "Metromap_03_23", {x = 0, y = 0, z = 100}, now, 20)
         pressed = nil
     end
 end
@@ -161,9 +195,39 @@ assert(forager.export() ~= "" and #worn == 2)
 room.mushroom = nil
 tick(230)
 assert(forager.export() == "" and worn[2].actor.dead)
+-- With recordings he says aloud what is written, one line at a time.
+assert(#speakers == 0, "without them there is only the text")
+local TALK = require("ghost_forager_talk")
+here = {X = 5000, Y = 0, Z = 84}
+recordings = {offer9 = {file = "broken", seconds = 1.5}}
+for _, kind in ipairs({"offer", "refused"}) do
+    for number = 1, #TALK[kind] do recordings[kind .. number] = {file = kind .. number, seconds = 1.5} end
+end
+tick(2600)
+assert(#waves == 8 and not spoken and imports.refused2 == 2 and imports.broken == 4, "all are loaded in advance")
+local function written()
+    for _, item in ipairs(texts) do
+        for _, kind in ipairs({"offer", "refused"}) do
+            for number, words in ipairs(TALK[kind]) do if not item.removed and item.text:find(words, 1, true) then return kind .. number end end
+        end
+    end
+end
+for _ = 1, 5 do
+    here = {X = 0, Y = 0, Z = 84}
+    tick(3)
+    assert(shown("nabízí") and spoken.playing and spoken.sound.file == written() and spoken.loud > 0.9)
+    assert(math.abs(spoken.mouth.point.Z - 165) < 1)
+    pressed = "Q"
+    tick(2)
+    assert(written():find("refused") and spoken.playing and spoken.sound.file == written())
+    tick(260)
+    assert(not written() and not spoken.playing)
+    here = {X = 5000, Y = 0, Z = 84}
+    tick(3)
+end
 -- Outside a room there is nobody.
 room = nil
 local last = figures[#figures]
 tick(2)
-assert(last.actor.dead and not shown("Hóstibař"))
+assert(last.actor.dead and not shown("Hóstibař") and spoken.mouth.dead)
 io.write("BisGhost forager harness passed\n")

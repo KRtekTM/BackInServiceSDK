@@ -1,7 +1,10 @@
 import json
+import re
 import time
+import wave
 from pathlib import Path
 
+from bis_telemetry import mushroom
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot
 from bis_telemetry.mp import (
@@ -15,7 +18,7 @@ from bis_telemetry.mp import (
     merge_peer_state,
     state_static_signature,
 )
-from bis_telemetry.mushroom import PICTURES, RoomTime, Transformation, pictures
+from bis_telemetry.mushroom import PICTURES, RoomTime, Transformation, pictures, voices
 
 
 def wait_for(condition, seconds: float = 5.0) -> None:
@@ -38,6 +41,28 @@ def test_pictures_are_in_the_package() -> None:
     assert set(found) == set(PICTURES)
     for path in found.values():
         assert "\\" not in path and Path(path).read_bytes().startswith(b"\x89PNG")
+
+
+def test_every_recorded_line_is_a_line_he_says(tmp_path: Path) -> None:
+    talk = (Path(__file__).resolve().parents[1] / "ue4ss/BisGhost/Scripts/ghost_forager_talk.lua").read_text(encoding="utf-8")
+    lines = {f"{kind}{number + 1}" for kind, body in re.findall(r"(\w+) = \{(.*?)\n    \}", talk, re.S)
+             for number in range(body.count('",'))}
+    assert len(lines) == 10
+    assert set(voices()) <= lines
+    for name, seconds, rate in (("offer1", 2, 24000), ("other", 1, 24000)):
+        with wave.open(str(tmp_path / f"{name}.wav"), "wb") as sound:
+            sound.setnchannels(1)
+            sound.setsampwidth(2)
+            sound.setframerate(rate)
+            sound.writeframes(bytes(2 * rate * seconds))
+    (tmp_path / "eaten1.wav").write_bytes(b"broken")
+    voices.cache_clear()
+    before, mushroom.VOICES_DIR = mushroom.VOICES_DIR, tmp_path
+    try:
+        assert voices() == {"offer1": {"file": str((tmp_path / "offer1.wav").resolve()).replace("\\", "/"), "seconds": 2.0}}
+    finally:
+        mushroom.VOICES_DIR = before
+        voices.cache_clear()
 
 
 def test_room_time_trusts_the_quickest_answer() -> None:
@@ -95,7 +120,7 @@ def test_feed_tells_the_game_about_mushrooms(tmp_path: Path) -> None:
     feed.publish([peer], room={"admin": True}, clock_offset_ms=250)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["peers"][0]["player_avatar"]["mushroom"] is True
-    assert data["forager"] == {"clock_offset_ms": 250, **pictures()}
+    assert data["forager"] == {"clock_offset_ms": 250, **pictures(), "voices": voices()}
     # Alone in the game nobody walks around the depot.
     alone = tmp_path / "alone.json"
     GhostFeed(alone).publish([])

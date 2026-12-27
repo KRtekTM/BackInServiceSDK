@@ -177,7 +177,14 @@ local function find_sound(world, path, number, now)
         ue.call(speaker.importer, "ImportAudioFromFile", path, 2)
         return false
     end
-    if speaker.tries > 20 then return true end
+    if speaker.tries > 20 then
+        -- An import can get lost while the map is still being loaded.
+        if speaker.again == 3 then return true end
+        speaker.again, speaker.tries, speaker.retry = (speaker.again or 0) + 1, 0, now + 400
+        speaker.importer = ue.result(ue.object("/Script/RuntimeAudioImporter.Default__RuntimeAudioImporterLibrary"), "CreateRuntimeAudioImporter")
+        ue.call(speaker.importer, "ImportAudioFromFile", path, 2)
+        return false
+    end
     if now < speaker.retry then return false end
     speaker.retry, speaker.tries = now + 400, speaker.tries + 1
     for _, wave in ipairs(ue.find_all("ImportedSoundWave")) do
