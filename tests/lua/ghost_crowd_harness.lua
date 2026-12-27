@@ -186,7 +186,12 @@ local mine = rows()
 assert(#mine == 8 and mine[1] == 7 and mine[2] == 2, crowd.export())
 assert(crowd.export():find('"looks":["m012"]', 1, true))
 run(2000)
-assert(copy.fall_killer_enabled and #living() == 2, "the old row of the other game does not bring him back")
+assert(#living() == 2, "the old row of the other game does not bring him back")
+assert(not copy.fall_killer_enabled, "a step down into the car is not a fall")
+copy["isCalled?"] = false
+run(600)
+assert(copy.fall_killer_enabled, "who stays on the platform is guarded again")
+copy["isCalled?"] = true
 
 -- The other player goes away: his people stay and this game takes them over.
 local other = living()[1] == copy and living()[2] or living()[1]

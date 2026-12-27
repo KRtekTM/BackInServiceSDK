@@ -56,7 +56,7 @@ local function welcome(world, payload, now)
         widget.remove(welcome_item)
         welcome_item = nil
     elseif not welcome_ends and now - welcome_since >= WELCOME_AFTER_MS and (cab or rules ~= told) then
-        welcome_item = widget.create(world, text, {size = 28, order = 100, centered = true,
+        welcome_item = widget.create(world, text, {size = 28, order = 100, centered = true, front = true,
             anchor = {X = 0.5, Y = 0.42}, alignment = {X = 0.5, Y = 0.5}})
         if welcome_item then welcome_ends, told = now + WELCOME_SHOW_MS, rules end
     elseif widget.valid(welcome_item) then

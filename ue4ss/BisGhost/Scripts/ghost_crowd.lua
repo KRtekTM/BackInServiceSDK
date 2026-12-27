@@ -218,7 +218,9 @@ local function scan(now)
         local key = ue.valid(npc) and ue.key(npc)
         if key then
             alive[key] = true
-            if landing[key] and now >= landing[key] then
+            -- In the door of a train people fall for a moment, too, and the game would
+            -- remove them there. So who is called stays without that guard.
+            if landing[key] and now >= landing[key] and ue.get(npc, "isCalled?") ~= true then
                 landing[key] = nil
                 set(npc, "fall_killer_enabled", true)
             end
