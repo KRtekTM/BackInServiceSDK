@@ -1,6 +1,7 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local own = require("ghost_own")
+local crouch = require("ghost_crouch")
 local ride = {}
 
 -- Every player sees the others slightly in the past, so a passenger's place in
@@ -20,7 +21,7 @@ function ride.tick(context, ghosts, enabled)
     current = nil
     local pawn = enabled and ue.get(context, "Pawn")
     if not ue.valid(pawn) or ue.valid(ue.get(pawn, "Loco")) then return end
-    local point = motion.point(ue.result(pawn, "K2_GetActorLocation"))
+    local point = crouch.standing(pawn, motion.point(ue.result(pawn, "K2_GetActorLocation")))
     local rotation = motion.rotation(ue.result(pawn, "K2_GetActorRotation"))
     if not point or not rotation then return end
     for id, ghost in pairs(ghosts) do

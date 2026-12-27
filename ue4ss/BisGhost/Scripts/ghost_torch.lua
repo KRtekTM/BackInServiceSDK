@@ -2,6 +2,7 @@ local ue = require("ghost_unreal")
 local can = require("ghost_can")
 local hiss = require("ghost_hiss")
 local grips = require("ghost_grip")
+local crouch = require("ghost_crouch")
 local torch = {}
 
 -- The game's own item: the model with both of its lights. It has no logic
@@ -32,6 +33,7 @@ local ARM = {
     lowerarm_l = {point = {x = 27.14, y = -3.79, z = 118.95}, turn = {x = -0.1556, y = 0.6367, z = 0.7552, w = 0.0120}},
     hand_l = {point = {x = 32.70, y = 1.07, z = 94.34}, turn = {x = -0.4580, y = 0.5157, z = 0.6654, w = -0.2857}},
 }
+local turn = ue.turn
 local HANDLE = {x = -5, y = 0, z = 3.7} -- the place of the torch that is held
 
 local function mix(a, b, amount)
@@ -47,15 +49,6 @@ end
 
 local function between(from, to)
     return toward(to.x - from.x, to.y - from.y, to.z - from.z)
-end
-
--- The shortest turn from one direction to another.
-local function turn(a, b)
-    local w = 1 + a.x * b.x + a.y * b.y + a.z * b.z
-    if w < 1e-4 then return {x = 0, y = 0, z = 1, w = 0} end
-    local x, y, z = a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x
-    local length = math.sqrt(x * x + y * y + z * z + w * w)
-    return {x = x / length, y = y / length, z = z / length, w = w / length}
 end
 
 local AHEAD, UP = ue.quaternion({pitch = 0, yaw = 90, roll = 0}), {x = 0, y = 0, z = 1}
@@ -249,12 +242,27 @@ local function put_away(item, kind)
     item[kind] = nil
     hiss.stop(held.hiss)
     ue.destroy(held.actor)
-    if not item.torch and not item.can and ue.valid(item.actor) then show_posed(item, false) end
+    if not item.torch and not item.can and not item.low and ue.valid(item.actor) then show_posed(item, false) end
+end
+
+-- A figure that crouches needs the second body too. ``item.low`` is how low it is.
+local function lower(item, on, distance, dt)
+    if not item.low and (not on or distance > DRAW_CM ^ 2 or not body_of(item)) then return end
+    if not item.low and not item.torch and not item.can then show_posed(item, true) end
+    item.low = crouch.lower(item.low, on, dt)
+    if item.low == 0 or distance > KEEP_CM ^ 2 then
+        item.low = nil
+        if not item.torch and not item.can then show_posed(item, false) end
+    end
 end
 
 -- Takes everything from the hands of a figure.
 function torch.drop(item)
     if not item then return end
+    if item.low then
+        item.low = nil
+        if not item.torch and not item.can and ue.valid(item.actor) then show_posed(item, false) end
+    end
     put_away(item, "torch")
     put_away(item, "can")
 end
@@ -344,9 +352,10 @@ end
 -- from torch.read or nil, ``light`` the newest known light, ``can_state``
 -- 1 for a can that sprays and 2 for a shaken one, 5 and 6 the same for a marker,
 -- and ``look`` its pictures. The right hand is the one that paints: a torch is
--- there only when it is alone.
+-- there only when it is alone. ``crouch`` says that the player crouches.
 -- ``distance`` is squared. Call after the figure has moved.
 function torch.update(world, item, hands, distance, now, dt, budget)
+    lower(item, hands.crouch, distance, dt)
     local painting = hands.look and hands.can
     -- A change of the marker for the can is too short to give the torch back.
     if painting or item.can then item.painted = now end
@@ -357,8 +366,9 @@ function torch.update(world, item, hands, distance, now, dt, budget)
     end
     if item.torch then shine(item.torch, hands.torch and hands.light or 0, distance) end
     if item.can then spray(world, item.can, hands.can and hands.can_state or 0, distance, now) end
-    if not item.torch and not item.can then return budget end
+    if not item.torch and not item.can and not item.low then return budget end
     ue.call(item.posed, "CopyPoseFromSkeletalComponent", item.component)
+    if item.low then crouch.bend(item.posed, item.low) end
     for _, held in ipairs({item.torch or item.can, item.torch and item.can}) do
         for index, name in ipairs(SIDES[held.side].bones) do
             ue.call(item.posed, "SetBoneRotationByName", FName(name), ue.pyr(held.arm.bones[index]), 1)

@@ -130,6 +130,7 @@ def player_avatar_state(item: Any) -> dict[str, Any]:
         "mode": getattr(item, "mode", None),
         "is_in_train": getattr(item, "is_in_train", None),
         "is_sitting": getattr(item, "is_sitting", None),
+        "is_crouching": getattr(item, "is_crouching", None),
         "position": position,
         "world_position": position,
         "rotation": vec_dict(getattr(item, "rotation", None)),
@@ -296,7 +297,7 @@ _CAR_DYNAMIC_KEYS = (
     "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on", "saloon_light_on",
     "cab_light_on", "open_doors",
 )
-_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
+_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching")
 _PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray")
 
 
@@ -873,7 +874,7 @@ class GhostFeed:
                 for car in (peer.get("consist") or [])[:16]
             ]
             render_peer["paint"] = files.paint(peer.get("name"))
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "torch", "spray", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_crouching", "is_in_train", "ride", "torch", "spray", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:

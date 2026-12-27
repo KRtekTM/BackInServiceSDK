@@ -499,6 +499,14 @@ local function read_torch(pawn, facing)
     }
 end
 
+-- The place of a crouched player is told as if he stood there: the middle of
+-- the character is 84 cm above the feet then.
+local function standing(pawn, point)
+    local half = as_number(read_prop(read_prop(pawn, "CapsuleComponent"), "CapsuleHalfHeight"))
+    if not point or not half then return point end
+    return { x = point.x, y = point.y, z = point.z - half + 84 }
+end
+
 local function read_player_avatar(pawn)
     if not valid(pawn) then
         return nil
@@ -514,6 +522,7 @@ local function read_player_avatar(pawn)
     end
     local mode = is_train and "cab" or (is_character and "onfoot" or "unknown")
     local rotation = actor_rotation(pawn)
+    local crouching = is_character and as_bool(read_prop(pawn, "bIsCrouched")) or nil
     local train = nil
     if is_train then
         train = read_prop(pawn, "Move_Train_rotator")
@@ -529,7 +538,8 @@ local function read_player_avatar(pawn)
         mode = mode,
         is_in_train = is_train and true or as_bool(read_prop(pawn, "isInTrain")),
         is_sitting = is_train and nil or as_bool(read_prop(pawn, "IsSitting")),
-        position = actor_world(pawn),
+        is_crouching = crouching,
+        position = crouching and standing(pawn, actor_world(pawn)) or actor_world(pawn),
         rotation = rotation,
         torch = is_character and read_torch(pawn, rotation) or nil,
     }

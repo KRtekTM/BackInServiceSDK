@@ -231,7 +231,16 @@ local function rotator(q)
              roll = math.deg(math.atan(-right.z, up.z)) }
 end
 
-ue.multiply, ue.quaternion, ue.inverse, ue.rotate, ue.rotator = multiply, quaternion, inverse, rotate, rotator
+-- The shortest turn from one direction to another.
+local function turn(a, b)
+    local w = 1 + a.x * b.x + a.y * b.y + a.z * b.z
+    if w < 1e-4 then return {x = 0, y = 0, z = 1, w = 0} end
+    local x, y, z = a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x
+    local length = math.sqrt(x * x + y * y + z * z + w * w)
+    return {x = x / length, y = y / length, z = z / length, w = w / length}
+end
+
+ue.multiply, ue.quaternion, ue.inverse, ue.rotate, ue.rotator, ue.turn = multiply, quaternion, inverse, rotate, rotator, turn
 
 function ue.relative_pose(component, anchor)
     if not ue.valid(component) then return nil end

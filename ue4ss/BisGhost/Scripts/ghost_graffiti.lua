@@ -15,7 +15,10 @@ local MATERIALS = {
 }
 local HEIGHT_CM = 70
 local PICTURE_HEIGHT = 256
-local WALL_DEPTH_CM, TRAIN_DEPTH_CM = 14, 6   -- walls of a tunnel are curved, sides of a car thin
+-- Walls of a tunnel are curved, sides of a car thin. What stops the player at a
+-- pillar of a station is a plain box around its rail too, and the wall that is
+-- seen lies up to 25 cm behind it: so the paint reaches deeper there.
+local WALL_DEPTH_CM, WALL_INTO_CM, TRAIN_DEPTH_CM = 22, 8, 6
 local DRAW_CM, KEEP_CM = 25000, 30000
 local CHECKS_PER_FRAME = 6
 local OVERLAP_CM = 300
@@ -141,7 +144,8 @@ local function show(world, piece, stage, body, now)
     if piece.car then
         decal = ue.result(statics, "SpawnDecalAttached", base, size, body, FName("None"), ue.xyz(place.point), ue.pyr(place.rotation), 0, 0)
     else
-        decal = ue.result(statics, "SpawnDecalAtLocation", world, base, size, ue.xyz(place.point), ue.pyr(place.rotation), 0)
+        local p, into = place.point, ue.rotate(ue.quaternion(place.rotation), {x = WALL_INTO_CM, y = 0, z = 0})
+        decal = ue.result(statics, "SpawnDecalAtLocation", world, base, size, {X = p.x + into.x, Y = p.y + into.y, Z = p.z + into.z}, ue.pyr(place.rotation), 0)
     end
     if not ue.valid(decal) then return end
     piece.decal, piece.body = decal, body and ue.key(body)

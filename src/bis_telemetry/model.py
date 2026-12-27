@@ -298,6 +298,8 @@ class PlayerAvatarTelemetry:
     mode: str | None = None
     is_in_train: bool | None = None
     is_sitting: bool | None = None
+    # The position stays the one of a standing player.
+    is_crouching: bool | None = None
     position: Vec3 = field(default_factory=Vec3)
     rotation: Vec3 = field(default_factory=Vec3)
     # The torch in hand: light in percent, pitch, and yaw from the view.
@@ -312,6 +314,7 @@ class PlayerAvatarTelemetry:
             mode=_as_str(raw.get("mode")),
             is_in_train=_as_bool(raw.get("is_in_train")),
             is_sitting=_as_bool(raw.get("is_sitting")),
+            is_crouching=_as_bool(raw.get("is_crouching")),
             position=Vec3.from_dict(raw.get("position")),
             rotation=Vec3.from_dict(raw.get("rotation")),
             torch=_torch(raw.get("torch")),

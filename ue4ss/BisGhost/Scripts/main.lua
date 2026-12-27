@@ -18,6 +18,7 @@ local passengers = require("ghost_passengers")
 local notices = require("ghost_notices")
 local graffiti = require("ghost_graffiti")
 local spray = require("ghost_spray")
+local crouch = require("ghost_crouch")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -180,6 +181,7 @@ local function reset_world()
     torches.reset()
     graffiti.reset()
     spray.reset()
+    crouch.reset()
     train_collisions = false
     train.reset()
     world_sync.reset()
@@ -259,7 +261,7 @@ local function remember(ghost, peer, payload, now)
         avatar_rotation = motion.rotation(avatar.rotation)
     end
     ghost.in_cab = avatar.mode == "cab"
-    ghost.sitting, ghost.in_train = avatar.is_sitting == true, avatar.is_in_train == true
+    ghost.sitting, ghost.in_train, ghost.crouching = avatar.is_sitting == true, avatar.is_in_train == true, avatar.is_crouching == true
     local seat = avatar.mode == "onfoot" and ride.read(avatar.ride) or nil
     local before = ghost.ride
     if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
@@ -365,10 +367,10 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     if ghost.avatar then
         avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
         budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
-            can_state = ghost.can_state, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget)
+            can_state = ghost.can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget)
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
-        z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)
+        z = avatar_point.z + (walk and (ghost.sitting and 75 or 120 - 50 * (ghost.avatar and ghost.avatar.low or 0)) or 395)}, now)
     return budget
 end
 
@@ -530,6 +532,7 @@ local function tick()
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
     tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now)
+    crouch.tick(current_world, context, dt)
     spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
     graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
     if next(ghosts) == nil then
@@ -557,6 +560,7 @@ if ModRef then ModRef.OnUnload = function()
     ai.release()
     tunnel.release()
     spray.release()
+    crouch.release()
     graffiti.release()
     close_feed()
     reset_world()

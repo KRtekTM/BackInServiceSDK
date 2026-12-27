@@ -42,4 +42,10 @@ pawn.equipped, item.GetClass = true, function() return { GetFName = function() r
 assert(sent() == nil, "another item is not a torch")
 holder.ChildActor = nil
 assert(sent() == nil)
+-- A crouched player is told at the place where he would stand.
+function pawn:K2_GetActorLocation() return { X = 5000, Y = 200, Z = 300 } end
+local function height() tick() return tonumber(written:match('"position":%b{}'):match('"z":([%-%d%.]+)')) end
+assert(height() == 300 and written:find('"is_crouching":false', 1, true) == nil)
+pawn.bIsCrouched, pawn.CapsuleComponent = true, { CapsuleHalfHeight = 50.0, IsValid = function() return true end }
+assert(height() == 334 and written:find('"is_crouching":true', 1, true), written)
 print("BisTelemetry torch harness passed")

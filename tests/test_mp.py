@@ -1073,6 +1073,23 @@ def test_crash_and_ride_reach_the_game_of_the_other_player(tmp_path: Path) -> No
     feed.stop()
 
 
+def test_crouching_reaches_the_game_of_the_other_player(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed, state_static_signature
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    payload = mock_snapshot(now=1_700_000_000.0).to_dict()
+    standing = extract_local_state(TelemetrySnapshot.from_dict(payload), "guest", "Host")
+    payload["player_avatar"]["is_crouching"] = True
+    state = extract_local_state(TelemetrySnapshot.from_dict(payload), "guest", "Host")
+    assert state_static_signature(state) != state_static_signature(standing), "sent at once"
+    peer = expand_state(json.loads(json.dumps(StatePacker().pack(state))))
+    feed = GhostFeed(tmp_path / "feed.json")
+    feed.publish([peer], own_id="driver")
+    row = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))["peers"][0]
+    assert row["player_avatar"]["is_crouching"] is True
+    feed.stop()
+
+
 def test_torch_reaches_the_game_of_the_other_player(tmp_path: Path) -> None:
     from bis_telemetry.mp import GhostFeed, make_dynamic_state
     from bis_telemetry.wire import StatePacker, expand_state

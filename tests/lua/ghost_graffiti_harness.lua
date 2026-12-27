@@ -75,14 +75,14 @@ local loaded, decals, sheets = {}, {}, {}
 function can.picture(_, path) loaded[#loaded + 1] = path; return object(path) end
 local statics = object("statics")
 local function decal(kind)
-    return function()
+    return function(_, _, _, size, at)
         local made = object(kind .. #decals)
         local material = object("material")
         function material:SetTextureParameterValue(_, texture) self.texture = texture end
         function material:K2_GetTextureParameterValue() return self.texture end
         function made:CreateDynamicMaterialInstance() return material end
         function made:K2_DestroyComponent() self.dead = true end
-        made.material = material
+        made.material, made.size, made.at = material, size, at
         decals[#decals + 1] = made
         return made
     end
@@ -127,6 +127,7 @@ assert(#sheets == 4)
 payload.painting = {["11"] = 0.3, ["12"] = 0.75}
 tick()
 assert(#decals == 3 and decals[1].material.texture.name == "a-3.png" and sheets[1].texture.name == "a-3.png")
+assert(decals[3].at.X + decals[3].size.X >= 26 and decals[3].at.X - decals[3].size.X <= 1 - 14 + 1e-6, "deep enough for a wall behind its box")
 payload.painting = {}
 tick()
 assert(decals[1].material.texture.name == "a.png" and decals[3].material.texture.name == "a.png")
