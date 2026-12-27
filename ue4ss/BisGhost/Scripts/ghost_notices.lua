@@ -8,6 +8,7 @@ local SHOW_MS = 8000
 local MAX_LINES = 6
 local POLL_MS = 250
 local MAX_SAID = 8
+local MENU_LEVEL = "StartMenu"
 local WELCOME = "Vítej v multiplayeru."
 local NEEDS_CAB = "Ostatní hráči uvidí tvoji soupravu, až usedneš do její kabiny.\nAktivní soupravu poznáš na dashboardu."
 local WELCOME_AFTER_MS = 3000 -- the game may seat the player right after loading
@@ -37,9 +38,10 @@ local function settings(config)
 end
 
 -- A large text in the middle of the screen, once after the world has loaded.
-local function welcome(world, payload, now)
+-- The main menu is a world as well, but nobody has entered the game there yet.
+local function welcome(world, payload, now, level)
     local room = payload.room
-    if type(room) ~= "table" then
+    if type(room) ~= "table" or level == MENU_LEVEL then
         widget.remove(welcome_item)
         welcome_item, welcome_since, welcome_ends = nil, nil, nil
         return
@@ -129,7 +131,7 @@ local function show(world, now)
 end
 
 -- ``writing``: the player reads or writes a message of the radio at that place.
-function notices.tick(world, context, payload, now, writing)
+function notices.tick(world, context, payload, now, writing, level)
     for _, notice in ipairs(type(payload.notices) == "table" and payload.notices or {}) do
         if type(notice.id) == "number" and notice.id > last_id and type(notice.text) == "string" then
             last_id = notice.id
@@ -140,7 +142,7 @@ function notices.tick(world, context, payload, now, writing)
     if now >= next_poll then
         next_poll = now + POLL_MS
         if type(payload.room) == "table" then listen(context) else on_screen = nil end
-        welcome(world, payload, now)
+        welcome(world, payload, now, level)
         show(world, now)
     end
     if widget.valid(welcome_item) then widget.show(welcome_item, not writing) end

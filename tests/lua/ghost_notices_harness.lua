@@ -40,7 +40,8 @@ local context = object("controller", {MyHUD = object("hud", {HUD = object("main"
 local notices = require("ghost_notices")
 local now = 0
 local writing = false
-local function tick(payload) now, time = now + 300, time + 0.3; notices.tick(object("world"), context, payload, now, writing) end
+local level = "Metromap_03_23"
+local function tick(payload) now, time = now + 300, time + 0.3; notices.tick(object("world"), context, payload, now, writing, level) end
 local room = {admin = false}
 
 -- From the room --------------------------------------------------------------
@@ -122,6 +123,23 @@ tick({})
 for _ = 1, 20 do tick({room = room, config = rules}) end
 assert(#labels == before + 1, "a room set differently does")
 tick({})
+
+-- The main menu is a world, too, but nobody has entered the game there -------
+notices.reset()
+level = "StartMenu"
+before = #labels
+for _ = 1, 20 do tick({room = room, config = rules}) end
+assert(#labels == before, "no welcome in the main menu")
+tick({room = room, config = rules, notices = {{id = 60, text = "Hráč Eva se připojil."}}})
+assert(labels[#labels].text == "Hráč Eva se připojil.", "the messages of the room are shown there")
+time = time + 9
+notices.reset()
+level = "Metromap_03_23"
+before = #labels
+for _ = 1, 20 do tick({room = room, config = rules}) end
+assert(#labels == before + 1 and labels[#labels].text:match("^Vítej v multiplayeru%."), "it waits for the world of the game")
+notices.reset()
+time = time + 9
 
 -- From the game --------------------------------------------------------------
 assert(notices.export() == "")

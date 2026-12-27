@@ -570,7 +570,7 @@ local function tick()
     end
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
     overlay.tick(current_world, payload, now)
-    notices.tick(current_world, context, payload, now, radio.writing())
+    notices.tick(current_world, context, payload, now, radio.writing(), level_name)
     radio.tick(current_world, context, payload, now)
     menu.tick(level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
