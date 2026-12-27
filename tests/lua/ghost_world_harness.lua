@@ -42,6 +42,8 @@ wicket.Timeline = object("Timeline", {playing = false, reversing = false, IsPlay
     Play = timeline.Play, Reverse = timeline.Reverse, GetTimelineLength = function() return 1 end, SetPlaybackPosition = timeline.SetPlaybackPosition})
 wicket["Open Door"] = function(self) self.sounds = self.sounds + 1 self.Timeline:Reverse() end
 wicket["Close Door"] = function(self) self.sounds = self.sounds + 1 self.Timeline:Play() end
+-- Their sound has no range in the game, so it is heard all over the map.
+wicket["door sound"] = object("door sound", {bOverrideAttenuation = false, AttenuationOverrides = {bAttenuate = true, FalloffDistance = 3600}})
 local function finish_wicket() wicket["Door Is Open"], wicket.Timeline.playing = not wicket.Timeline.reversing, false end
 
 local signal = placed("BP_svetelna_navestidlo_A_Navestidlo_C", 300, {ID = 8503, State = 5, lamps = 5})
@@ -116,6 +118,8 @@ for _ = 1, 8 do
 end
 
 -- A wicket goes where the room says, with its sound when somebody moves it.
+assert(wicket["door sound"].bOverrideAttenuation and wicket["door sound"].AttenuationOverrides.FalloffDistance == 1600,
+    "only those nearby hear a wicket")
 local function wickets(open)
     run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false, [WICKET] = open}}, false)
     finish_wicket()

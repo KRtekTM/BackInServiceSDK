@@ -22,10 +22,13 @@ local CONTROLS = {
     {class = "BASE_DOOR_BLUEPRINT_C", kind = "base", timeline = "Timeline", state = "Door Is Open",
         open = "Open Door", close = "Close Door"},
     {class = "vratka_malo_FIX_C", kind = "wicket", timeline = "Timeline", state = "Door Is Open",
-        open = "Open Door", close = "Close Door"},
+        open = "Open Door", close = "Close Door", sound = "door sound"},
     {class = "vratka_branka_DEJV_FIX1_C", kind = "wicket", timeline = "Timeline", state = "Door Is Open",
-        open = "Open Door", close = "Close Door"},
+        open = "Open Door", close = "Close Door", sound = "door sound"},
 }
+-- The sound of the wickets has no range in the game: when somebody else opened one,
+-- it was heard all over the map. Now it fades out like that of the depot gates.
+local SOUND_FALLOFF_CM = 1600
 local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
 -- How long a change made by this game stays before the room's state returns.
 local LOCAL_SIGNAL_MS = 1500
@@ -98,6 +101,18 @@ local function residence(actor, levels)
     return true, package
 end
 
+-- The other controls have a range of their own.
+local function limit_sound(actor, name)
+    local sound = name and ue.get(actor, name)
+    if not ue.valid(sound) then return end
+    pcall(function()
+        sound.AttenuationOverrides.bAttenuate = true
+        sound.AttenuationOverrides.bSpatialize = true
+        sound.AttenuationOverrides.FalloffDistance = SOUND_FALLOFF_CM
+        sound.bOverrideAttenuation = true
+    end)
+end
+
 local function discover(world)
     local levels = ue.sublevels(world)
     sublevels = {}
@@ -146,8 +161,11 @@ local function discover(world)
                 else
                     gate_ids[id] = true
                     local previous = gates[id]
-                    found[id] = previous and ue.key(previous.actor) == ue.key(actor) and previous
-                        or {actor = actor, control = definition}
+                    if previous and ue.key(previous.actor) == ue.key(actor) then found[id] = previous
+                    else
+                        found[id] = {actor = actor, control = definition}
+                        limit_sound(actor, definition.sound)
+                    end
                     found[id].package = package
                 end
             end
