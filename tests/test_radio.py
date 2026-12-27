@@ -1,0 +1,86 @@
+import time
+
+from bis_telemetry.mock import mock_snapshot
+from bis_telemetry.model import TelemetrySnapshot, Vec3
+from bis_telemetry.mp import MpClient, MpRelay
+from bis_telemetry.radio import RadioDesk, RadioLog, RadioWatcher, presets, station_of
+
+
+def _wait_for(condition) -> bool:
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def test_prepared_messages_follow_the_room_and_the_station() -> None:
+    dark, lit = presets(False, None), presets(True, "Flora")
+    assert len(dark) == len(lit) == 8
+    assert dark[0] == "Prosím o rozsvícení světel v tunelech." and lit[0] == "Prosím o zhasnutí světel v tunelech."
+    assert dark[3] == "" and lit[3] == "Čekám ve stanici Flora."
+    snapshot = mock_snapshot()
+    snapshot.train.render_position = Vec3(x=-209300.0, y=431000.0, z=12444.0)
+    assert station_of(snapshot) == "Flora"
+    snapshot.train.render_position = Vec3(x=9e7, y=9e7, z=0.0)
+    assert station_of(snapshot) is None
+
+
+def test_watcher_passes_on_only_what_is_said_during_the_session() -> None:
+    watcher = RadioWatcher()
+    old, new = {"id": 7, "text": "dřív"}, {"id": 8, "text": "teď", "preset": 2}
+    snapshot = TelemetrySnapshot.from_dict({"connected": True, "radio": [old, "x"]})
+    assert watcher.update(snapshot) == []
+    snapshot.radio = [old, new]
+    assert watcher.update(snapshot) == [{"text": "teď", "preset": 2}]
+    assert watcher.update(snapshot) == []
+
+
+def test_desk_holds_back_a_flood_and_remembers_requests() -> None:
+    desk = RadioDesk()
+    assert desk.say("a", "Eva", {"text": " Dobrý\nden "}, 0) == {"player_id": "a", "name": "Eva", "text": "Dobrý den"}
+    assert desk.say("a", "Eva", {"text": "znovu"}, 1) is None
+    assert desk.say("b", "Karel", {"text": "", "preset": 1}, 1) is None
+    assert desk.requests(1) == {}
+    assert desk.say("b", "Karel", {"text": "Prosím", "preset": 1}, 1)
+    assert desk.say("a", "Eva", {"text": "x" * 500, "preset": True}, 5)["text"].endswith("…")
+    assert desk.requests(5) == {"tunnel_lights": "Karel"}
+    assert desk.requests(5000) == {}
+
+
+def test_log_numbers_messages_and_knows_the_own_ones() -> None:
+    log = RadioLog()
+    for number in range(6):
+        log.add({"player_id": "a", "name": "Eva", "text": str(number)}, "a" if number == 5 else "b", 1000)
+    items = log.latest()
+    assert [item["text"] for item in items] == ["2", "3", "4", "5"]
+    assert items[-1]["own"] is True and items[0]["own"] is False
+    assert len({item["id"] for item in items}) == 4
+
+
+def test_room_hears_the_radio_until_it_is_switched_off() -> None:
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    eva, karel = (MpClient("127.0.0.1", relay.port, name.lower(), name) for name in ("Eva", "Karel"))
+    eva.start()
+    karel.start()
+    try:
+        assert _wait_for(lambda: eva.connected and karel.connected)
+        eva.publish_radio({"text": "Prosím o umytí graffiti.", "preset": 2})
+        assert _wait_for(lambda: eva.radio() and karel.radio())
+        assert [(item["name"], item["text"], item["own"]) for item in karel.radio()] == [("Eva", "Prosím o umytí graffiti.", False)]
+        assert eva.radio()[0]["own"] is True
+        assert relay.radio_requests() == {"graffiti": "Eva"}
+        relay.wash_graffiti()
+        assert relay.radio_requests() == {}
+
+        relay.set_radio_chat(False)
+        assert _wait_for(lambda: karel.server_config()["radio_chat"] is False)
+        karel.publish_radio({"text": "slyší mě někdo?"})
+        time.sleep(0.3)
+        assert len(eva.radio()) == 1
+    finally:
+        eva.stop()
+        karel.stop()
+        relay.stop()

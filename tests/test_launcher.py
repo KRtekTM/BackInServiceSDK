@@ -440,7 +440,20 @@ def test_tunnel_lights_can_be_switched_while_the_relay_runs() -> None:
         app.ars_limits_check.invoke()
         app.ars_limits_check.invoke()
         assert switched == [False, True, False, True]
+
+        # And the chat over the radio. What drivers ask for shows at its control.
+        app.runtime.relay = SimpleNamespace(set_radio_chat=switched.append,
+                                            radio_requests=lambda: {"tunnel_lights": "Eva", "graffiti": "Karel s velmi dlouhým jménem"})
+        app.radio_chat_var.set(True)
+        app.radio_chat_check.invoke()
+        assert switched[4:] == [False]
+        app._show_requests()
+        assert app.tunnel_lights_check.cget("text") == "Rozsvítit tunely (prosí Eva)"
+        assert app.wash_btn.cget("text") == "Umýt graffiti (prosí Karel s velmi d…)"
+        assert app.winfo_reqwidth() <= 980
         app.runtime.relay = None
+        app._show_requests()
+        assert app.tunnel_lights_check.cget("text") == "Rozsvítit tunely"
     finally:
         app.destroy()
 

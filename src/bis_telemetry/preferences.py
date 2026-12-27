@@ -28,6 +28,7 @@ LAUNCHER_BOOLEAN_SETTINGS = (
     "train_collisions_enabled",
     "tunnel_lights_enabled",
     "ars_limits_enabled",
+    "radio_chat_enabled",
 )
 LAUNCHER_SOURCES = frozenset({"auto", "live", "ue4ss", "mock"})
 

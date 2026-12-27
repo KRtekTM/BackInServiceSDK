@@ -25,6 +25,7 @@ from .fireworks import Launches, assets as firework_assets, is_recent
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures, voices
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
+from .radio import GRAFFITI, LIGHTS, RadioDesk, RadioLog, RadioWatcher, presets, station_of
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 from .roomclock import RoomClock
 from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
@@ -1009,6 +1010,7 @@ class MpRelay:
             "train_collisions": self.train_collisions,
             "tunnel_lights": self.tunnel_lights,
             "ars_limits": self.ars_limits,
+            "radio_chat": self.radio_chat,
         }
 
     @staticmethod
@@ -1020,6 +1022,8 @@ class MpRelay:
             "tunnel_lights": bool(data.get("tunnel_lights")),
             # A relay of an older SDK does not know it and has the limits on.
             "ars_limits": bool(data.get("ars_limits", True)),
+            # Nor would it pass the messages on.
+            "radio_chat": bool(data.get("radio_chat")),
         }
 
     def __init__(
@@ -1031,6 +1035,7 @@ class MpRelay:
         train_collisions: bool = False,
         tunnel_lights: bool = False,
         ars_limits: bool = True,
+        radio_chat: bool = True,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         self.host = host
@@ -1039,6 +1044,8 @@ class MpRelay:
         self.train_collisions = bool(train_collisions)
         self.tunnel_lights = bool(tunnel_lights)
         self.ars_limits = bool(ars_limits)
+        self.radio_chat = bool(radio_chat)
+        self._radio = RadioDesk()
         self._board = NoticeBoard(notices)
         self._notices = NoticeLog()
         self._sock: socket.socket | None = None
@@ -1072,10 +1079,21 @@ class MpRelay:
     def set_tunnel_lights(self, enabled: bool) -> None:
         """Lights the tunnels of every player; it can change while the room is open."""
         self._set_option("tunnel_lights", enabled)
+        with self._lock:
+            self._radio.fulfilled(LIGHTS)
 
     def set_ars_limits(self, enabled: bool) -> None:
         """Whether the ARS holds the drivers to the speed limit; it can change while the room is open."""
         self._set_option("ars_limits", enabled)
+
+    def set_radio_chat(self, enabled: bool) -> None:
+        """Whether the drivers can write to the room by radio; it can change while the room is open."""
+        self._set_option("radio_chat", enabled)
+
+    def radio_requests(self) -> dict[str, str]:
+        """What the players ask the administrator of the relay for, and who."""
+        with self._lock:
+            return self._radio.requests(time.monotonic())
 
     def _set_option(self, name: str, enabled: bool) -> None:
         with self._lock:
@@ -1092,6 +1110,7 @@ class MpRelay:
         """Removes every painting from the games of all players."""
         with self._lock:
             count = self._wall.wash()
+            self._radio.fulfilled(GRAFFITI)
             self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
             return count
 
@@ -1398,6 +1417,13 @@ class MpRelay:
                     # The sender has read it on the screen already.
                     self._announce_locked(self._board.reported(
                         info["player_id"], info["name"], message, time.monotonic()), exclude=client)
+                return
+            if kind == "radio":
+                if info.get("player_id") and self.radio_chat:
+                    said = self._radio.say(info["player_id"], info["name"], message, time.monotonic())
+                    if said:
+                        # To the sender too: that is how the driver knows it went out.
+                        self._broadcast_locked({"schema": MP_SCHEMA, "type": "radio", **said})
                 return
             if kind == "graffiti":
                 self._handle_graffiti_locked(info, message)
@@ -1711,6 +1737,7 @@ class MpRelay:
                 self._broadcast_roster_locked()
                 if not self._connected_locked(player_id):
                     self._announce_locked(self._board.left(player_id, info["name"]))
+                    self._radio.left(player_id)
                     if player_id == previous_host and selected_host:
                         self._announce_locked(self._board.new_admin(next(
                             other["name"] for other in self._clients.values() if other.get("player_id") == selected_host)))
@@ -1769,6 +1796,7 @@ class MpClient:
         self._pending_signals: dict[str, Any] | None = None
         self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
         self._notices = NoticeLog()
+        self._radio = RadioLog()
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
         self._tv = Televisions()
@@ -1876,6 +1904,16 @@ class MpClient:
         if self.connected:
             with self._state_lock:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": "notice", **notice})
+
+    def publish_radio(self, message: dict[str, Any]) -> None:
+        """Say something to the room by radio."""
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "radio", **message})
+
+    def radio(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return self._radio.latest()
 
     def publish_graffiti(self, world_id: str, piece: dict[str, Any]) -> None:
         if self.connected:
@@ -2168,6 +2206,8 @@ class MpClient:
                 self._tv.show(message.get("tv"), time.monotonic())
             elif kind == "notice":
                 self._notices.add(message, time.monotonic(), now_ms())
+            elif kind == "radio":
+                self._radio.add(message, self.player_id, now_ms())
             elif kind == "config":
                 if isinstance(message.get("server_config"), dict):
                     self._server_config = MpRelay.normalized_config(message["server_config"])
@@ -2290,6 +2330,7 @@ class MpSession:
         self._sent_tv: dict[str, Any] | None = None
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
+        self._radio_watcher = RadioWatcher()
         self._transformation = Transformation()
         self._launches = Launches()
         self._stop = threading.Event()
@@ -2340,6 +2381,9 @@ class MpSession:
             room = room_info(self._client.admin() if self._client else None, self.player_id, snapshot)
             if room is not None and self._transformation.active:
                 room["mushroom"] = True
+            if room is not None and config.get("radio_chat"):
+                room["radio"] = {"presets": presets(config.get("tunnel_lights") is True, station_of(snapshot)),
+                                 "messages": self._client.radio()}
             peers = self._remote_peers()
             launches = [snapshot.fireworks, *((peer.get("player_avatar") or {}).get("fireworks") for peer in peers)]
             self._ghost_feed.publish(
@@ -2477,6 +2521,8 @@ class MpSession:
                 self._publish_world(snapshot, started)
                 for notice in self._watcher.update(snapshot, started):
                     self._client.publish_notice(notice)
+                for said in self._radio_watcher.update(snapshot):
+                    self._client.publish_radio(said)
             self._stop.wait(max(0, MP_STATE_INTERVAL_S - (time.monotonic() - started)))
 
     def _publish_world(self, snapshot: TelemetrySnapshot, now: float) -> None:

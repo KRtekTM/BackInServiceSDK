@@ -1,0 +1,116 @@
+"""The chat over the radio of the cab.
+
+The game shows the prepared messages this module words and reports what its
+player sent. The relay passes it on to everybody in the room, on foot too, and
+remembers what only the administrator of the relay can fulfil.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from typing import Any
+
+from .model import TelemetrySnapshot
+from .notices import STATION_CM, clean_text, station_at
+
+LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
+# Two messages of one player closer than this: the later one is thrown away.
+# The game itself makes the player wait a little longer.
+SEND_GAP_S = 2.0
+REQUEST_S = 600.0
+SENT = 4
+
+
+def presets(lit: bool, station: str | None) -> list[str]:
+    """The prepared messages in the order of their numbers; "" cannot be sent now."""
+    return [
+        "Prosím o zhasnutí světel v tunelech." if lit else "Prosím o rozsvícení světel v tunelech.",
+        "Prosím o umytí graffiti.",
+        "Přijďte na ohňostroj do depa Hostivař!",
+        f"Čekám ve stanici {station}." if station else "",
+        "Kdo se chce svézt, ať nastoupí, za chvíli odjíždím.",
+        "Stojím na trati, jeďte za mnou opatrně.",
+        "Uvolněte prosím kolej, potřebuju projet.",
+        "Díky a šťastnou cestu!",
+    ]
+
+
+# Which of them the administrator of the relay can fulfil, by number.
+REQUESTS = {1: LIGHTS, 2: GRAFFITI}
+
+
+def station_of(snapshot: TelemetrySnapshot) -> str | None:
+    """The station the train of the player stands or rides in."""
+    point = snapshot.train.render_position
+    if point.x is None or point.y is None:
+        point = snapshot.train.world_position
+    if point.x is None or point.y is None:
+        return None
+    nearest = station_at(point.x, point.y)
+    return nearest[0] if nearest and nearest[1] <= STATION_CM else None
+
+
+class RadioWatcher:
+    """Finds what the player has said into the radio since the previous snapshot."""
+
+    def __init__(self) -> None:
+        self._last: int | None = None
+
+    def update(self, snapshot: TelemetrySnapshot) -> list[dict[str, Any]]:
+        if not snapshot.connected:
+            return []
+        said = [item for item in snapshot.radio if type(item.get("id")) is int]
+        known = self._last
+        self._last = max([item["id"] for item in said] + [known or 0])
+        if known is None:
+            return []  # said before this session began
+        return [{"text": item.get("text"), "preset": item.get("preset")} for item in said if item["id"] > known]
+
+
+class RadioLog:
+    """The latest messages, numbered for the game, which shows each one once."""
+
+    def __init__(self) -> None:
+        self._items: deque[dict[str, Any]] = deque(maxlen=SENT)
+        self._last_id = 0
+
+    def add(self, message: dict[str, Any], own_id: str | None, wall_ms: int) -> None:
+        text, name = clean_text(message.get("text")), clean_text(message.get("name"))
+        if text and name:
+            self._last_id = max(self._last_id + 1, wall_ms)
+            self._items.append({"id": self._last_id, "name": name, "text": text,
+                                "own": message.get("player_id") == own_id})
+
+    def latest(self) -> list[dict[str, Any]]:
+        return list(self._items)
+
+
+class RadioDesk:
+    """The radio of one room. The relay calls it under its lock."""
+
+    def __init__(self) -> None:
+        self._sent: dict[str, float] = {}
+        self._requests: dict[str, tuple[str, float]] = {}
+
+    def say(self, player_id: str, name: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What everybody hears, or nothing."""
+        text = clean_text(message.get("text"))
+        if not text or now - self._sent.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
+            return None
+        self._sent[player_id] = now
+        preset = message.get("preset")
+        request = REQUESTS.get(preset) if type(preset) is int else None
+        if request:
+            self._requests[request] = (name, now)
+        return {"player_id": player_id, "name": name, "text": text}
+
+    def left(self, player_id: str) -> None:
+        self._sent.pop(player_id, None)
+
+    def fulfilled(self, request: str) -> None:
+        self._requests.pop(request, None)
+
+    def requests(self, now: float) -> dict[str, str]:
+        """Who asks for what: the last player for every request."""
+        self._requests = {key: item for key, item in self._requests.items() if now - item[1] < REQUEST_S}
+        return {key: item[0] for key, item in self._requests.items()}

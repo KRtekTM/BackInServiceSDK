@@ -433,6 +433,8 @@ class TelemetrySnapshot:
     # When this player started the fireworks, in the time of the room.
     fireworks: int | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
+    # What this player has said into the radio of the cab, with own numbers.
+    radio: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
     signal_changes: dict[str, Any] = field(default_factory=dict)
@@ -481,6 +483,8 @@ class TelemetrySnapshot:
             fireworks=payload["fireworks"] if type(payload.get("fireworks")) is int else None,
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
+            radio=[item for item in payload["radio"] if isinstance(item, dict)][:16]
+            if isinstance(payload.get("radio"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
             signal_changes=dict(payload["signal_changes"]) if isinstance(payload.get("signal_changes"), dict) else {},
             head=payload["head"] if type(payload.get("head")) is int else None,

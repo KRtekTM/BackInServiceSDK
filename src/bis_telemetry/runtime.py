@@ -174,6 +174,7 @@ class BridgeRuntime:
         train_collisions: bool = False,
         tunnel_lights: bool = False,
         ars_limits: bool = True,
+        radio_chat: bool = True,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         if self.relay is not None:
@@ -185,6 +186,7 @@ class BridgeRuntime:
             train_collisions=train_collisions,
             tunnel_lights=tunnel_lights,
             ars_limits=ars_limits,
+            radio_chat=radio_chat,
             notices=notices,
         )
         try:

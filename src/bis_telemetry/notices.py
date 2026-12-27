@@ -35,6 +35,8 @@ DEFAULT_NOTICES = frozenset(NOTICE_KINDS) - {"messages"}
 OPTION_TEXTS = {
     ("tunnel_lights", True): "Tunely se rozsvítily.",
     ("tunnel_lights", False): "Tunely zhasly.",
+    ("radio_chat", True): "Chat přes vysílačku je zapnutý.",
+    ("radio_chat", False): "Chat přes vysílačku je vypnutý.",
     ("ars_limits", True): "Limity ARS jsou zapnuté, zase hlídají rychlost.",
     ("ars_limits", False): "Limity ARS jsou vypnuté, rychlost nehlídají.",
 }

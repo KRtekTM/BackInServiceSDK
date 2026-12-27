@@ -34,6 +34,7 @@ from .loadcheck import UNKNOWN, check_loaded
 from .nickname import default_player_name, read_save_nickname
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
 from .preferences import load_launcher_settings, save_launcher_settings
+from .radio import GRAFFITI, LIGHTS
 from .runtime import BridgeRuntime, fetch_json, port_open
 from .tkkeys import fix_typing
 from .updates import WEBSITE_URL, find_newer_version
@@ -125,6 +126,7 @@ class LauncherApp(tk.Tk):
         self.train_collisions_var = tk.BooleanVar(value=preferences.get("train_collisions_enabled", False))
         self.tunnel_lights_var = tk.BooleanVar(value=preferences.get("tunnel_lights_enabled", False))
         self.ars_limits_var = tk.BooleanVar(value=preferences.get("ars_limits_enabled", True))
+        self.radio_chat_var = tk.BooleanVar(value=preferences.get("radio_chat_enabled", True))
         self.notice_vars = {
             kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
             for kind in NOTICE_KINDS
@@ -372,9 +374,16 @@ class LauncherApp(tk.Tk):
             command=self._apply_ars_limits,
         )
         self.ars_limits_check.pack(side="left", padx=(0, 16))
+        self.radio_chat_check = ttk.Checkbutton(
+            drive_row,
+            text="Chat přes vysílačku",
+            variable=self.radio_chat_var,
+            command=self._apply_radio_chat,
+        )
+        self.radio_chat_check.pack(side="left", padx=(0, 16))
         self.demo_check = ttk.Checkbutton(
             drive_row,
-            text="Zobrazit demo připojeného vzdáleného vlaku",
+            text="Demo vzdáleného vlaku",
             variable=self.demo_var,
         )
         self.demo_check.pack(side="left")
@@ -632,6 +641,7 @@ class LauncherApp(tk.Tk):
             self.train_collisions_var,
             self.tunnel_lights_var,
             self.ars_limits_var,
+            self.radio_chat_var,
             *self.notice_vars.values(),
             self.source_var,
             self.name_var,
@@ -668,6 +678,7 @@ class LauncherApp(tk.Tk):
                     "train_collisions_enabled": self.train_collisions_var.get(),
                     "tunnel_lights_enabled": self.tunnel_lights_var.get(),
                     "ars_limits_enabled": self.ars_limits_var.get(),
+                    "radio_chat_enabled": self.radio_chat_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
@@ -1022,6 +1033,7 @@ class LauncherApp(tk.Tk):
                     "Multiplayer klient: nepřipojen" + (" — přezdívka je obsazená" if self._client_was_refused else "")
                 )
             self._sync_controls(install_status)
+            self._show_requests()
             if not self.busy:
                 self.status_var.set("Připraveno.")
         except Exception as exc:  # noqa: BLE001
@@ -1235,6 +1247,22 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_ars_limits(self.ars_limits_var.get())
 
+    def _apply_radio_chat(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_radio_chat(self.radio_chat_var.get())
+
+    def _show_requests(self) -> None:
+        """Who asks by radio for what only this window can do."""
+        running = self.runtime.relay_running and self.runtime.relay is not None
+        asked = self.runtime.relay.radio_requests() if running else {}
+
+        def text(label: str, request: str, room: int) -> str:
+            name = asked.get(request)
+            return f"{label} (prosí {name if len(name) <= room else name[:room - 1] + '…'})" if name else label
+
+        self.tunnel_lights_check.configure(text=text("Rozsvítit tunely", LIGHTS, 9))
+        self.wash_btn.configure(text=text("Umýt graffiti", GRAFFITI, 16) if GRAFFITI in asked else "Umýt místnost od graffiti")
+
     def _wash_graffiti(self) -> None:
         if self.runtime.relay_running and self.runtime.relay is not None:
             count = self.runtime.relay.wash_graffiti()
@@ -1251,6 +1279,7 @@ class LauncherApp(tk.Tk):
                 train_collisions=self.train_collisions_var.get(),
                 tunnel_lights=self.tunnel_lights_var.get(),
                 ars_limits=self.ars_limits_var.get(),
+                radio_chat=self.radio_chat_var.get(),
                 notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001
