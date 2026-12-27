@@ -28,8 +28,10 @@ local MATERIAL = "/Engine/EngineMaterials/Widget3DPassThrough.Widget3DPassThroug
 -- tube shines a little blue, the pictures themselves are gray.
 local LIGHT = {R = 0.13, G = 0.145, B = 0.165, A = 1}
 local NEAR_CM, DRAW_CM = 260, 3000
--- The grain of the weak signal moves only for those who can see it.
-local SNOW_CM, SNOW_MS = 800, 70
+-- The weak signal: the picture waves and hops, the grain moves a little slower.
+-- Only for those who can see it.
+local SNOW_CM, SNOW_MS, WAVE_MS = 800, 70, 30
+local STRIP = 24                     -- so many points of the screen move together
 local TILE, COLUMNS, ATLAS_W, ATLAS_H = 16, 20, 320, 192
 local WIDTH, HEIGHT = 320, 208       -- the board and one line of text below it
 -- The same under the glass: three times larger, with a dark margin around.
@@ -224,7 +226,7 @@ local function make(world, body, tiles, now)
     for name, texture in pairs({BisAtlas = atlas, BisGlass = glass, BisSnow = snow, BisBoard = board}) do
         ue.call(paint, "SetTextureParameterValue", FName(name), texture)
     end
-    screen, drawn = {actor = made, target = target, board = board, atlas = atlas, glass = glass, snow = snow, next_snow = 0, library = library}, {}
+    screen, drawn = {actor = made, target = target, board = board, atlas = atlas, glass = glass, snow = snow, next_snow = 0, next_wave = 0, library = library}, {}
 end
 
 local function text(cells, row_x, words)
@@ -248,6 +250,21 @@ local function paint(world, target, pictures)
     return ue.call(screen.library, "EndDrawCanvasToRenderTarget", world, back.Context or back)
 end
 
+-- How far the lines at ``y`` (0 to 1) are from their place, in points of the screen.
+function tv.sway(y, now)
+    local t = now / 1000
+    -- Slow swelling, so it is not the same all the time.
+    local strength = 0.65 + 0.35 * math.sin(t * 0.7)
+    return strength * (3.5 * math.sin(y * 7 + t * 2.3) + 1.2 * math.sin(y * 23 - t * 5.9)) + math.sin(t * 1.3)
+end
+
+-- The whole picture trembles a little and now and then it hops up and settles.
+function tv.hop(now)
+    local t = now / 1000
+    local since_hop = t % 19 % 11
+    return math.sin(t * 5.3) + 0.6 * math.sin(t * 13.7) - 8 * math.exp(-since_hop * 7) * math.cos(since_hop * 16)
+end
+
 -- Only what differs from the last picture is drawn on the board.
 local function draw(world, now, distance)
     local shown = vlak.picture(game, ticks, since)
@@ -268,7 +285,7 @@ local function draw(world, now, distance)
             list[#list + 1] = {x * 8, HEIGHT - TILE, 8, letter >= 0 and letter * 8 or 312, letter >= 0 and 176 or 112}
         end
     end
-    local snowing = distance < SNOW_CM ^ 2 and now >= screen.next_snow
+    local snowing = distance < SNOW_CM ^ 2 and now >= screen.next_wave
     if #list == 0 and not snowing then return end
     if #list > 0 and not paint(world, screen.board, function(put)
         for _, item in ipairs(list) do
@@ -276,22 +293,28 @@ local function draw(world, now, distance)
                 {X = item[4] / ATLAS_W, Y = item[5] / ATLAS_H}, {X = item[3] / ATLAS_W, Y = TILE / ATLAS_H}, OPAQUE)
         end
     end) then return end
-    screen.next_snow = now + SNOW_MS
+    screen.next_wave = now + WAVE_MS
+    if now >= screen.next_snow then
+        screen.next_snow = now + SNOW_MS
+        screen.snows = {{X = math.random(), Y = math.random(0, 239) / 240}, {X = math.random(), Y = math.random(0, 239) / 240}}
+        screen.slip = math.random(-3, 3)
+    end
     local from, whole = {X = 0, Y = 0}, {X = 1, Y = 1}
     local wide, high = SCREEN_W - 2 * MARGIN_X, SCREEN_H - 2 * MARGIN_Y
     -- A band wanders down the picture where the lines do not hold their place.
     local band = 60
-    local top = now // 9 % (high * 2)
-    local slip = math.random(-4, 4)
+    local top, hop = now // 9 % (high * 2), tv.hop(now)
     ue.call(screen.library, "ClearRenderTarget2D", world, screen.target, {R = 0, G = 0, B = 0, A = 1})
     paint(world, screen.target, function(put)
-        put(screen.board, MARGIN_X, MARGIN_Y, wide, high, from, whole, OPAQUE)
+        for y = 0, high - STRIP, STRIP do
+            local slip = tv.sway(y / high, now) + (y >= top and y < top + band and screen.slip or 0)
+            put(screen.board, MARGIN_X + slip, MARGIN_Y + y + hop, wide, STRIP, {X = 0, Y = y / high}, {X = 1, Y = STRIP / high}, OPAQUE)
+        end
         if top + band <= high then
-            put(screen.board, MARGIN_X + slip, MARGIN_Y + top, wide, band, {X = 0, Y = top / high}, {X = 1, Y = band / high}, OPAQUE)
-            put(screen.snow, 0, MARGIN_Y + top, SCREEN_W, band, {X = math.random(), Y = math.random(0, 239) / 240}, {X = 1, Y = band / SCREEN_H}, TRANSLUCENT)
+            put(screen.snow, 0, MARGIN_Y + top, SCREEN_W, band, screen.snows[1], {X = 1, Y = band / SCREEN_H}, TRANSLUCENT)
         end
         -- Not in the corner, which colors the rim of the tube.
-        put(screen.snow, RIM, RIM, SCREEN_W - 2 * RIM, SCREEN_H - 2 * RIM, {X = math.random(), Y = math.random(0, 239) / 240},
+        put(screen.snow, RIM, RIM, SCREEN_W - 2 * RIM, SCREEN_H - 2 * RIM, screen.snows[2],
             {X = 1 - 2 * RIM / SCREEN_W, Y = 1 - 2 * RIM / SCREEN_H}, TRANSLUCENT)
         put(screen.glass, 0, 0, SCREEN_W, SCREEN_H, from, whole, TRANSLUCENT)
     end)

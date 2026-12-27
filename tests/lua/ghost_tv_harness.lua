@@ -108,6 +108,19 @@ draws = {}
 tick(nil)
 assert(#draws < 100)
 
+-- The waves and hops are seen but the picture stays within the margin of the screen.
+local widest, highest, moved = 0, 0, 0
+for time = 0, 60000, 30 do
+    for row = 0, 25 do
+        local sway = tv.sway(row / 26, time)
+        widest = math.max(widest, math.abs(sway))
+        moved = math.max(moved, math.abs(sway - tv.sway(row / 26, time + 30)))
+        assert(math.abs(sway - tv.sway((row + 1) / 26, time)) < 6, "the lines are not torn apart")
+    end
+    highest = math.max(highest, math.abs(tv.hop(time)))
+end
+assert(widest > 3 and widest < 6 and highest > 5 and highest < 10 and moved < 1)
+
 -- The grain moves for those near, a far picture is drawn only when it changes.
 local before = cleared
 tick(nil, 4)
