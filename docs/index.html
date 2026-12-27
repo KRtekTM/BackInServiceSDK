@@ -178,7 +178,7 @@
     <div class="facts">
       <div>
         <h3>Věrné soupravy</h3>
-        <p>Vlaky ostatních hráčů mají stejné modely jako soupravy ve hře. Světla, dveře, cílová stanice, pořadí i evidenční číslo odpovídají tomu, co má daný hráč ve své hře.</p>
+        <p>Vlaky ostatních hráčů mají stejné modely jako soupravy ve hře. Světla, dveře, cílová stanice, pořadí i evidenční číslo odpovídají tomu, co má daný hráč ve své hře. Ve voze uvidíš i jeho cestující.</p>
       </div>
       <div>
         <h3>Hráči jako postavy</h3>
@@ -264,10 +264,13 @@
   <section class="wrap split" id="pripojeni">
     <div>
       <h2>Jak se připojit k ostatním</h2>
+      <p>Nejdřív si podle části <a href="#zacit">Jak začít</a> nainstaluj SDK. Najdeš tam i videonávod, který ukazuje také připojení.</p>
       <ol class="steps">
         <li><h3>Všichni si nainstalují oba mody</h3><p>Každý hráč potřebuje mod pro telemetrii i mod pro multiplayer. Všichni musí mít stejnou verzi SDK.</p></li>
-        <li><h3>Hostitel spustí relay</h3><p>Relay je server, který propojuje hráče. Spouští se jedním tlačítkem v launcheru. Port TCP <code>27110</code> na počítači hostitele musí být pro ostatní hráče dostupný.</p></li>
-        <li><h3>Hráči se připojí</h3><p>Každý v launcheru zadá IP adresu hostitele a svou přezdívku. Sám hostitel zadá adresu <code>127.0.0.1</code>.</p></li>
+        <li><h3>Hostitel spustí relay</h3><p>Relay je server, který propojuje hráče. Hostitel nejdřív v launcheru stiskne <b>Povolit ve firewallu</b> a potom <b>Spustit multiplayer relay</b>.</p></li>
+        <li><h3>Hostitel pošle ostatním svou adresu</h3><p>Ve společné domácí síti stačí adresa IPv4 jeho počítače. Při hraní přes internet musí na routeru přesměrovat port TCP <code>27110</code> na svůj počítač a poslat veřejnou adresu, nebo se můžete spojit přes VPN.</p></li>
+        <li><h3>Každý připojí svého klienta</h3><p>V launcheru vyplň adresu relay a svou přezdívku a stiskni <b>Připojit klienta</b>. Hostitel nechá adresu <code>127.0.0.1</code>. Každá přezdívka může být v místnosti jen jednou.</p></li>
+        <li><h3>Spusťte hru</h3><p>V hlavním menu zvol <b>Start multiplayer</b>. Hostitel ať vstoupí do herního světa jako první, aby se stal správcem místnosti.</p></li>
         <li><h3>Usedni do kabiny</h3><p>Souprava, kterou si přivoláš, se ostatním hráčům objeví, až když usedneš do její kabiny a tím ji aktivuješ. Hra ti to po načtení světa připomene. Aktivní soupravu poznáš podle toho, že se její údaje zobrazí na <a href="#telemetrie">dashboardu</a>.</p></li>
       </ol>
     </div>
@@ -291,7 +294,7 @@
     <div class="facts">
       <div>
         <h3>Údaje o jízdě</h3>
-        <p>SDK čte rychlost a její limit, stav brzd a dveří, stanici, cíl, počet cestujících, herní čas i stav zařízení ARS. Údaje získává přímo z paměti spuštěné hry, nebo pomocí modu.</p>
+        <p>SDK čte rychlost, současnou i příští povolenou rychlost, stav brzd a dveří, stanici, cíl, počet cestujících, herní čas i stav zařízení ARS. Údaje získává přímo z paměti spuštěné hry, nebo pomocí modu.</p>
       </div>
       <div>
         <h3>Souprava na mapě</h3>
@@ -307,8 +310,9 @@
   <section class="wrap split">
     <div>
       <h2>Všechno v jednom okně</h2>
-      <p>Launcher je ovládací okno SDK. Nainstaluje mody, spustí webserver, otevře dashboard a připojí tě k multiplayeru. Příkazový řádek k tomu nepotřebuješ.</p>
-      <p>Když jsou mody ve hře starší než SDK, launcher to pozná a nabídne jejich aktualizaci. Při odinstalaci odstraní UE4SS i mody a původní soubory hry ponechá beze změny.</p>
+      <p>Launcher je ovládací okno SDK. Nainstaluje mody, spustí webserver, otevře dashboard a připojí tě k multiplayeru. Umí také povolit multiplayer ve Windows Firewall. Příkazový řádek k tomu nepotřebuješ.</p>
+      <p>Launcher ti po spuštění oznámí, když vyjde nová verze SDK. Pozná i zastaralé mody ve hře a nabídne jejich aktualizaci. Když se SDK ve hře nenačte, napíše důvod a poradí, co s tím.</p>
+      <p>Při odinstalaci odstraní UE4SS i mody a původní soubory hry ponechá beze změny.</p>
     </div>
     <figure>
       <a href="img/launcher.webp"><img src="img/launcher.webp" width="982" height="611" loading="lazy" alt="Ovládací okno SDK se skupinami Instalace do hry, Telemetrický webserver, Multiplayer relay a Multiplayer klient"></a>
@@ -318,13 +322,18 @@
 
   <section class="wrap" id="zacit">
     <h2>Jak začít</h2>
-    <p class="intro">Potřebuješ Windows, hru Back in Service a <a href="https://www.python.org/downloads/windows/">Python 3.11 nebo novější</a> včetně součásti Tkinter. Python musí jít spustit příkazem <code>python</code>.</p>
+    <p class="intro">Potřebuješ Windows 10 nebo 11 a hru Back in Service ze Steamu. Celým postupem od instalace až po společnou jízdu tě provede videonávod, stejné kroky najdeš i pod ním.</p>
+    <figure class="shot">
+      <iframe src="https://www.youtube-nocookie.com/embed/HXJD8DBHX7s" title="Videonávod: instalace SDK a multiplayer" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Videonávod k instalaci a multiplayeru, natočený s verzí SDK 0.2.61. Ostatní hráči jsou v něm simulovaní. Hudba: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, licence <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
+    </figure>
     <ol class="steps">
-      <li><h3>Stáhni a rozbal SDK</h3><p>Stáhni si <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">nejnovější balíček ZIP</a> a rozbal ho do nové složky mimo složku hry.</p></li>
-      <li><h3>Spusť <code>launcher.bat</code></h3><p>Otevře se ovládací okno, které samo vyhledá nainstalovanou hru.</p></li>
-      <li><h3>Nainstaluj UE4SS a mody</h3><p>UE4SS je nástroj, který do hry načítá mody. Launcher ho při první instalaci stáhne z internetu. Před instalací hru zavři. Pokud chceš hrát multiplayer, nech zaškrtnuté obě volby. Pokud ti stačí telemetrie, můžeš tento krok přeskočit a SDK bude číst údaje přímo z paměti hry.</p></li>
-      <li><h3>Spusť hru a usedni do kabiny</h3><p>Údaje se začnou načítat, jakmile převezmeš řízení soupravy.</p></li>
-      <li><h3>Spusť telemetrický webserver</h3><p>Tlačítkem <b>Otevřít dashboard</b> pak otevřeš stránku <code>http://127.0.0.1:27100/</code>. První údaje se na ní objeví během několika sekund. Pokud chceš hrát s ostatními, pokračuj <a href="#pripojeni">připojením k místnosti</a>.</p></li>
+      <li><h3>Nainstaluj Python</h3><p>SDK potřebuje Python 3.11 nebo novější. Na stránce <a href="https://www.python.org/downloads/">python.org</a> klikni na odkaz s číslem verze pod velkým žlutým tlačítkem. V instalátoru nejdřív zaškrtni <b>Add python.exe to PATH</b> a pak zvol <b>Install Now</b>. Pokud už máš Python z Microsoft Storu, můžeš si ho nechat.</p></li>
+      <li><h3>Stáhni a rozbal SDK</h3><p>Stáhni si <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">nejnovější balíček ZIP</a> a celý ho rozbal do nové složky mimo složku hry.</p></li>
+      <li><h3>Spusť <code>launcher.bat</code></h3><p>Otevře se launcher, který sám vyhledá nainstalovanou hru. Černé okno vedle něj nech otevřené, jinak se launcher zavře. Pokud spuštění zastaví ochrana Windows, klikni na <b>Další informace</b> a <b>Přesto spustit</b>.</p></li>
+      <li><h3>Nainstaluj UE4SS a mody</h3><p>UE4SS je nástroj, který do hry načítá mody. Zavři hru, nech zaškrtnuté obě volby a stiskni <b>Nainstalovat UE4SS</b>. Launcher ho při první instalaci stáhne z internetu. Pokud ti stačí telemetrie, můžeš tento krok přeskočit a SDK bude číst údaje přímo z paměti hry.</p></li>
+      <li><h3>Spusť telemetrický webserver a hru</h3><p>Obojí spustíš v launcheru. Vlevo nahoře ve hře se objeví malý nápis „SDK běží“. Dokud v launcheru nic nespustíš, stojí tam „SDK připojeno“. Bez nainstalovaných modů se nápis nezobrazuje.</p></li>
+      <li><h3>Usedni do kabiny</h3><p>Tlačítkem <b>Otevřít dashboard</b> otevřeš stránku <code>http://127.0.0.1:27100/</code>. Údaje se na ní objeví několik sekund poté, co převezmeš řízení soupravy. Pokud chceš hrát s ostatními, pokračuj <a href="#pripojeni">připojením k místnosti</a>.</p></li>
     </ol>
   </section>
 
@@ -374,9 +383,13 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
   <section class="wrap">
     <h2>Dobré vědět</h2>
     <details><summary>Bude SDK fungovat i po aktualizaci hry?</summary><p>Nemusí. Tato verze je určená pro hru ze Steamu, build 25714832. Hra nemá oficiální rozhraní pro telemetrii, takže po její aktualizaci může čtení údajů přestat fungovat.</p></details>
-    <details><summary>Odesílají se někam moje údaje?</summary><p>Telemetrie zůstává ve tvém počítači a neukládá se na disk. Webserver je ve výchozím nastavení dostupný jen z tvého počítače. V multiplayeru se tvá přezdívka a stav tvé soupravy a postavy posílají ostatním hráčům přes server, ke kterému se připojíš.</p></details>
+    <details><summary>Jak SDK aktualizuju?</summary><p>Zavři hru i starý launcher, stáhni si novou verzi a rozbal ji do nové složky. Starou složku smaž, ať ji omylem nespustíš. V novém launcheru pak klikni na <b>Aktualizovat</b>, aby se vyměnily i mody ve hře. Tvoje nastavení zůstane zachované. Při společném hraní musí aktualizovat všichni.</p></details>
+    <details><summary>Co když se launcher nespustí?</summary><p>Nejčastěji chybí Python nebo ho Windows nenajdou. Nainstaluj ho znovu z python.org, zaškrtni <b>Add python.exe to PATH</b> a potom znovu spusť <code>launcher.bat</code>.</p></details>
+    <details><summary>Co když ve hře není nápis „SDK běží“ ani „SDK připojeno“?</summary><p>Launcher musí být otevřený a mody nainstalované. Spusť hru tlačítkem v launcheru, nech ji asi minutu běžet a podívej se, co launcher píše. Když chybí Microsoft Visual C++, nabídne ti jeho stažení. Pokud jsou mody zastaralé, zavři hru a klikni na <b>Aktualizovat</b>.</p></details>
+    <details><summary>Co když se nejde připojit k místnosti?</summary><p>Hostitel ať zkontroluje, že mu běží relay a že ji má povolenou ve firewallu. Ostatní ať zkontrolují adresu a port <code>27110</code>. Přes internet musí být port přesměrovaný na routeru. Všichni musí mít stejnou verzi SDK a každý jinou přezdívku.</p></details>
+    <details><summary>Odesílají se někam moje údaje?</summary><p>Telemetrie zůstává ve tvém počítači a neukládá se na disk. Launcher se po spuštění jen zeptá GitHubu, jestli nevyšla nová verze. Webserver je ve výchozím nastavení dostupný jen z tvého počítače. V multiplayeru se tvá přezdívka a stav tvé soupravy a postavy posílají ostatním hráčům přes server, ke kterému se připojíš.</p></details>
     <details><summary>Proč ostatní nevidí mou přivolanou soupravu?</summary><p>Ostatním se objeví, až když usedneš do její kabiny. Do té doby není aktivní a vidíš ji jen ty. Po usednutí si na dashboardu ověř, že se zobrazují údaje tvé soupravy.</p></details>
-    <details><summary>Co hráči nemají společné?</summary><p>Polohu výhybek, protože vlaky řízené počítačem mají v každé hře vlastní jízdní cesty. Ostatní také neuvidí nápovědy, které hra zobrazuje tobě.</p></details>
+    <details><summary>Co hráči nemají společné?</summary><p>Výhybky, vlaky řízené počítačem ani lidi čekající na nástupištích. Ty má každý ve své hře vlastní. Návěstidla se ale řídí hrou správce, takže můžeš stát na červenou kvůli vlaku, který nevidíš. Předejdeš tomu, když hostitel před spuštěním relay zaškrtne volbu <b>Vypnout AI vlaky</b>. Ostatní také neuvidí nápovědy, které hra zobrazuje tobě.</p></details>
     <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Při instalaci modů do ní přibude UE4SS a vybrané mody. UE4SS se stahuje z oficiálního vydání na GitHubu a ověřuje se kontrolním součtem. V launcheru můžeš všechno zase odinstalovat.</p></details>
     <details><summary>Co když Windows odmítnou přístup ke hře?</summary><p>Spusť launcher se stejnými oprávněními jako hru. Pokud hru spouštíš jako správce, spusť tak i launcher.</p></details>
   </section>
