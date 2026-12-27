@@ -11,7 +11,13 @@ local BALL = {
     "/Game/GEN3/ITEMS/sound/sound_bucket4.sound_bucket4",
     "/Game/PadlockAndKeypadPack/Padlock/Audio/S_padlock_click.S_padlock_click",
 }
-local HEARD_CM, HISS_VOLUME, BALL_VOLUME = 2500, 0.35, 0.4
+-- A wet mop on the floor, played faster, is the nib rubbing on the wall.
+local RUB = {
+    "/Game/Vehicle/Hydrodyne_III/sound/fx/Mopping_Floor_01.Mopping_Floor_01",
+    "/Game/Vehicle/Hydrodyne_III/sound/fx/Mopping_Floor_02.Mopping_Floor_02",
+}
+local HEARD_CM, HISS_VOLUME, BALL_VOLUME, RUB_VOLUME = 2500, 0.35, 0.4, 0.3
+local RUB_MS = 520
 -- Shaking, the same for the own can and for those of the others.
 hiss.SHAKE_MS = 2400
 local STROKE_MS = 105
@@ -47,6 +53,13 @@ end
 
 function hiss.stop(playing)
     if ue.valid(playing) then ue.call(playing, "FadeOut", 0.12, 0, 0) end
+end
+
+-- The marker is heard as long as this is called.
+function hiss.write(world, state, point, distance, now)
+    if now < (state.rub or 0) then return end
+    state.rub = now + RUB_MS * (0.85 + 0.3 * math.random())
+    play(world, RUB[math.random(#RUB)], point, distance and distance * 4, RUB_VOLUME, 1.7 + 0.3 * math.random(), now)
 end
 
 -- Where the shaken hand is, -1 to 1, ``age`` milliseconds after it began. The

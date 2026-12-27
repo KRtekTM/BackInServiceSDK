@@ -1,6 +1,7 @@
 local ue = require("ghost_unreal")
 local can = require("ghost_can")
 local hiss = require("ghost_hiss")
+local grips = require("ghost_grip")
 local torch = {}
 
 -- The game's own item: the model with both of its lights. It has no logic
@@ -16,6 +17,8 @@ local LENS_PLACE = {Rotation = {X = 0, Y = 0, Z = 0, W = 1}, Translation = {X = 
 local DRAW_CM, KEEP_CM = 25000, 27000
 local SHADOW_CM = 6000
 local LIFT_MS = 350         -- the arm goes up or down
+local CHANGE_MS = 900
+local FINGERS_CM = 1500     -- farther away the fingers stay as they are
 local REACH_DEG = 70        -- how far to a side the arm follows a turned head
 
 -- The arms of the driver figure while he stands, in the space of his mesh: +Y
@@ -29,10 +32,7 @@ local ARM = {
     lowerarm_l = {point = {x = 27.14, y = -3.79, z = 118.95}, turn = {x = -0.1556, y = 0.6367, z = 0.7552, w = 0.0120}},
     hand_l = {point = {x = 32.70, y = 1.07, z = 94.34}, turn = {x = -0.4580, y = 0.5157, z = 0.6654, w = -0.2857}},
 }
--- His fingers are half closed; a stick held in them would point this way.
-local GRIP = {point = {x = -33.2, y = 10.5, z = 85.5}, rotation = {pitch = 28.9, yaw = 64.6, roll = 0}}
-local HANDLE = {x = -5, y = 0, z = 3.2} -- the place of the item that is held
-local FORWARD = {x = 1, y = 0, z = 0}
+local HANDLE = {x = -5, y = 0, z = 3.7} -- the place of the torch that is held
 
 local function mix(a, b, amount)
     local x, y, z = a.x + (b.x - a.x) * amount, a.y + (b.y - a.y) * amount, a.z + (b.z - a.z) * amount
@@ -58,42 +58,42 @@ local function turn(a, b)
     return {x = x / length, y = y / length, z = z / length, w = w / length}
 end
 
-local REST = {}
-for name, bone in pairs(ARM) do REST[name] = bone.turn or ue.quaternion(bone.rotation) end
-local UPPER = between(ARM.upperarm_r.point, ARM.lowerarm_r.point)
-local FOREARM = between(ARM.lowerarm_r.point, ARM.hand_r.point)
-local LEFT_UPPER = between(ARM.upperarm_l.point, ARM.lowerarm_l.point)
-local LEFT_FOREARM = between(ARM.lowerarm_l.point, ARM.hand_l.point)
-local GRIP_TURN = ue.quaternion(GRIP.rotation)
-local GRIP_AXIS = ue.rotate(GRIP_TURN, FORWARD)
--- Where the item belongs relative to the bone of the hand.
-local IN_HAND = (function()
-    local to_hand, held = ue.inverse(REST.hand_r), ue.rotate(GRIP_TURN, HANDLE)
-    local hand = ARM.hand_r.point
-    return {
-        point = ue.rotate(to_hand, {x = GRIP.point.x - held.x - hand.x, y = GRIP.point.y - held.y - hand.y,
-            z = GRIP.point.z - held.z - hand.z}),
-        rotation = ue.rotator(ue.multiply(to_hand, GRIP_TURN)),
-    }
-end)()
+local AHEAD, UP = ue.quaternion({pitch = 0, yaw = 90, roll = 0}), {x = 0, y = 0, z = 1}
 
--- The can is in the left hand, so that the right one can light the wall. That
--- hand is a mirror image of the right one, and so is the place of its fist.
--- The hand is turned until the can stands upright, and then follows the view.
-local AHEAD = ue.quaternion({pitch = 0, yaw = 90, roll = 0})
-local CAN_HAND, CAN_IN_HAND = (function()
-    local to_hand, hand = ue.inverse(REST.hand_r), ARM.hand_r.point
-    local function mirrored(v)
-        v = ue.rotate(to_hand, v)
-        return {x = -v.x, y = v.y, z = v.z}
+-- Both hands hold every thing the same way: ``out`` is the way from the body in
+-- the space of the mesh. The places of things and the turns of the fingers are
+-- relative to the bone of the hand, and the left hand is a mirror image.
+local SIDES = {}
+for letter, out in pairs({r = -1, l = 1}) do
+    local side = {out = out, bones = {"upperarm_" .. letter, "lowerarm_" .. letter, "hand_" .. letter}, rest = {}, place = {}, stick = {}, fingers = {}}
+    for number, name in ipairs(side.bones) do side.rest[number] = ARM[name].turn or ue.quaternion(ARM[name].rotation) end
+    side.upper = between(ARM[side.bones[1]].point, ARM[side.bones[2]].point)
+    side.forearm = between(ARM[side.bones[2]].point, ARM[side.bones[3]].point)
+    for what, grip in pairs(grips) do
+        local axis = {x = -out * grip.axis.x, y = grip.axis.y, z = grip.axis.z}
+        local stick = ue.rotate(side.rest[3], axis)
+        local way, handle
+        if what == "torch" then
+            handle = HANDLE
+            way = ue.multiply(ue.inverse(side.rest[3]), ue.quaternion({pitch = math.deg(math.asin(stick.z)), yaw = math.deg(math.atan(stick.y, stick.x)), roll = 0}))
+        else
+            -- The can stands upright and the hand is turned for it.
+            local hand = what == "can" and ue.multiply(turn(stick, UP), side.rest[3])
+            if hand then side.upright = hand end
+            handle, way = {x = 0, y = 0, z = grip.zero}, hand and ue.multiply(ue.inverse(hand), AHEAD) or turn(UP, axis)
+        end
+        local place = ue.rotate(way, handle)
+        side.stick[what] = stick
+        side.place[what] = {point = {x = -out * grip.point.x - place.x, y = grip.point.y - place.y, z = grip.point.z - place.z}, rotation = ue.rotator(way)}
+        side.fingers[what] = {}
+        for index, bone in ipairs(grip.bones) do
+            local q = bone[2]
+            side.fingers[what][index] = {bone[1] .. "_" .. letter, {x = q.x, y = -out * q.y, z = -out * q.z, w = q.w}}
+        end
     end
-    local axis = ue.rotate(REST.hand_l, mirrored(GRIP_AXIS))
-    local fist = mirrored({x = GRIP.point.x - hand.x, y = GRIP.point.y - hand.y, z = GRIP.point.z - hand.z})
-    local upright = ue.multiply(turn(axis, {x = 0, y = 0, z = 1}), REST.hand_l)
-    local rotation = ue.multiply(ue.inverse(upright), AHEAD)
-    local middle = ue.rotate(rotation, {x = 0, y = 0, z = can.HEIGHT / 2})
-    return upright, {point = {x = fist.x - middle.x, y = fist.y - middle.y, z = fist.z - middle.z}, rotation = ue.rotator(rotation)}
-end)()
+    SIDES[letter] = side
+end
+torch.SIDES = SIDES
 
 local function mix_turn(a, b, amount)
     local sign = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0 and -1 or 1
@@ -112,34 +112,42 @@ local function ahead(pitch, yaw)
     return {x = math.cos(p) * math.cos(y), y = math.cos(p) * math.sin(y), z = math.sin(p)}, yaw
 end
 
--- The rotations of the three bones for a torch pointing ``yaw`` degrees aside
--- from where the figure looks. ``lift`` goes from a hanging arm (0) to 1.
-function torch.arm(pitch, yaw, lift)
-    local aim = ahead(pitch, yaw)
-    local upper = mix(UPPER, toward(aim.x * 0.35 - 0.18, aim.y * 0.35 + 0.1, aim.z * 0.35 - 1), lift)
-    local forearm = mix(FOREARM, toward(aim.x + 0.12, aim.y, aim.z - 0.55), lift)
-    local forearm_turn = turn(FOREARM, forearm)
-    local axis = ue.rotate(forearm_turn, GRIP_AXIS)
+-- The rotations of the three bones of an arm: the upper arm and the forearm
+-- point the given ways, and ``hand`` turns the hand that just goes on straight.
+-- The turn of the hand is also returned for its fingers.
+local function pose_arm(side, upper, forearm, hand)
+    local forearm_turn = turn(side.forearm, forearm)
+    local held = hand(forearm_turn, ue.multiply(forearm_turn, side.rest[3]))
     return {
-        upperarm_r = ue.rotator(ue.multiply(turn(UPPER, upper), REST.upperarm_r)),
-        lowerarm_r = ue.rotator(ue.multiply(forearm_turn, REST.lowerarm_r)),
-        hand_r = ue.rotator(ue.multiply(turn(axis, mix(axis, aim, lift)), ue.multiply(forearm_turn, REST.hand_r))),
-    }
+        ue.rotator(ue.multiply(turn(side.upper, upper), side.rest[1])),
+        ue.rotator(ue.multiply(forearm_turn, side.rest[2])),
+        ue.rotator(held),
+    }, held
 end
 
--- The same for the left arm with a can, which is held higher. ``shake`` is the
--- place of a shaken hand from -1 to 1.
-function torch.can_arm(pitch, yaw, lift, shake)
-    local aim, side = ahead(pitch, yaw)
-    local upper = mix(LEFT_UPPER, toward(aim.x * 0.5 + 0.18, aim.y * 0.5 + 0.1, aim.z * 0.4 - 0.9), lift)
-    local forearm = mix(LEFT_FOREARM, toward(aim.x - 0.1, aim.y, aim.z + 0.15 + 0.22 * (shake or 0)), lift)
-    local forearm_turn = turn(LEFT_FOREARM, forearm)
-    local follow = ue.multiply(ue.quaternion({pitch = pitch, yaw = 90 + side, roll = 20 * (shake or 0)}), ue.inverse(AHEAD))
-    return {
-        upperarm_l = ue.rotator(ue.multiply(turn(LEFT_UPPER, upper), REST.upperarm_l)),
-        lowerarm_l = ue.rotator(ue.multiply(forearm_turn, REST.lowerarm_l)),
-        hand_l = ue.rotator(mix_turn(ue.multiply(forearm_turn, REST.hand_l), ue.multiply(follow, CAN_HAND), lift)),
-    }
+-- An arm with a torch pointing ``yaw`` degrees aside from where the figure
+-- looks. ``lift`` goes from a hanging arm (0) to 1.
+function torch.arm(side, pitch, yaw, lift)
+    local aim = ahead(pitch, yaw)
+    return pose_arm(side, mix(side.upper, toward(aim.x * 0.35 + 0.18 * side.out, aim.y * 0.35 + 0.1, aim.z * 0.35 - 1), lift),
+        mix(side.forearm, toward(aim.x - 0.12 * side.out, aim.y, aim.z - 0.9), lift), function(forearm_turn, straight)
+            local axis = ue.rotate(forearm_turn, side.stick.torch)
+            return ue.multiply(turn(axis, mix(axis, aim, lift)), straight)
+        end)
+end
+
+-- An arm with a can or a marker, which is held higher. ``shake`` is the place of
+-- a shaken hand from -1 to 1.
+function torch.can_arm(side, pitch, yaw, lift, shake, marker)
+    local aim, aside = ahead(pitch, yaw)
+    shake = shake or 0
+    return pose_arm(side, mix(side.upper, toward(aim.x * 0.5 + 0.18 * side.out, aim.y * 0.5 + 0.1, aim.z * 0.4 - 0.9), lift),
+        mix(side.forearm, toward(aim.x - 0.1 * side.out, aim.y, aim.z + (marker and 0.45 or 0.15) + 0.22 * shake), lift),
+        function(_, straight)
+            if marker then return straight end
+            local follow = ue.multiply(ue.quaternion({pitch = pitch, yaw = 90 + aside, roll = 20 * shake}), ue.inverse(AHEAD))
+            return mix_turn(straight, ue.multiply(follow, side.upright), lift)
+        end)
 end
 
 -- What a player told about the torch: light in percent, pitch, and yaw from
@@ -201,15 +209,20 @@ local function add_lens(actor)
     return ue.result(lens, "CreateDynamicMaterialInstance", 0, material, FName("None"))
 end
 
--- What a hand can hold: how to make it, where it is in the hand, and how the
--- arm holds it. ``item`` is the figure and keeps each held thing by its kind.
-local KINDS = {
-    torch = {hand = "hand_r", bones = {"upperarm_r", "lowerarm_r", "hand_r"}, place = IN_HAND, arm = torch.arm},
-    can = {hand = "hand_l", bones = {"upperarm_l", "lowerarm_l", "hand_l"}, place = CAN_IN_HAND, arm = torch.can_arm},
-}
+-- Puts a thing into the hand of a side. Bones can be scaled, and places in them are.
+local function give(item, held, side)
+    local shape = SIDES[side]
+    local scale = ue.get(ue.result(item.posed, "GetBoneScaleByName", FName(shape.bones[3]), 0), "X")
+    if type(scale) ~= "number" or scale < 1e-6 then scale = 1 end
+    local place = shape.place[held.what]
+    local p = place.point
+    held.side = side
+    return ue.attach(held.actor, item.posed, {point = {x = p.x / scale, y = p.y / scale, z = p.z / scale}, rotation = place.rotation},
+        true, shape.bones[3])
+end
 
-local function take(world, item, kind, now, look)
-    local shape = KINDS[kind]
+-- ``item`` is the figure and keeps each held thing by its kind, torch or can.
+local function take(world, item, kind, side, now, look)
     local model = kind == "torch" and class(now) or look
     local posed = model and body_of(item)
     if not posed then return nil end
@@ -220,17 +233,14 @@ local function take(world, item, kind, now, look)
     if not ue.valid(actor) then return nil end
     ue.call(actor, "SetActorEnableCollision", false)
     ue.call(posed, "CopyPoseFromSkeletalComponent", item.component)
-    local scale = ue.get(ue.result(posed, "GetBoneScaleByName", FName(shape.hand), 0), "X")
-    if type(scale) ~= "number" or scale < 1e-6 then scale = 1 end
-    local p = shape.place.point
-    local place = {point = {x = p.x / scale, y = p.y / scale, z = p.z / scale}, rotation = shape.place.rotation}
-    if not ue.attach(actor, posed, place, true, shape.hand) then
+    local held = {actor = actor, lift = 0, what = kind == "can" and look.marker and "marker" or kind}
+    if not give(item, held, side) then
         ue.destroy(actor)
         return nil
     end
     show_posed(item, true)
-    if kind == "can" then return {actor = actor, lift = 0} end
-    return {actor = actor, main = ue.get(actor, "SpotLight"), fill = ue.get(actor, "gakeGI"), lens = add_lens(actor), lift = 0}
+    if kind == "torch" then held.main, held.fill, held.lens = ue.get(actor, "SpotLight"), ue.get(actor, "gakeGI"), add_lens(actor) end
+    return held
 end
 
 local function put_away(item, kind)
@@ -263,10 +273,17 @@ local function shine(held, light, distance)
     end
 end
 
--- The can sprays (1) or is shaken (2), with the sounds of it.
+-- The can sprays (1) or is shaken (2), the marker writes (5) or is shaken (6),
+-- with the sounds of it.
 local function spray(world, held, state, distance, now)
     local spraying = state == 1
-    if state == 2 then
+    if state == 5 then
+        held.writing = held.writing or {}
+        hiss.write(world, held.writing, ue.xyz_of(held.actor), distance, now)
+        held.shake, held.shaken = 0.12 * math.sin(now * 0.021), nil
+        return
+    end
+    if state == 2 or state == 6 then
         held.shaken = held.shaken or {since = now}
         held.shake = hiss.shake(world, held.shaken, ue.xyz_of(held.actor), distance, now - held.shaken.since, now)
     else
@@ -282,9 +299,18 @@ local function spray(world, held, state, distance, now)
     held.spraying = spraying
 end
 
--- Takes a thing into the hand or puts it away, and moves the arm by it.
-local function hold(world, item, kind, told, distance, now, dt, budget, look)
+-- Takes a thing into the hand of a side or puts it away, and moves the arm by it.
+-- What is in the other hand is put down from there first.
+local function hold(world, item, kind, side, told, distance, now, dt, budget, look)
     local held = item[kind]
+    if held and look and kind == "can" and (held.what == "marker") ~= (look.marker ~= nil) then
+        -- The other thing was taken instead: the arm stays where it is.
+        local lift = held.lift
+        put_away(item, kind)
+        held = take(world, item, kind, side, now, look)
+        if not held then return budget end
+        item[kind], held.lift = held, lift
+    end
     if distance > (held and KEEP_CM or DRAW_CM) ^ 2 or (held and not ue.valid(held.actor)) then
         put_away(item, kind)
         return budget
@@ -293,40 +319,56 @@ local function hold(world, item, kind, told, distance, now, dt, budget, look)
         local retry = kind .. "_retry"
         if not told or budget < 1 or now < (item[retry] or 0) then return budget end
         item[retry], budget = now + 1000, budget - 1
-        held = take(world, item, kind, now, look)
+        held = take(world, item, kind, side, now, look)
         if not held then return budget end
         item[kind], item[retry] = held, nil
     end
     if told then held.aim = told.rotation end
-    held.lift = math.max(0, math.min(1, held.lift + (told and dt or -dt) / LIFT_MS))
+    held.lift = math.max(0, math.min(1, held.lift + (told and held.side == side and dt or -dt) / LIFT_MS))
     if not told and held.lift == 0 then
         put_away(item, kind)
         return budget
     end
+    if held.side ~= side and held.lift == 0 then give(item, held, side) end
     local aim, last = held.aim, held.arm
-    if not last or held.shake or last.shake or last.lift ~= held.lift or math.abs(last.pitch - aim.pitch) > 0.1 or math.abs(last.yaw - aim.yaw) > 0.1 then
+    if not last or held.shake or last.shake or last.lift ~= held.lift or last.side ~= held.side or math.abs(last.pitch - aim.pitch) > 0.1 or math.abs(last.yaw - aim.yaw) > 0.1 then
         local eased = held.lift * held.lift * (3 - 2 * held.lift)
-        held.arm = {lift = held.lift, pitch = aim.pitch, yaw = aim.yaw, shake = held.shake,
-            bones = KINDS[kind].arm(aim.pitch, aim.yaw, eased, held.shake)}
+        local side = SIDES[held.side]
+        local bones, hand = (kind == "can" and torch.can_arm or torch.arm)(side, aim.pitch, aim.yaw, eased, held.shake, held.what == "marker")
+        held.arm = {lift = held.lift, side = held.side, pitch = aim.pitch, yaw = aim.yaw, shake = held.shake, bones = bones, hand = hand}
     end
     return budget
 end
 
 -- ``hands`` says what the player holds: ``torch`` and ``can`` are smoothed poses
 -- from torch.read or nil, ``light`` the newest known light, ``can_state``
--- 1 for a can that sprays and 2 for a shaken one, and ``look`` its pictures.
+-- 1 for a can that sprays and 2 for a shaken one, 5 and 6 the same for a marker,
+-- and ``look`` its pictures. The right hand is the one that paints: a torch is
+-- there only when it is alone.
 -- ``distance`` is squared. Call after the figure has moved.
 function torch.update(world, item, hands, distance, now, dt, budget)
-    budget = hold(world, item, "torch", hands.torch, distance, now, dt, budget)
-    budget = hold(world, item, "can", hands.look and hands.can, distance, now, dt, budget, hands.look)
+    local painting = hands.look and hands.can
+    -- A change of the marker for the can is too short to give the torch back.
+    if painting or item.can then item.painted = now end
+    local busy = item.painted and now - item.painted < CHANGE_MS
+    budget = hold(world, item, "torch", busy and "l" or "r", hands.torch, distance, now, dt, budget)
+    if not item.torch or item.torch.side == "l" then
+        budget = hold(world, item, "can", "r", painting, distance, now, dt, budget, hands.look)
+    end
     if item.torch then shine(item.torch, hands.torch and hands.light or 0, distance) end
     if item.can then spray(world, item.can, hands.can and hands.can_state or 0, distance, now) end
     if not item.torch and not item.can then return budget end
     ue.call(item.posed, "CopyPoseFromSkeletalComponent", item.component)
-    for kind, shape in pairs(KINDS) do
-        if item[kind] then
-            for _, name in ipairs(shape.bones) do
-                ue.call(item.posed, "SetBoneRotationByName", FName(name), ue.pyr(item[kind].arm.bones[name]), 1)
+    for _, held in ipairs({item.torch or item.can, item.torch and item.can}) do
+        for index, name in ipairs(SIDES[held.side].bones) do
+            ue.call(item.posed, "SetBoneRotationByName", FName(name), ue.pyr(held.arm.bones[index]), 1)
+        end
+        if distance < FINGERS_CM ^ 2 then
+            local arm = held.arm
+            arm.fingers = arm.fingers or {}
+            for index, finger in ipairs(SIDES[held.side].fingers[held.what]) do
+                arm.fingers[index] = arm.fingers[index] or ue.pyr(ue.rotator(ue.multiply(arm.hand, finger[2])))
+                ue.call(item.posed, "SetBoneRotationByName", FName(finger[1]), arm.fingers[index], 1)
             end
         end
     end

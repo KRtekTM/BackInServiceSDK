@@ -55,25 +55,38 @@ assert(light == 100 and told.rotation.pitch == -89 and told.rotation.yaw == -90)
 assert(select(2, torch.read({light = 50, pitch = 1, yaw = 2})) == 50)
 
 -- A raised hand holds the torch exactly along the view, also up and aside.
-local GRIP = ue.rotate(ue.quaternion({pitch = 28.9, yaw = 64.6, roll = 0}), {x = 1, y = 0, z = 0})
-local HAND = ue.quaternion({pitch = 35.5, yaw = 121.1, roll = -78.4})
-local in_hand = ue.rotate(ue.inverse(HAND), GRIP)
-for _, case in ipairs({{0, 0}, {45, 0}, {-60, 30}, {10, -70}}) do
-    local axis = ue.rotate(ue.quaternion(torch.arm(case[1], case[2], 1).hand_r), in_hand)
-    local pitch, yaw = math.rad(case[1]), math.rad(90 + case[2])
-    assert(math.abs(axis.x - math.cos(pitch) * math.cos(yaw)) < 1e-3 and math.abs(axis.y - math.cos(pitch) * math.sin(yaw)) < 1e-3
-        and math.abs(axis.z - math.sin(pitch)) < 1e-3, case[1] .. "/" .. case[2])
+local grips = require("ghost_grip")
+local function near(a, b, limit)
+    return math.abs(a.x - b.x) < limit and math.abs(a.y - b.y) < limit and math.abs(a.z - b.z) < limit
 end
-local rest = ue.rotate(ue.quaternion(torch.arm(30, 0, 0).hand_r), in_hand)
-assert(math.abs(rest.x - GRIP.x) < 1e-3 and math.abs(rest.z - GRIP.z) < 1e-3, "without lift the arm keeps hanging")
+for letter, mirror in pairs({r = 1, l = -1}) do
+    local side, grip = torch.SIDES[letter], grips.torch.axis
+    local in_hand = {x = mirror * grip.x, y = grip.y, z = grip.z}
+    for _, case in ipairs({{0, 0}, {45, 0}, {-60, 30}, {10, -70}}) do
+        local bones, hand = torch.arm(side, case[1], case[2], 1)
+        local pitch, yaw = math.rad(case[1]), math.rad(90 + case[2])
+        local view = {x = math.cos(pitch) * math.cos(yaw), y = math.cos(pitch) * math.sin(yaw), z = math.sin(pitch)}
+        assert(#bones == 3 and near(ue.rotate(hand, in_hand), view, 1e-3), letter .. case[1] .. "/" .. case[2])
+        assert(near(ue.rotate(ue.quaternion(bones[3]), in_hand), view, 1e-3))
+    end
+    local _, rest = torch.arm(side, 30, 0, 0)
+    assert(near(ue.rotate(rest, in_hand), side.stick.torch, 1e-3), "without lift the arm keeps hanging")
+    -- The can stands upright in the hand and leans with the view.
+    grip = grips.can.axis
+    local _, hand = torch.can_arm(side, 0, 0, 1, 0)
+    assert(near(ue.rotate(hand, {x = mirror * grip.x, y = grip.y, z = grip.z}), {x = 0, y = 0, z = 1}, 1e-3))
+    for _, what in ipairs({"torch", "can", "marker"}) do
+        assert(#side.fingers[what] == #grips[what].bones and side.fingers[what][1][1]:match("_" .. letter .. "$"))
+    end
+end
 
 local item = {actor = figure, component = component, pose = {point = {x = 0, y = 0, z = 0}, rotation = {pitch = 0, yaw = 0, roll = 0}}}
-local now, can_state = 0, nil
+local now, can_state, look = 0, nil, {}
 local function step(value, distance, count, budget, sprayed)
     for _ = 1, count or 1 do
         now = now + 16
         local pose, shine = torch.read(value)
-        budget = torch.update(world, item, {torch = pose, light = shine, can = torch.read(sprayed), can_state = can_state, look = {}},
+        budget = torch.update(world, item, {torch = pose, light = shine, can = torch.read(sprayed), can_state = can_state, look = look},
             (distance or 500) ^ 2, now, 16, budget or 2)
     end
     return budget
@@ -98,7 +111,10 @@ assert(first.SpotLight.calls.SetCastShadows[1] == true)
 step({50, 0, 0}, 10000)
 assert(first.SpotLight.calls.SetIntensity[1] == 100 and first.SpotLight.calls.SetCastShadows[1] == false)
 step({50, 0, 0}, 500, 40)
-assert(item.torch.lift == 1 and bones.upperarm_r and bones.lowerarm_r and bones.hand_r)
+assert(item.torch.lift == 1 and bones.upperarm_r and bones.lowerarm_r and bones.hand_r and bones.index_03_r and not bones.hand_l)
+step({50, 0, 0}, 2000)
+assert(bones.hand_r and not bones.index_03_r, "fingers are not seen from afar")
+step({50, 0, 0}, 500)
 
 -- Put away: dark at once, then the arm goes down and the ordinary body is back.
 step(nil)
@@ -115,25 +131,46 @@ spawned.dead = true -- destroyed by the game
 step({100, 0, 0})
 step({100, 0, 0})
 assert(item.torch and not spawned.dead)
--- The can in the other hand: shaken, spraying, and gone without the torch.
+-- The can takes the right hand and the torch moves to the left one: shaken,
+-- spraying, and gone without the torch.
 local can, hiss, sounds = require("ghost_can"), require("ghost_hiss"), {}
-local tin
-function can.create() tin = object("can", {RootComponent = spawned.RootComponent, K2_AttachToComponent = spawned.K2_AttachToComponent,
+local tin, looks = nil, {}
+function can.create(_, look) looks[#looks + 1] = look tin = object("can", {RootComponent = spawned.RootComponent, K2_AttachToComponent = spawned.K2_AttachToComponent,
     K2_DestroyActor = spawned.K2_DestroyActor}) return tin, tin end
 function hiss.shake(_, _, _, distance) sounds.shaken = distance; return 0.5 end
+function hiss.write() sounds.written = (sounds.written or 0) + 1 end
 function hiss.start() sounds.hiss = "on"; return "hiss" end
 function hiss.stop(playing) if playing then sounds.hiss = "off" end end
+step({100, 0, 0}, 500, 40)
 can_state = 2
-step({100, 0, 0}, 500, 40, 2, {0, 0, 0})
-assert(item.can and item.torch and tin.socket == "hand_l" and bones.upperarm_l and bones.hand_l and bones.hand_r)
+step({100, 0, 0}, 500, 1, 2, {0, 0, 0})
+assert(not item.can and spawned.socket == "hand_r", "the right hand is still full")
+step({100, 0, 0}, 500, 80, 2, {0, 0, 0})
+assert(item.can and item.torch and spawned.socket == "hand_l" and tin.socket == "hand_r" and bones.upperarm_l and bones.hand_l and bones.hand_r)
+assert(bones.index_03_l and bones.index_03_r and item.can.what == "can" and item.torch.lift == 1)
 assert(sounds.shaken == 500 ^ 2 and not sounds.hiss and item.can.arm.shake == 0.5)
 can_state = 1
 step({100, 0, 0}, 500, 1, 2, {0, 0, 0})
 assert(sounds.hiss == "on" and not item.can.shake)
 step({100, 0, 0}, 500, 1)
 assert(sounds.hiss == "off", "a can that is put away is silent at once")
+-- The marker instead of the can: another thing in the same hand, at once.
+local before = tin
+look, can_state = {marker = "marker.png"}, 6
+step({100, 0, 0}, 500, 2, 2, {0, 0, 0})
+assert(before.dead and not tin.dead and item.can.what == "marker" and looks[#looks].marker and tin.socket == "hand_r" and spawned.socket == "hand_l")
+assert(item.can.shake == 0.5)
+can_state = 5
+step({100, 0, 0}, 500, 3, 2, {0, 0, 0})
+assert(sounds.written == 3 and sounds.hiss == "off")
+look, before = {}, tin
+step({100, 0, 0}, 500, 1, 2, {0, 0, 0})
+assert(before.dead and item.can.what == "can", "the thing in the hand is the one that paints")
+-- A short gap does not send the torch back, an empty hand does.
 step({100, 0, 0}, 500, 40)
-assert(not item.can and tin.dead and item.torch and component.calls.SetVisibility[1] == false)
+assert(not item.can and tin.dead and item.torch and spawned.socket == "hand_l" and component.calls.SetVisibility[1] == false)
+step({100, 0, 0}, 500, 120)
+assert(item.torch.lift == 1 and spawned.socket == "hand_r" and bones.hand_r and not bones.hand_l)
 torch.drop(item)
 assert(not item.torch and spawned.dead and component.calls.SetVisibility[1] == true)
 torch.drop(item)

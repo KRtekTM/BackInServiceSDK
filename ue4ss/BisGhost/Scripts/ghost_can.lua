@@ -36,6 +36,17 @@ local CAP = {
     {0.86, 17.72, 0.5}, {0.86, 17.72, 0.5}, {0.88, 18.6, 0.5}, {0.84, 18.78, 0.5}, {0.72, 18.88, 0.5}, {0.6, 18.86, 0.5}, {0.35, 18.74, 0.5}, {0.01, 18.7, 0.5},
 }
 
+-- The marker is turned the same way: it stands on its end, the nib is on top.
+-- The row of its picture is the height itself.
+can.MARKER_HEIGHT = 13
+local MARKER = {
+    {0.01, 0}, {0.6, 0.02}, {0.74, 0.12}, {0.78, 0.3}, {0.78, 0.55}, {0.78, 0.55}, {0.92, 0.6}, {0.96, 0.7},
+    {0.96, 8.9}, {0.93, 9.0}, {0.86, 9.02}, {0.86, 9.02}, {0.82, 9.1}, {0.8, 9.7}, {0.8, 10.3}, {0.74, 10.42}, {0.74, 10.42},
+    {0.56, 10.6}, {0.5, 11.2}, {0.48, 11.7}, {0.42, 11.8}, {0.42, 11.8},
+    {0.31, 11.82}, {0.31, 11.82}, {0.31, 12.4}, {0.29, 12.65}, {0.22, 12.86}, {0.12, 12.97}, {0.01, 13},
+}
+for _, point in ipairs(MARKER) do point[3] = 1 - point[2] / can.MARKER_HEIGHT end
+
 local function builder()
     return {vertices = {}, normals = {}, uvs = {}, tangents = {}, triangles = {}}
 end
@@ -127,7 +138,7 @@ function can.shape()
     return {metal, plastic}
 end
 
-local shape
+local shapes = {}
 local function add_section(component, index, mesh)
     return ue.call(component, "CreateMeshSection_LinearColor", index, mesh.vertices, mesh.triangles, mesh.normals, mesh.uvs, {}, {}, {}, {},
         mesh.tangents, false, false)
@@ -156,13 +167,22 @@ function can.reset()
     can.retry = nil
 end
 
--- ``look`` has the paths of the pictures: base, orm, normal, plastic, paint.
+-- The pictures for one thing from the paths of all of them.
+function can.look(all, marker, paint)
+    if type(all) ~= "table" then return nil end
+    if marker then return {marker = all.marker, marker_orm = all.marker_orm, normal = all.normal} end
+    return {base = all.base, orm = all.orm, normal = all.normal, plastic = all.plastic, paint = paint or all.paint}
+end
+
+-- ``look`` has the paths of the pictures: base, orm, normal, plastic, paint, or
+-- ``marker`` and marker_orm when it is the marker that should be made.
 function can.create(world, look, pose, now)
     local parent, names = material_now(now)
     local kind = ue.object("/Script/ProceduralMeshComponent.ProceduralMeshComponent")
     if not parent or not kind or type(look) ~= "table" then return nil end
     local normal = can.picture(world, look.normal)
-    local pictures = {{can.picture(world, look.base), normal, can.picture(world, look.orm)},
+    local pictures = look.marker and {{can.picture(world, look.marker), normal, can.picture(world, look.marker_orm)}}
+        or {{can.picture(world, look.base), normal, can.picture(world, look.orm)},
         {can.picture(world, look.paint), normal, can.picture(world, look.plastic)}}
     for _, list in ipairs(pictures) do
         for index = 1, 3 do if not list[index] then return nil end end
@@ -174,10 +194,11 @@ function can.create(world, look, pose, now)
         ue.destroy(actor)
         return nil
     end
-    shape = shape or can.shape()
+    local kind_of = look.marker and "marker" or "can"
+    shapes[kind_of] = shapes[kind_of] or (look.marker and {can.lathe(builder(), MARKER, 28)} or can.shape())
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetReceivesDecals", false)
-    for index, mesh in ipairs(shape) do
+    for index, mesh in ipairs(shapes[kind_of]) do
         if not add_section(component, index - 1, mesh) then
             ue.destroy(actor)
             return nil

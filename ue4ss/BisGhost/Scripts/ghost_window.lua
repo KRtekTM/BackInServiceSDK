@@ -103,6 +103,8 @@ function window.create(world, look, texture, pose, half, height, run, layer, now
     end
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetReceivesDecals", false)
+    -- A leaf is thinner than the decal, which would paint its inner side too.
+    if not run.body then ue.call(run.parent, "SetReceivesDecals", false) end
     -- Paint lets no light through, whichever side it comes from.
     pcall(function() component.bCastShadowAsTwoSided = true end)
     ue.call(component, "SetCastShadow", true)

@@ -31,10 +31,18 @@ def test_the_same_name_has_always_the_same_graffiti() -> None:
     assert len(sizes) == 1 and next(iter(sizes))[1] == 256
 
 
+def test_a_tag_is_another_drawing_of_the_same_name() -> None:
+    stages = graffiti.draw_tag_stages("Strojvedoucí")
+    assert stages == graffiti.draw_tag_stages("Strojvedoucí") and len(stages) == graffiti.STAGES == len(set(stages))
+    assert len({graffiti.picture_size(stage) for stage in stages}) == 1
+    assert stages[-1] != graffiti.draw("Strojvedoucí") and stages[-1] != graffiti.draw_tag_stages("Strojvedouci")[-1]
+
+
 @pytest.mark.parametrize("name", ["", "ěščřžýáíéúůďťňó ĚŠČŘŽ", "x" * 80, "漢字", "A\u0301 b", "../..\\:*?"])
 def test_any_name_can_be_painted(name: str) -> None:
     assert graffiti.picture_size(graffiti.draw(name))[1] == 256
     assert Path(graffiti.file_name(name)).name == graffiti.file_name(name)
+    assert graffiti.picture_size(graffiti.draw_tag_stages(name)[-1])[0] > 0
     text, _font = graffiti.drawable(name)
     assert text and len(text) <= graffiti.MAX_LETTERS
 
@@ -46,6 +54,14 @@ def test_any_name_can_be_painted(name: str) -> None:
 ])
 def test_bad_places_are_refused(value: object) -> None:
     assert place(value) is None
+
+
+def test_only_a_true_marker_is_a_marker() -> None:
+    assert place(painted(1, marker=True))["marker"] is True
+    for value in (False, 1, "yes", None):
+        assert "marker" not in place(painted(1, marker=value))
+    good = {"id": 3, "name": "A", "world_id": "map", "at": WALL, "marker": True}
+    assert received([good])[0]["marker"] is True
 
 
 def test_wall_keeps_the_newest_paintings() -> None:
@@ -103,7 +119,11 @@ def test_graffiti_reaches_everybody_and_is_washed(tmp_path: Path) -> None:
         assert late.graffiti()[0]["part"] == 0.5 and late.graffiti()[0]["name"] == "Malíř"
         painter.publish_graffiti("map", painted(1, part=1))
         wait_for(lambda: late.graffiti()[0]["part"] == 1)
-        assert relay.wash_graffiti() == 1
+        time.sleep(0.9)
+        painter.publish_graffiti("map", painted(2, marker=True))
+        wait_for(lambda: len(late.graffiti()) == 2)
+        assert [piece.get("marker") for piece in late.graffiti()] == [None, True]
+        assert relay.wash_graffiti() == 2
         wait_for(lambda: not any(client.graffiti() for client in clients))
     finally:
         for client in clients:
@@ -131,6 +151,14 @@ def test_files_for_the_game(tmp_path: Path) -> None:
         image = Path(row["image"])
         assert image.is_file() and all(image.with_name(f"{image.stem}-{stage}.png").is_file() for stage in range(1, row["stages"]))
         assert all(Path(path).is_file() for path in files.can().values())
+        # A tag is a smaller picture of its own over the older one.
+        wall.add("b", "Strojvedoucí", "map", painted(1, marker=True), 10.0)
+        before = files.revision
+        files.update(wall.pieces, ["Kolega"])
+        wait_for(lambda: files.revision != before)
+        sprayed, tag = json.loads((tmp_path / "graffiti.json").read_text(encoding="utf-8"))["pieces"]
+        assert sprayed["image"] == row["image"] != tag["image"] and Path(tag["image"]).is_file()
+        assert tag["height"] < sprayed["height"] and sprayed["id"] < tag["id"]
         # Growing does not write the list again.
         before = files.revision
         wall.grow("a", painted(1, part=0.5))

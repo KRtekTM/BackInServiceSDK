@@ -325,10 +325,13 @@ class Canvas:
     def png(self) -> bytes:
         return self._encode(self._raw())
 
-    def stages(self) -> list[bytes]:
-        """The picture being sprayed from the left to the right, up to the complete one."""
+    def stages(self, soft: float = 90.0) -> list[bytes]:
+        """The picture being painted from the left to the right, up to the complete one.
+
+        ``soft`` is the width of the unfinished edge.
+        """
         raw = self._raw()
-        rng, line, soft = random.Random(self.width), 4 * self.width + 1, 90.0
+        rng, line = random.Random(self.width), 4 * self.width + 1
         result = []
         for stage in range(1, STAGES):
             part = bytearray(raw)
@@ -556,6 +559,72 @@ def draw_stages(name: str) -> tuple[list[bytes], Color]:
 
     _ornament(canvas, area, rng, width, top, body, upper, dark, glow)
     return canvas.stages(), can
+
+
+INK: Color = (17, 17, 21)
+
+
+def draw_tag_stages(name: str) -> list[bytes]:
+    """The nickname written with a black marker: letters of one line and a flourish."""
+    text, spare = drawable(name)
+    rng = _random("marker:" + name)
+    # Letters with drips belong to a can.
+    fonts = [font for font in FONTS if font != "RubikWetPaint" and all(char == " " or load_font(font).glyph(char) for char in text)]
+    font_name = rng.choice(fonts or [spare])
+    letters = _letters(text, font_name, rng)
+    slant, stretch = rng.uniform(0.0, 0.38), rng.uniform(0.95, 1.3)
+    letters = [[[(x - slant * y, y * stretch) for x, y in contour] for contour in letter] for letter in letters]
+    points = [point for letter in letters for contour in letter for point in contour]
+    left, right = min(x for x, _ in points), max(x for x, _ in points)
+    top, bottom = min(y for _, y in points), max(y for _, y in points)
+    side, above, below = 56, 46, 58
+    scale = min((HEIGHT - above - below) / (bottom - top), (MAX_WIDTH - 2 * side) / (right - left))
+    width = max(MIN_WIDTH, math.ceil(((right - left) * scale + 2 * side) / 4) * 4)
+    dx = (width - (right - left) * scale) / 2 - left * scale
+    dy = above + (HEIGHT - above - below - (bottom - top) * scale) / 2 - top * scale
+    ink = Mask(width, HEIGHT)
+    for letter in letters:
+        ink.polygon([_thin_out([(x * scale + dx, y * scale + dy) for x, y in contour], 1.2) for contour in letter])
+    x0, x1, y0, y1 = left * scale + dx, right * scale + dx, top * scale + dy, bottom * scale + dy
+    pen = rng.uniform(3.4, 5.0)
+
+    def stroke(points: Contour, closed: bool = False) -> None:
+        ink.line(points, pen, closed)
+
+    under = rng.choice(("line", "double", "arrow", "wave", "loop", "none"))
+    y, tilt = min(HEIGHT - 20, y1 + 20), rng.uniform(-8, 6)
+    line = [(x0 + (x1 - x0) * k / 16, y + tilt * (k / 8 - 1) + 4 * math.sin(k * 0.45)) for k in range(17)]
+    if under in ("line", "double", "arrow"):
+        stroke(line)
+    if under == "double":
+        stroke([(x + 14, y + 13) for x, y in line[3:14]])
+    if under == "arrow":
+        x, y = line[-1]
+        stroke([(x - 20, y - 14), (x + 6, y), (x - 18, y + 14)])
+    if under == "wave":
+        stroke([(x0 + (x1 - x0) * k / 60, y + 7 * math.sin(k * 0.7)) for k in range(61)])
+    if under == "loop":
+        stroke([(x0 + (x1 - x0) * k / 60 - 12 * math.sin(k * 0.42), y - 2 + 8 * math.cos(k * 0.42)) for k in range(61)])
+    over = rng.choice(("crown", "halo", "quotes", "dots", "star", "cross", "none"))
+    x, y, size = rng.choice((0.15, 0.5, 0.85)) * (x1 - x0) + x0, max(20.0, y0 - 14), 15.0
+    if over in ("crown", "star"):
+        stroke([(x + size * px, y + size * py * 0.85) for px, py in (CROWN if over == "crown" else STAR)], True)
+    elif over == "halo":
+        stroke([(x + 26 * math.cos(k * math.pi / 12), y + 7 * math.sin(k * math.pi / 12)) for k in range(24)], True)
+    elif over == "quotes":
+        for at, way in ((x0 - 22, 1), (x1 + 22, -1)):
+            for step in (0, 11 * way):
+                stroke([(at + step, y0 - 4), (at + step - 4 * way, y0 + 15)])
+    elif over == "dots":
+        for step in range(3):
+            stroke([(x1 + 16, y1 - 6 - 18 * step), (x1 + 17, y1 - 6 - 18 * step)])
+    elif over == "cross":
+        stroke([(x1 + 14, y0 + 2), (x1 + 34, y0 + 22)])
+        stroke([(x1 + 34, y0 + 2), (x1 + 14, y0 + 22)])
+    canvas = Canvas(width, HEIGHT)
+    canvas.edge = INK
+    canvas.paint(ink.merge(), INK)
+    return canvas.stages(18.0)
 
 
 def _common(a: Mask, b: Mask) -> Mask:

@@ -419,7 +419,8 @@ class TelemetrySnapshot:
     riders: list[Any] | None = None
     walkers: list[Any] | None = None
     # The spray can in hand: pitch, yaw from the view, and 1 while it sprays;
-    # or 2 while it is shaken; then the newest painting with its own number.
+    # or 2 while it is shaken; with the marker 4, 5 while it writes and
+    # 6 while it is shaken; then the newest painting with its own number.
     spray: list[float] | None = None
     paint: dict[str, Any] | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)

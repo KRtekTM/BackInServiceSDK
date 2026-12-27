@@ -21,6 +21,7 @@ local CHECKS_PER_FRAME = 6
 local OVERLAP_CM = 300
 local GLASS_CM, GLASS_AGAIN_MS = 6000, 2000   -- from where one sees through a window
 graffiti.SPRAY_MS = 5000                      -- how long one painting takes to spray
+graffiti.WRITE_MS = 2200                      -- and a tag to write with the marker
 local path, revision, pieces, order, cursor, next_read, next_load
 
 function graffiti.reset()
@@ -76,7 +77,7 @@ local function read(now)
             and number(at[4], 360) and number(at[5], 360) and number(at[6], 360) then
             local piece = pieces[item.id]
             if not piece then
-                piece = {id = item.id, key = tostring(item.id):gsub("%.0$", ""), stages = tonumber(item.stages) or 1, image = item.image, width = item.width, world_id = item.world_id, with = item.with, car = item.car,
+                piece = {id = item.id, key = tostring(item.id):gsub("%.0$", ""), stages = tonumber(item.stages) or 1, image = item.image, width = item.width, height = number(item.height, 500) and item.height or HEIGHT_CM, world_id = item.world_id, with = item.with, car = item.car,
                     place = {point = {x = at[1], y = at[2], z = at[3]}, rotation = {pitch = at[4], yaw = at[5], roll = at[6]}}}
             end
             piece.layer = piece.layer or piece.car and layer_of(piece) or 0
@@ -134,7 +135,7 @@ local function show(world, piece, stage, body, now)
     piece.retry = now + 2000
     local texture = picture(world, piece, stage)
     if not texture then return end
-    local size = {X = piece.car and TRAIN_DEPTH_CM or WALL_DEPTH_CM, Y = HEIGHT_CM / 2, Z = HEIGHT_CM / 2 * piece.width / PICTURE_HEIGHT}
+    local size = {X = piece.car and TRAIN_DEPTH_CM or WALL_DEPTH_CM, Y = piece.height / 2, Z = piece.height / 2 * piece.width / PICTURE_HEIGHT}
     local place = piece.place
     local decal
     if piece.car then
@@ -158,7 +159,7 @@ local function glaze(world, piece, pose, body, look, now)
     piece.glass_at = now + GLASS_AGAIN_MS
     local texture = ue.result(piece.material, "K2_GetTextureParameterValue", FName("Albedo Texture"))
     if type(look) ~= "table" or not ue.valid(texture) then return end
-    local half = HEIGHT_CM / 2 * piece.width / PICTURE_HEIGHT
+    local half = piece.height / 2 * piece.width / PICTURE_HEIGHT
     local spot = ride.compose(pose, piece.place)
     local runs, gap = window.runs(world, spot, half, body)
     if #runs == 0 then return end
@@ -166,7 +167,7 @@ local function glaze(world, piece, pose, body, look, now)
     piece.sheets = piece.sheets or {}
     for _, run in ipairs(runs) do
         if run.body and not had_body or not run.body and not gap then
-            piece.sheets[#piece.sheets + 1] = window.create(world, look, texture, spot, half, HEIGHT_CM, run, piece.layer, now)
+            piece.sheets[#piece.sheets + 1] = window.create(world, look, texture, spot, half, piece.height, run, piece.layer, now)
         end
     end
     piece.glazed = not gap

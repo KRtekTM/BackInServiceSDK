@@ -22,6 +22,8 @@ MAX_PIECES_OF_PLAYER = 40
 # The game itself needs longer for one painting; this only stops a broken client.
 MIN_INTERVAL_S = 0.8
 MAX_NAMES = 100
+# How high a painting is on the wall.
+HEIGHT_CM, TAG_HEIGHT_CM = 70, 24
 CAN_DIR = Path(__file__).with_name("static") / "spray"
 _SAFE = re.compile(r"[A-Za-z0-9_\-]{1,128}")
 _LIMITS = (1e7, 1e7, 1e7, 360.0, 360.0, 360.0)
@@ -31,7 +33,8 @@ _CAR_LIMITS = (2000.0, 2000.0, 2000.0, 360.0, 360.0, 360.0)
 def place(value: Any) -> dict[str, Any] | None:
     """Where a painting is: ``at`` in the world, or in the ``car`` of player ``with``.
 
-    ``part`` says how much of it is done, from 0 to 1.
+    ``part`` says how much of it is done, from 0 to 1, and ``marker`` that it
+    was written with the marker and not sprayed.
     """
     if not isinstance(value, dict):
         return None
@@ -46,6 +49,8 @@ def place(value: Any) -> dict[str, Any] | None:
     if type(part) not in (int, float) or not 0 <= part <= 1:
         return None
     result: dict[str, Any] = {"at": at, "part": part}
+    if value.get("marker") is True:
+        result["marker"] = True
     if on_train:
         for key in ("with", "car"):
             if not isinstance(value.get(key), str) or not _SAFE.fullmatch(value[key]):
@@ -132,7 +137,7 @@ class GraffitiFiles:
         self._thread: threading.Thread | None = None
         self._stopped = False
         self._wanted: tuple[tuple[dict[str, Any], ...], tuple[str, ...]] | None = None
-        self._ready: dict[str, dict[str, Any]] = {}
+        self._ready: dict[tuple[str, bool], dict[str, Any]] = {}
 
     def update(self, pieces: Iterable[dict[str, Any]], names: Iterable[str]) -> None:
         # How much of a painting is done goes in the feed itself.
@@ -148,12 +153,13 @@ class GraffitiFiles:
 
     def paint(self, name: str | None) -> str | None:
         """The picture with the color of this player's can, once it is there."""
-        ready = self._ready.get(name or "")
+        ready = self._ready.get((name or "", False))
         return ready["paint"] if ready else None
 
     def can(self) -> dict[str, str]:
         return {"base": _path(CAN_DIR / "can.png"), "orm": _path(CAN_DIR / "can_orm.png"),
-                "normal": _path(CAN_DIR / "flat_normal.png"), "plastic": _path(CAN_DIR / "plastic_orm.png")}
+                "normal": _path(CAN_DIR / "flat_normal.png"), "plastic": _path(CAN_DIR / "plastic_orm.png"),
+                "marker": _path(CAN_DIR / "marker.png"), "marker_orm": _path(CAN_DIR / "marker_orm.png")}
 
     def stop(self) -> None:
         with self._condition:
@@ -180,14 +186,16 @@ class GraffitiFiles:
 
     def _write(self, pieces: tuple[dict[str, Any], ...], names: tuple[str, ...]) -> None:
         self.pictures.mkdir(parents=True, exist_ok=True)
-        for name in dict.fromkeys((*(piece["name"] for piece in pieces), *names)):
-            if name not in self._ready:
-                self._ready[name] = self._draw(name)
+        for name, marker in dict.fromkeys((*((piece["name"], "marker" in piece) for piece in pieces),
+                                           *((name, marker) for marker in (False, True) for name in names))):
+            if (name, marker) not in self._ready:
+                self._ready[name, marker] = self._draw_tag(name) if marker else self._draw(name)
         listed = []
         for piece in pieces:
-            ready = self._ready[piece["name"]]
+            ready = self._ready[piece["name"], "marker" in piece]
             listed.append({**{key: piece[key] for key in ("id", "world_id", "at", "with", "car") if key in piece},
-                           "image": ready["image"], "width": ready["width"], "stages": graffiti.STAGES})
+                           "image": ready["image"], "width": ready["width"], "stages": graffiti.STAGES,
+                           "height": TAG_HEIGHT_CM if "marker" in piece else HEIGHT_CM})
         revision = max(int(time.time() * 1000), (self.revision or 0) + 1)
         temporary = self.list_file.with_suffix(".tmp")
         temporary.write_text(json.dumps({"revision": revision, "pieces": listed}, ensure_ascii=False), encoding="utf-8")
@@ -205,22 +213,37 @@ class GraffitiFiles:
         if not known:
             self._make_room()
             images, color = graffiti.draw_stages(name)
-            width = graffiti.picture_size(images[-1])[0]
-            files = [(picture.with_name(f"{picture.stem}-{index}.png"), data) for index, data in enumerate(images[:-1], 1)]
-            for path, data in (*files, (picture, images[-1]), (paint, graffiti.plain(color))):
-                temporary = path.with_suffix(".tmp")
-                temporary.write_bytes(data)
-                temporary.replace(path)
+            width = _save(picture, images)
+            _save(paint, [graffiti.plain(color)])
         return {"image": _path(picture), "paint": _path(paint), "width": width}
+
+    def _draw_tag(self, name: str) -> dict[str, Any]:
+        picture = self.pictures / graffiti.file_name(name)
+        picture = picture.with_name(picture.stem + "-tag.png")
+        try:
+            width = graffiti.picture_size(picture.read_bytes())[0]
+        except (OSError, ValueError):
+            width = _save(picture, graffiti.draw_tag_stages(name))
+        return {"image": _path(picture), "width": width}
 
     def _make_room(self) -> None:
         """The oldest pictures go when many players have been here."""
-        used = {Path(item["paint"]).name for item in self._ready.values()}
+        used = {Path(item["image"]).stem.removesuffix("-tag") + "-can.png" for item in self._ready.values()}
         cans = sorted(self.pictures.glob("*-can.png"), key=lambda path: path.stat().st_mtime)
         for can in cans[: max(0, len(cans) - MAX_NAMES)]:
             if can.name not in used:
                 for path in self.pictures.glob(can.name.removesuffix("-can.png") + "*.png"):
                     path.unlink(missing_ok=True)
+
+
+def _save(picture: Path, stages: list[bytes]) -> int:
+    """The complete picture is saved last: with it all of them are there."""
+    files = [(picture.with_name(f"{picture.stem}-{index}.png"), data) for index, data in enumerate(stages[:-1], 1)]
+    for path, data in (*files, (picture, stages[-1])):
+        temporary = path.with_suffix(".tmp")
+        temporary.write_bytes(data)
+        temporary.replace(path)
+    return graffiti.picture_size(stages[-1])[0]
 
 
 def _path(path: Path) -> str:

@@ -10,6 +10,7 @@ local ai = require("ghost_ai")
 local tunnel = require("ghost_tunnel")
 local avatars = require("ghost_avatar")
 local torches = require("ghost_torch")
+local can = require("ghost_can")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local own = require("ghost_own")
@@ -311,11 +312,10 @@ local function update_label(ghost, point, anchor, now)
     widget.place(ghost.label, camera, anchor, 1 - 0.45 * far, 1 - 0.5 * far)
 end
 
--- The pictures of a can: the same print for everybody, their own color.
-local function can_look(paint)
-    local common = last_payload and last_payload.spray_can
-    if not paint or type(common) ~= "table" then return nil end
-    return {base = common.base, orm = common.orm, normal = common.normal, plastic = common.plastic, paint = paint}
+-- The same print for everybody, their own color. From 4 the state is one of the
+-- marker.
+local function can_look(paint, state)
+    return paint and can.look(last_payload and last_payload.spray_can, (state or 0) >= 4, paint) or nil
 end
 
 local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt, budget)
@@ -365,7 +365,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     if ghost.avatar then
         avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
         budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
-            can_state = ghost.can_state, look = can_look(ghost.paint)}, motion.distance_squared(point, avatar_point), now, dt, budget)
+            can_state = ghost.can_state, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget)
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)
