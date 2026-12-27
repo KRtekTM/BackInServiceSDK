@@ -1,6 +1,6 @@
-"""Houstibař, the mushroom picker around the Hostivař depot, and players turned into a mushroom.
+"""Hóstibař, the mushroom picker around the Hostivař depot, and players turned into a mushroom.
 
-Houstibař is not a player: every game draws him by itself from the time of the
+Hóstibař is not a player: every game draws him by itself from the time of the
 room (ghost_forager.lua), so the relay knows nothing about him.
 """
 

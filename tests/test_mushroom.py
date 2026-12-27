@@ -25,6 +25,14 @@ def wait_for(condition, seconds: float = 5.0) -> None:
         time.sleep(0.01)
 
 
+def read_feed(path: Path) -> dict:
+    """The file is written in place, so it can be caught half written."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def test_pictures_are_in_the_package() -> None:
     found = pictures()
     assert set(found) == set(PICTURES)
@@ -118,8 +126,8 @@ def test_others_see_the_mushroom_until_reconnecting(tmp_path: Path) -> None:
         wait_for(lambda: seen() is None)
         snapshot.mushroom = 5
         wait_for(lambda: seen() is True)
-        room = json.loads((tmp_path / "feed1.json").read_text(encoding="utf-8"))["room"]
-        assert room["mushroom"] is True
+        # The game hears it a moment later, once the room has an administrator.
+        wait_for(lambda: (read_feed(tmp_path / "feed1.json").get("room") or {}).get("mushroom") is True)
         session.stop()
         session = None
         wait_for(lambda: seen() == "nobody")

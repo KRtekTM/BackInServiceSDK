@@ -430,6 +430,8 @@ class TelemetrySnapshot:
     mushroom: int | None = None
     # The game this player plays on the television: level, run and moves.
     tv: dict[str, Any] | None = None
+    # When this player started the fireworks, in the time of the room.
+    fireworks: int | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
@@ -476,6 +478,7 @@ class TelemetrySnapshot:
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,
             tv=dict(payload["tv"]) if isinstance(payload.get("tv"), dict) else None,
+            fireworks=payload["fireworks"] if type(payload.get("fireworks")) is int else None,
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},

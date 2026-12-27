@@ -1,4 +1,4 @@
--- Houstibař: his way, the offered mushroom and the player turned into one.
+-- Hóstibař: his way, the offered mushroom and the player turned into one.
 local script_path = assert(arg[1])
 package.path = script_path:match("^(.*[/\\])") .. "?.lua;" .. package.path
 
@@ -114,12 +114,12 @@ local function shown(part)
     for _, item in ipairs(texts) do if not item.removed and item.text:find(part, 1, true) then return item end end
 end
 tick(1, "StartMenu")
-assert(#figures == 0 and not shown("Houstibař"))
+assert(#figures == 0 and not shown("Hóstibař"))
 offset = 7200000 -- a clock of this computer two hours wrong changes nothing
 tick(6)
 assert(#figures == 1 and math.abs(figures[1].pose.point.x) < 1e-6, "he stands where the room says")
 assert(table.concat(parts, " ") == "basket harvest1 harvest2")
-assert(shown("nabízí") and shown("Houstibař").text)
+assert(shown("nabízí") and shown("Hóstibař").text)
 pressed = "Q"
 tick()
 assert(not shown("nabízí"))
@@ -165,5 +165,5 @@ assert(forager.export() == "" and worn[2].actor.dead)
 room = nil
 local last = figures[#figures]
 tick(2)
-assert(last.actor.dead and not shown("Houstibař"))
+assert(last.actor.dead and not shown("Hóstibař"))
 io.write("BisGhost forager harness passed\n")

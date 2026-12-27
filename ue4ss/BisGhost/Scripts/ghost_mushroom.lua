@@ -266,7 +266,7 @@ local function shape_a_while()
     piecemeal = false
 end
 
-local function picture(world, path)
+function mushroom.picture(world, path)
     local library = ue.object("/Script/Engine.Default__KismetRenderingLibrary")
     if not library or type(path) ~= "string" or path == "" then return nil end
     local texture = ue.result(library, "ImportFileAsTexture2D", world, path)
@@ -293,7 +293,7 @@ function mushroom.work(world)
     if not job then return shape_a_while() end
     local material = ue.name(job.actor) == job.name and ue.valid(job.component)
         and ue.result(job.component, "GetMaterial", job.section)
-    local texture = ue.valid(material) and picture(world, job.pictures[1])
+    local texture = ue.valid(material) and mushroom.picture(world, job.pictures[1])
     if texture then
         ue.call(material, "SetTextureParameterValue", FName(job.names[1]), texture)
         table.remove(job.pictures, 1)
@@ -319,7 +319,7 @@ local function worn(kind)
     return found
 end
 
--- ``kind`` is a set of pictures, "mushroom" or "basket".
+-- ``kind`` is a set of pictures: "mushroom", "basket", or "boxes" of the fireworks.
 local function dress(world, look, actor, component, section, kind, now)
     local material = worn(kind)
     if material then
@@ -327,7 +327,7 @@ local function dress(world, look, actor, component, section, kind, now)
     else
         local parent, names = material_now(now)
         if not parent then return false end
-        local color = picture(world, look[kind])
+        local color = mushroom.picture(world, look[kind])
         if not color then return false end
         material = ue.result(component, "CreateDynamicMaterialInstance", section, parent, FName("None"))
         if not ue.valid(material) then return false end
@@ -339,8 +339,7 @@ local function dress(world, look, actor, component, section, kind, now)
     return true
 end
 
-local function add_section(component, index, name)
-    local mesh = shape_of(name)
+local function add_section(component, index, mesh)
     return ue.call(component, "CreateMeshSection_LinearColor", index, mesh.vertices, mesh.triangles, mesh.normals, mesh.uvs, {}, {}, {}, {},
         mesh.tangents, false, false)
 end
@@ -362,8 +361,12 @@ function mushroom.empty(world, pose)
 end
 
 function mushroom.add(world, look, actor, component, section, name, now)
-    return add_section(component, section, name)
-        and dress(world, look, actor, component, section, name == "basket" and "basket" or "mushroom", now)
+    return mushroom.put_on(world, look, actor, component, section, shape_of(name), name == "basket" and "basket" or "mushroom", now)
+end
+
+-- Any other shape made in the same way.
+function mushroom.put_on(world, look, actor, component, section, mesh, kind, now)
+    return add_section(component, section, mesh) and dress(world, look, actor, component, section, kind, now)
 end
 
 -- The same interface as ghost_avatar: a figure standing at the feet of a player.

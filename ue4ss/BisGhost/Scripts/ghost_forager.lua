@@ -5,10 +5,10 @@ local avatars = require("ghost_avatar")
 local mushroom = require("ghost_mushroom")
 local forager = {}
 
--- Houstibař picks mushrooms in the grass around the Hostivař depot and offers
+-- Hóstibař picks mushrooms in the grass around the Hostivař depot and offers
 -- one to whoever comes near. He is no player: each game draws him by itself, and
 -- the time of the room puts him in the same place for everybody.
-local NAME = "Houstibař"
+local NAME = "Hóstibař"
 local LEVEL = "Metromap_03_23"
 local WALK_CM_S = 95
 local STEP_CM = 50
@@ -20,7 +20,7 @@ local TURN_DEG_S = 150
 local NEWS_MS, BYE_MS = 11000, 5000
 local CONFIRM_MS, ABSENT_MS = 4000, 30000
 local ACCEPT, REFUSE = "E", "Q"
-local OFFER = "Houstibař ti nabízí čerstvý hříbek.\n[E]  přijmout a sníst        [Q]  odmítnout"
+local OFFER = "Hóstibař ti nabízí čerstvý hříbek.\n[E]  přijmout a sníst        [Q]  odmítnout"
 local NEWS = "Hříbek tě proměnil v houbu!\nPostavou budeš zase, až se odpojíš z multiplayeru a znovu připojíš."
 local TALK = require("ghost_forager_talk")
 -- The way around, measured on the ground in the game: x, y, z and how long he
@@ -29,7 +29,7 @@ local ROUTE = require("ghost_forager_route")
 -- The basket on his back, relative to the bone it hangs on.
 local BASKET = {bone = "spine_03", point = {x = 0.97, y = 20.81, z = -16.49}, rotation = {pitch = -76.58, yaw = -76.09, roll = -14.35}}
 
-local figure, basket, label, retry, shown_yaw, shift, last_generated
+local figure, basket, label, retry, shown_yaw, shift, last_generated, shown_seconds
 local offer, refused, news, news_ends
 local body, body_pawn, body_retry
 -- The eaten mushroom lasts through a change of the map, until the room is left.
@@ -100,6 +100,7 @@ function forager.reset()
     widget.remove(news)
     figure, basket, label, retry, shown_yaw, shift, last_generated = nil, nil, nil, 0, nil, nil, nil
     offer, refused, news, news_ends = nil, false, nil, nil
+    shown_seconds = nil
     body, body_pawn, body_retry = nil, nil, 0
     mushroom.reset()
 end
@@ -119,6 +120,10 @@ local function room_seconds(payload, now)
     end
     return shift and (now + shift) / 1000
 end
+
+-- For the fireworks: the same time, and whether his offer is on the screen.
+function forager.room_seconds() return shown_seconds end
+function forager.offering() return offer ~= nil end
 
 local function turn_to(yaw, dt)
     if not shown_yaw then shown_yaw = yaw end
@@ -297,6 +302,7 @@ function forager.tick(world, context, camera, payload, level, viewer, now, dt)
     if look or body then wear(world, look, look and pawn, now, dt) end
     if look then mushroom.work(world) end
     local seconds = look and places and level == LEVEL and room_seconds(payload, now)
+    shown_seconds = seconds or nil
     if not seconds then
         if figure then put_away() end
         widget.remove(offer)

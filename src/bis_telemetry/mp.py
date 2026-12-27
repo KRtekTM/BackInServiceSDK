@@ -21,6 +21,7 @@ from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_
 from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
 from .tv_room import TILES as TV_TILES, Televisions, game as tv_game
 from .ipc import RemotePipeServer
+from .fireworks import Launches, assets as firework_assets, is_recent
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
@@ -299,7 +300,7 @@ _CAR_DYNAMIC_KEYS = (
     "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on", "saloon_light_on",
     "cab_light_on", "open_doors",
 )
-_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching", "mushroom")
+_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching", "mushroom", "fireworks")
 _PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray")
 
 
@@ -830,6 +831,7 @@ class GhostFeed:
         own_name: str | None = None,
         clock_offset_ms: int = 0,
         tv: list[dict[str, Any]] | None = None,
+        fireworks_start: int | None = None,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -904,6 +906,7 @@ class GhostFeed:
             payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
         if room is not None:
             payload["forager"] = {"clock_offset_ms": clock_offset_ms, **mushroom_pictures()}
+            payload["fireworks"] = {"start": fireworks_start, **firework_assets()}
         try:
             if self.pipe:
                 self.pipe.publish({**payload, "world": world, "peers": render_peers})
@@ -2275,6 +2278,7 @@ class MpSession:
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
         self._transformation = Transformation()
+        self._launches = Launches()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._ghost_thread = threading.Thread(target=self._publish_ghosts, daemon=True)
@@ -2309,6 +2313,9 @@ class MpSession:
                 peers.append(self._demo_peer)
         return peers
 
+    def _room_ms(self) -> float:
+        return time.time() * 1000 + (self._client.clock_offset_ms() if self._client else 0)
+
     def _publish_ghosts(self) -> None:
         while not self._stop.is_set():
             started = time.monotonic()
@@ -2320,8 +2327,10 @@ class MpSession:
             room = room_info(self._client.admin() if self._client else None, self.player_id, snapshot)
             if room is not None and self._transformation.active:
                 room["mushroom"] = True
+            peers = self._remote_peers()
+            launches = [snapshot.fireworks, *((peer.get("player_avatar") or {}).get("fireworks") for peer in peers)]
             self._ghost_feed.publish(
-                self._remote_peers(),
+                peers,
                 world,
                 authority,
                 modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
@@ -2333,6 +2342,7 @@ class MpSession:
                 tv=self._client.tv() if self._client else None,
                 own_name=self.name,
                 clock_offset_ms=self._client.clock_offset_ms() if self._client else 0,
+                fireworks_start=self._launches.update(launches, self._room_ms()),
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2442,6 +2452,8 @@ class MpSession:
             local = extract_local_state(snapshot, self.player_id, self.name)
             if self._transformation.update(snapshot.mushroom, snapshot.world_id is not None):
                 local["player_avatar"]["mushroom"] = True
+            if is_recent(snapshot.fireworks, self._room_ms()):
+                local["player_avatar"]["fireworks"] = snapshot.fireworks
             demo_peer = demo_peer_state(local, track_world=self.track_world) if self.demo else None
             with self._lock:
                 self._snapshot = snapshot

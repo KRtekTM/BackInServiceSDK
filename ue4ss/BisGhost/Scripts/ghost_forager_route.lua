@@ -1,4 +1,4 @@
--- The way of Houstibař on the grass inside the fence of the depot (x, y, z, stop in
+-- The way of Hóstibař on the grass inside the fence of the depot (x, y, z, stop in
 -- seconds). Measured in the game: a player can walk there and nothing stands in it.
 return {
     {-311770, 882274, 9535.5, 20}, {-312064, 882167, 9535.5, 0}, {-312387, 882239, 9535.5, 0}, {-312692, 882256, 9535.5, 13},

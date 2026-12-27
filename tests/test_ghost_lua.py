@@ -28,6 +28,7 @@ def test_bisghost_lua_harness() -> None:
         ("ghost_forager_harness.lua", "BisGhost forager harness passed"),
         ("ghost_vlak_harness.lua", "BisGhost vlak harness passed"),
         ("ghost_tv_harness.lua", "BisGhost tv harness passed"),
+        ("ghost_fireworks_harness.lua", "BisGhost fireworks harness passed"),
     ):
         result = subprocess.run(
             [
