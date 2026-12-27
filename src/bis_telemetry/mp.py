@@ -131,6 +131,7 @@ def player_avatar_state(item: Any) -> dict[str, Any]:
         "position": position,
         "world_position": position,
         "rotation": vec_dict(getattr(item, "rotation", None)),
+        "torch": getattr(item, "torch", None),
     }
 
 
@@ -294,7 +295,7 @@ _CAR_DYNAMIC_KEYS = (
     "cab_light_on", "open_doors",
 )
 _PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting")
-_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride")
+_PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch")
 
 
 def _pick(source: Any, keys: tuple[str, ...]) -> dict[str, Any]:
@@ -756,13 +757,16 @@ class GhostFeed:
                 # Only a consist without measured cars is placed by the train.
                 "train": named(peer.get("train")) if measured else peer.get("train"),
                 "consist": [named(car) for car in peer.get("consist") or []],
-                "player_avatar": named(peer.get("player_avatar"))}
+                "player_avatar": named({key: value for key, value in (peer.get("player_avatar") or {}).items() if key != "torch"})}
         if isinstance(peer.get("passengers"), dict):
             head["passengers"] = peer["passengers"]
         people = b""
         for key in ("riders", "walkers"):
             if isinstance(peer.get(key), list) and peer[key]:
                 people += b',"%s":[' % key.encode("ascii") + ",".join(map(number, peer[key][:1000])).encode("ascii") + b"]"
+        torch = (peer.get("player_avatar") or {}).get("torch")
+        if isinstance(torch, dict):
+            people += b',"torch":[' + ",".join(number(torch.get(key)) for key in ("light", "pitch", "yaw")).encode("ascii") + b"]"
         return encode_message(head)[:-2] + people + b',"motion":[' + ",".join(numbers).encode("ascii") + b"]}"
 
     @staticmethod
@@ -849,7 +853,7 @@ class GhostFeed:
                             "saloon_light_on", "cab_light_on", "open_doors", "destination", "route_code", "vehicle_number"))
                 for car in (peer.get("consist") or [])[:16]
             ]
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_in_train", "ride", "torch", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:

@@ -277,6 +277,11 @@ class ConsistVehicle:
         )
 
 
+def _torch(raw: Any) -> dict[str, float] | None:
+    values = {key: _as_float(raw.get(key)) for key in ("light", "pitch", "yaw")} if isinstance(raw, dict) else {}
+    return values if values and None not in values.values() else None  # type: ignore[return-value]
+
+
 @dataclass
 class PlayerAvatarTelemetry:
     """One remotely rendered player, separate from any controlled train."""
@@ -288,6 +293,8 @@ class PlayerAvatarTelemetry:
     is_sitting: bool | None = None
     position: Vec3 = field(default_factory=Vec3)
     rotation: Vec3 = field(default_factory=Vec3)
+    # The torch in hand: light in percent, pitch, and yaw from the view.
+    torch: dict[str, float] | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "PlayerAvatarTelemetry":
@@ -300,6 +307,7 @@ class PlayerAvatarTelemetry:
             is_sitting=_as_bool(raw.get("is_sitting")),
             position=Vec3.from_dict(raw.get("position")),
             rotation=Vec3.from_dict(raw.get("rotation")),
+            torch=_torch(raw.get("torch")),
         )
 
 

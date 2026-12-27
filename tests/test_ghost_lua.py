@@ -18,6 +18,7 @@ def test_bisghost_lua_harness() -> None:
         ("ghost_room_harness.lua", "BisGhost room harness passed"),
         ("ghost_tunnel_harness.lua", "BisGhost tunnel harness passed"),
         ("ghost_avatar_harness.lua", "BisGhost avatar harness passed"),
+        ("ghost_torch_harness.lua", "BisGhost torch harness passed"),
         ("ghost_passengers_harness.lua", "BisGhost passengers harness passed"),
         ("ghost_contact_harness.lua", "BisGhost contact harness passed"),
         ("ghost_notices_harness.lua", "BisGhost notices harness passed"),
@@ -38,7 +39,11 @@ def test_bisghost_lua_harness() -> None:
         assert expected in result.stdout
 
 
-def test_telemetry_next_speed_lua_harness() -> None:
+@pytest.mark.parametrize(("harness", "expected"), [
+    ("telemetry_next_speed_harness.lua", "BisTelemetry next speed harness passed"),
+    ("telemetry_torch_harness.lua", "BisTelemetry torch harness passed"),
+])
+def test_telemetry_lua_harness(harness: str, expected: str) -> None:
     lua_runtime = os.environ.get("BIS_LUA_RUNTIME")
     if not lua_runtime or not Path(lua_runtime).is_file():
         pytest.skip("set BIS_LUA_RUNTIME to the supplied Lua runtime to run the telemetry harness")
@@ -46,13 +51,13 @@ def test_telemetry_next_speed_lua_harness() -> None:
     result = subprocess.run(
         [
             lua_runtime,
-            str(root / "tests" / "lua" / "telemetry_next_speed_harness.lua"),
+            str(root / "tests" / "lua" / harness),
             str(root / "ue4ss" / "BisTelemetry" / "Scripts" / "main.lua"),
         ],
         cwd=root, capture_output=True, text=True, timeout=30, check=False,
     )
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
-    assert "BisTelemetry next speed harness passed" in result.stdout
+    assert expected in result.stdout
 
 
 def test_overlay_tells_a_connected_sdk_from_a_missing_one() -> None:

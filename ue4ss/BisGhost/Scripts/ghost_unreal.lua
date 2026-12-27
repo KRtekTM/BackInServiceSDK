@@ -163,13 +163,15 @@ end
 local identity = { pitch = 0, yaw = 0, roll = 0 }
 
 -- ``parent`` is an actor, or a component when ``to_component`` is set.
-function ue.attach(actor, parent, pose, to_component)
-    local name_ok, socket = pcall(function() return FName("None") end)
+-- ``bone`` names the part of that component to follow; the actor keeps its size
+-- there, although the bones of a model can be scaled.
+function ue.attach(actor, parent, pose, to_component, bone)
+    local name_ok, socket = pcall(function() return FName(bone or "None") end)
     if not name_ok or socket == nil then return false end
     local root = ue.get(actor, "RootComponent") or ue.get(actor, "StaticMeshComponent")
     if not ue.valid(root) then return false end
     ue.call(root, "SetMobility", 2)
-    local ok, attached = ue.call(actor, to_component and "K2_AttachToComponent" or "K2_AttachToActor", parent, socket, 2, 2, 0, false)
+    local ok, attached = ue.call(actor, to_component and "K2_AttachToComponent" or "K2_AttachToActor", parent, socket, 2, 2, bone and 1 or 0, false)
     if not ok or attached ~= true then return false end
     -- Set the component's relative transform using the complete reflected
     -- signature. No manual component construction or FTransform marshalling.
@@ -223,6 +225,8 @@ local function rotator(q)
     return { pitch = math.deg(math.atan(forward.z, planar)), yaw = math.deg(math.atan(forward.y, forward.x)),
              roll = math.deg(math.atan(-right.z, up.z)) }
 end
+
+ue.multiply, ue.quaternion, ue.inverse, ue.rotate, ue.rotator = multiply, quaternion, inverse, rotate, rotator
 
 function ue.relative_pose(component, anchor)
     if not ue.valid(component) then return nil end

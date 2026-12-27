@@ -9,6 +9,7 @@ local menu = require("ghost_menu")
 local ai = require("ghost_ai")
 local tunnel = require("ghost_tunnel")
 local avatars = require("ghost_avatar")
+local torches = require("ghost_torch")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
 local own = require("ghost_own")
@@ -81,7 +82,8 @@ local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
     -- The passengers of a train are plain numbers too.
-    local walkers, riders
+    local walkers, riders, torch
+    text, torch = split_list(text, "torch")
     text, walkers = split_list(text, "walkers")
     text, riders = split_list(text, "riders")
     local head = peer_heads[text] or decode(text .. "}")
@@ -90,6 +92,7 @@ local function decode_peer(row)
     return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
         passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
+        torch = numbers_of(head, "torch", torch),
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
 
@@ -169,6 +172,7 @@ local function reset_world()
     for _, ghost in pairs(ghosts) do widget.remove(ghost.label) end
     ghosts, retired = {}, {}
     avatars.reset()
+    torches.reset()
     train_collisions = false
     train.reset()
     world_sync.reset()
@@ -207,10 +211,18 @@ local function retire(slot)
     retired[#retired + 1] = slot.actor
 end
 
+local function drop_figure(ghost)
+    if not ghost.avatar then return end
+    ue.destroy(torches.drop(ghost.avatar))
+    ue.destroy(ghost.avatar.actor)
+    ghost.avatar = nil
+end
+
 local function remove_player(ghost)
     widget.remove(ghost.label)
     ghost.label = nil
     if ghost.avatar then
+        ue.destroy(torches.drop(ghost.avatar))
         ue.call(ghost.avatar.actor, "SetActorHiddenInGame", true)
         retired[#retired + 1] = ghost.avatar.actor
     end
@@ -245,13 +257,15 @@ local function remember(ghost, peer, payload, now)
     local before = ghost.ride
     if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
     ghost.ride, ghost.world_place = seat, avatar_pos and {point = avatar_pos, rotation = avatar_rotation}
+    local torch
+    torch, ghost.light = torches.read(peer.torch or avatar.torch)
     if seat then
-        motion.push(ghost.walk, {body = seat.place}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        motion.push(ghost.walk, {body = seat.place, torch = torch}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     elseif avatar.mode == "onfoot" and avatar_pos then
         motion.push(ghost.walk, {body = {point = avatar_pos, rotation = {
             yaw = avatar_rotation and avatar_rotation.yaw or 0, pitch = 0, roll = 0,
-        }}}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
+        }}, torch = torch}, peer.avatar_timestamp_ms or peer.timestamp_ms, arrival, 850)
         ghost.on_foot = true
     else
         ghost.on_foot = false
@@ -305,8 +319,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     local seat = ghost.in_cab and cab_slot and cab_slot.lod > 0 and cab_slot.model.driver_pose
     local parent = body or seat and cab_slot.actor or nil
     if ghost.avatar and (ghost.avatar.parent ~= (parent and ue.key(parent)) or (not pose and not seat)) then
-        ue.destroy(ghost.avatar.actor)
-        ghost.avatar = nil
+        drop_figure(ghost)
     end
     if car then
         -- The figure hangs on the car, so it needs only its place inside.
@@ -315,7 +328,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     end
     local avatar_point = pose and pose.point or (anchor and anchor.point)
     if not avatar_point or motion.distance_squared(point, avatar_point) > KEEP_DISTANCE_CM ^ 2 then
-        if ghost.avatar then ue.destroy(ghost.avatar.actor); ghost.avatar = nil end
+        drop_figure(ghost)
         update_label(ghost, point, nil, now)
         return budget
     end
@@ -333,6 +346,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     end
     if ghost.avatar then
         avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
+        budget = torches.update(world, ghost.avatar, walk and walk.torch, ghost.light, motion.distance_squared(point, avatar_point), now, dt, budget)
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120) or 395)}, now)

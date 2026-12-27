@@ -478,6 +478,27 @@ local function actor_rotation(actor)
     return rotation_from(try_call(function() return actor:K2_GetActorRotation() end))
 end
 
+-- The torch is an item held by the walking character. The game switches it by
+-- taking it out and putting it away, and its light flickers while it starts, so
+-- the light is told as it is right now: percent, pitch, and yaw from the view.
+local TORCH_CLASS, TORCH_INTENSITY = "FLASHLIGHT_IITEM_BP_C", 200
+local function read_torch(pawn, facing)
+    local holder = read_prop(pawn, "Equip")
+    local item = valid(holder) and read_prop(holder, "ChildActor")
+    if not valid(item) or class_name(item) ~= TORCH_CLASS then return nil end
+    local lamp = read_prop(item, "SpotLight")
+    if not valid(lamp) then return nil end
+    local light = as_number(read_prop(lamp, "Intensity")) or 0
+    local aim = rotation_from(try_call(function() return lamp:K2_GetComponentRotation() end))
+    if not aim or not facing or not (light > 0 or as_bool(read_prop(pawn, "equipped"))) then return nil end
+    local function tenths(value) return math.floor(value * 10 + 0.5) / 10 end
+    return {
+        light = tenths(math.max(0, math.min(100, light * 100 / TORCH_INTENSITY))),
+        pitch = tenths((aim.x + 180) % 360 - 180),
+        yaw = tenths((aim.y - facing.y + 180) % 360 - 180),
+    }
+end
+
 local function read_player_avatar(pawn)
     if not valid(pawn) then
         return nil
@@ -510,6 +531,7 @@ local function read_player_avatar(pawn)
         is_sitting = is_train and nil or as_bool(read_prop(pawn, "IsSitting")),
         position = actor_world(pawn),
         rotation = rotation,
+        torch = is_character and read_torch(pawn, rotation) or nil,
     }
 end
 
