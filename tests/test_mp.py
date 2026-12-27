@@ -833,7 +833,8 @@ def test_relay_sends_ai_and_collision_config_to_client() -> None:
         while time.monotonic() < deadline and not client.connected:
             time.sleep(0.02)
         assert client.connected
-        assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True, "tunnel_lights": False}
+        assert client.server_config() == {"disable_ai_trains": True, "train_collisions": True, "tunnel_lights": False,
+                                          "ars_limits": True}
 
         # Tunnel lights follow the relay while the room is open, both ways.
         for lit in (True, False):
@@ -847,6 +848,13 @@ def test_relay_sends_ai_and_collision_config_to_client() -> None:
             assert _wait_for(lambda: late.server_config()["tunnel_lights"] is True)
         finally:
             late.stop()
+
+        # So do the limits of the ARS, which are on unless the relay says otherwise.
+        assert MpRelay.normalized_config({})["ars_limits"] is True
+        for limited in (False, True):
+            relay.set_ars_limits(limited)
+            assert _wait_for(lambda: client.server_config()["ars_limits"] is limited)
+            assert client.server_config()["tunnel_lights"] is True
     finally:
         client.stop()
         relay.stop()

@@ -81,7 +81,7 @@ def test_launcher_window_builds() -> None:
         for button in icon_buttons:
             assert button.cget("image")
             assert str(button.cget("compound")) == "left"
-        assert app.demo_check.master.cget("text") == "Multiplayer relay"
+        assert app.demo_check.master.master.cget("text") == "Multiplayer relay"
         app._sync_controls()
         assert str(app.reload_btn.cget("state")) == "disabled"
         status = inspect_install()
@@ -433,6 +433,13 @@ def test_tunnel_lights_can_be_switched_while_the_relay_runs() -> None:
         app.tunnel_lights_check.invoke()
         app.tunnel_lights_check.invoke()
         assert switched == [False, True]
+
+        # So can the limits of the ARS, which are on by default.
+        app.runtime.relay = SimpleNamespace(set_ars_limits=switched.append)
+        app.ars_limits_var.set(True)
+        app.ars_limits_check.invoke()
+        app.ars_limits_check.invoke()
+        assert switched == [False, True, False, True]
         app.runtime.relay = None
     finally:
         app.destroy()

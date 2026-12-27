@@ -1008,6 +1008,7 @@ class MpRelay:
             "disable_ai_trains": self.disable_ai_trains,
             "train_collisions": self.train_collisions,
             "tunnel_lights": self.tunnel_lights,
+            "ars_limits": self.ars_limits,
         }
 
     @staticmethod
@@ -1017,6 +1018,8 @@ class MpRelay:
             "disable_ai_trains": bool(data.get("disable_ai_trains")),
             "train_collisions": bool(data.get("train_collisions")),
             "tunnel_lights": bool(data.get("tunnel_lights")),
+            # A relay of an older SDK does not know it and has the limits on.
+            "ars_limits": bool(data.get("ars_limits", True)),
         }
 
     def __init__(
@@ -1027,6 +1030,7 @@ class MpRelay:
         disable_ai_trains: bool = False,
         train_collisions: bool = False,
         tunnel_lights: bool = False,
+        ars_limits: bool = True,
         notices: Collection[str] = DEFAULT_NOTICES,
     ) -> None:
         self.host = host
@@ -1034,6 +1038,7 @@ class MpRelay:
         self.disable_ai_trains = bool(disable_ai_trains)
         self.train_collisions = bool(train_collisions)
         self.tunnel_lights = bool(tunnel_lights)
+        self.ars_limits = bool(ars_limits)
         self._board = NoticeBoard(notices)
         self._notices = NoticeLog()
         self._sock: socket.socket | None = None
@@ -1066,9 +1071,16 @@ class MpRelay:
 
     def set_tunnel_lights(self, enabled: bool) -> None:
         """Lights the tunnels of every player; it can change while the room is open."""
+        self._set_option("tunnel_lights", enabled)
+
+    def set_ars_limits(self, enabled: bool) -> None:
+        """Whether the ARS holds the drivers to the speed limit; it can change while the room is open."""
+        self._set_option("ars_limits", enabled)
+
+    def _set_option(self, name: str, enabled: bool) -> None:
         with self._lock:
-            if self.tunnel_lights != bool(enabled):
-                self.tunnel_lights = bool(enabled)
+            if getattr(self, name) != bool(enabled):
+                setattr(self, name, bool(enabled))
                 self._broadcast_locked({"schema": MP_SCHEMA, "type": "config", "server_config": self.config()})
 
     def graffiti(self) -> list[dict[str, Any]]:

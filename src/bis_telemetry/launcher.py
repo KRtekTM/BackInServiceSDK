@@ -124,6 +124,7 @@ class LauncherApp(tk.Tk):
         self.disable_ai_trains_var = tk.BooleanVar(value=preferences.get("disable_ai_trains_enabled", False))
         self.train_collisions_var = tk.BooleanVar(value=preferences.get("train_collisions_enabled", False))
         self.tunnel_lights_var = tk.BooleanVar(value=preferences.get("tunnel_lights_enabled", False))
+        self.ars_limits_var = tk.BooleanVar(value=preferences.get("ars_limits_enabled", True))
         self.notice_vars = {
             kind: tk.BooleanVar(value=preferences.get(f"notice_{kind}_enabled", kind in DEFAULT_NOTICES))
             for kind in NOTICE_KINDS
@@ -362,12 +363,21 @@ class LauncherApp(tk.Tk):
             command=self._apply_tunnel_lights,
         )
         self.tunnel_lights_check.pack(side="left")
+        drive_row = ttk.Frame(self.relay_group)
+        drive_row.grid(row=5, column=0, sticky="w", padx=10, pady=2)
+        self.ars_limits_check = ttk.Checkbutton(
+            drive_row,
+            text="Limity ARS",
+            variable=self.ars_limits_var,
+            command=self._apply_ars_limits,
+        )
+        self.ars_limits_check.pack(side="left", padx=(0, 16))
         self.demo_check = ttk.Checkbutton(
-            self.relay_group,
+            drive_row,
             text="Zobrazit demo připojeného vzdáleného vlaku",
             variable=self.demo_var,
         )
-        self.demo_check.grid(row=5, column=0, sticky="w", padx=10, pady=2)
+        self.demo_check.pack(side="left")
         notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
         notice_group.grid(row=6, column=0, sticky="ew", padx=10, pady=(6, 0))
         last_row = (len(NOTICE_LABELS) - 1) // 2
@@ -621,6 +631,7 @@ class LauncherApp(tk.Tk):
             self.disable_ai_trains_var,
             self.train_collisions_var,
             self.tunnel_lights_var,
+            self.ars_limits_var,
             *self.notice_vars.values(),
             self.source_var,
             self.name_var,
@@ -656,6 +667,7 @@ class LauncherApp(tk.Tk):
                     "disable_ai_trains_enabled": self.disable_ai_trains_var.get(),
                     "train_collisions_enabled": self.train_collisions_var.get(),
                     "tunnel_lights_enabled": self.tunnel_lights_var.get(),
+                    "ars_limits_enabled": self.ars_limits_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
@@ -1219,6 +1231,10 @@ class LauncherApp(tk.Tk):
         if self.runtime.relay_running and self.runtime.relay is not None:
             self.runtime.relay.set_tunnel_lights(self.tunnel_lights_var.get())
 
+    def _apply_ars_limits(self) -> None:
+        if self.runtime.relay_running and self.runtime.relay is not None:
+            self.runtime.relay.set_ars_limits(self.ars_limits_var.get())
+
     def _wash_graffiti(self) -> None:
         if self.runtime.relay_running and self.runtime.relay is not None:
             count = self.runtime.relay.wash_graffiti()
@@ -1234,6 +1250,7 @@ class LauncherApp(tk.Tk):
                 disable_ai_trains=self.disable_ai_trains_var.get(),
                 train_collisions=self.train_collisions_var.get(),
                 tunnel_lights=self.tunnel_lights_var.get(),
+                ars_limits=self.ars_limits_var.get(),
                 notices=self._selected_notices(),
             )
         except Exception as exc:  # noqa: BLE001
