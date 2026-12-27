@@ -19,6 +19,8 @@ local notices = require("ghost_notices")
 local graffiti = require("ghost_graffiti")
 local spray = require("ghost_spray")
 local crouch = require("ghost_crouch")
+local mushroom = require("ghost_mushroom")
+local forager = require("ghost_forager")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -187,6 +189,7 @@ local function reset_world()
     world_sync.reset()
     overlay.reset()
     notices.reset()
+    forager.reset()
     menu.reset()
     ai.reset()
     tunnel.reset()
@@ -261,6 +264,7 @@ local function remember(ghost, peer, payload, now)
         avatar_rotation = motion.rotation(avatar.rotation)
     end
     ghost.in_cab = avatar.mode == "cab"
+    ghost.mushroom = avatar.mushroom == true
     ghost.sitting, ghost.in_train, ghost.crouching = avatar.is_sitting == true, avatar.is_in_train == true, avatar.is_crouching == true
     local seat = avatar.mode == "onfoot" and ride.read(avatar.ride) or nil
     local before = ghost.ride
@@ -338,7 +342,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     end
     local seat = ghost.in_cab and cab_slot and cab_slot.lod > 0 and cab_slot.model.driver_pose
     local parent = body or seat and cab_slot.actor or nil
-    if ghost.avatar and (ghost.avatar.parent ~= (parent and ue.key(parent)) or (not pose and not seat)) then
+    if ghost.avatar and ((ghost.avatar.mushroom == true) ~= ghost.mushroom or ghost.avatar.parent ~= (parent and ue.key(parent)) or (not pose and not seat)) then
         drop_figure(ghost)
     end
     if car then
@@ -357,7 +361,11 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     end
     if (pose or seat) and not ghost.avatar and budget > 0 and now >= (ghost.avatar_retry or 0) then
         ghost.avatar_retry = now + 1000
-        ghost.avatar = avatars.create(world, pose or cab_slot.pose, parent, step or seat, now, step ~= nil)
+        if ghost.mushroom then
+            ghost.avatar = mushroom.create(world, last_payload and last_payload.forager, pose or cab_slot.pose, parent, step or seat, now, step ~= nil)
+        else
+            ghost.avatar = avatars.create(world, pose or cab_slot.pose, parent, step or seat, now, step ~= nil)
+        end
         budget = budget - 1
     elseif step and ghost.avatar then
         ue.move_inside(ghost.avatar, step)
@@ -365,9 +373,10 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
         ue.move(ghost.avatar, pose)
     end
     if ghost.avatar then
-        avatars.animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now)
-        budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
-            can_state = ghost.can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget)
+        (ghost.mushroom and mushroom or avatars).animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now, pose and ghost.crouching)
+        -- A mushroom has no hands.
+        if not ghost.mushroom then budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
+            can_state = ghost.can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget) end
     end
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120 - 50 * (ghost.avatar and ghost.avatar.low or 0)) or 395)}, now)
@@ -535,6 +544,7 @@ local function tick()
     crouch.tick(current_world, context, dt)
     spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
     graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
+    forager.tick(current_world, context, camera, payload, level_name, point, now, dt)
     if next(ghosts) == nil then
         passengers.release()
         return
@@ -562,6 +572,7 @@ if ModRef then ModRef.OnUnload = function()
     spray.release()
     crouch.release()
     graffiti.release()
+    forager.release()
     close_feed()
     reset_world()
 end end

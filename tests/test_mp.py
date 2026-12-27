@@ -896,6 +896,8 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return None
         def world_epoch(self) -> int:
             return 0
+        def clock_offset_ms(self) -> int:
+            return 0
 
     session = MpSession(lambda: snapshot, name="session-user", remote_path=tmp_path / "remote.json")
     session._client = FakeClient()  # type: ignore[assignment]

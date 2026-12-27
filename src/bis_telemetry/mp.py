@@ -20,6 +20,7 @@ from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
 from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
 from .ipc import RemotePipeServer
+from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
@@ -297,7 +298,7 @@ _CAR_DYNAMIC_KEYS = (
     "left_door_open", "right_door_open", "headlights_on", "headlight_state", "tail_lights_on", "saloon_light_on",
     "cab_light_on", "open_doors",
 )
-_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching")
+_PLAYER_STATIC_KEYS = ("name", "class_name", "mode", "is_in_train", "is_sitting", "is_crouching", "mushroom")
 _PLAYER_DYNAMIC_KEYS = ("position", "world_position", "rotation", "ride", "torch", "spray")
 
 
@@ -826,6 +827,7 @@ class GhostFeed:
         notices: list[dict[str, Any]] | None = None,
         graffiti: list[dict[str, Any]] | None = None,
         own_name: str | None = None,
+        clock_offset_ms: int = 0,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -874,7 +876,7 @@ class GhostFeed:
                 for car in (peer.get("consist") or [])[:16]
             ]
             render_peer["paint"] = files.paint(peer.get("name"))
-            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_crouching", "is_in_train", "ride", "torch", "spray", "world_position", "rotation"))
+            render_peer["player_avatar"] = _pick(peer.get("player_avatar"), ("mode", "is_sitting", "is_crouching", "is_in_train", "ride", "torch", "spray", "mushroom", "world_position", "rotation"))
             if self.pipe:
                 render_peers.append(render_peer)
             else:
@@ -894,6 +896,8 @@ class GhostFeed:
         if graffiti is not None:
             can = files.can()
             payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
+        if room is not None:
+            payload["forager"] = {"clock_offset_ms": clock_offset_ms, **mushroom_pictures()}
         try:
             if self.pipe:
                 self.pipe.publish({**payload, "world": world, "peers": render_peers})
@@ -1720,6 +1724,7 @@ class MpClient:
         self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
         self._notices = NoticeLog()
         self._graffiti: list[dict[str, Any]] = []
+        self._room_time = RoomTime()
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -1814,6 +1819,10 @@ class MpClient:
             queued = pending.get("changes", {}) if pending.get("world_id") == world_id and pending.get("epoch") == epoch else {}
             self._pending_signals = {"schema": MP_SCHEMA, "type": "signal_changes", "world_id": world_id,
                                      "epoch": epoch, "changes": {**queued, **changes}}
+
+    def clock_offset_ms(self) -> int:
+        """How far the clock of the relay is ahead of this one."""
+        return self._room_time.offset_ms
 
     def publish_notice(self, notice: dict[str, Any]) -> None:
         """Tell the room what happened to this player."""
@@ -2017,6 +2026,7 @@ class MpClient:
                             last_state_sent = time.monotonic()
                         elif completed_kind == "ping":
                             last_ping = time.monotonic()
+                            self._room_time.asked(time.time() * 1000)
         except OSError as exc:
             if not self._stop.is_set():
                 self.last_error = f"{phase}: {exc}"
@@ -2055,6 +2065,9 @@ class MpClient:
 
     def _handle(self, message: dict[str, Any]) -> None:
         kind = message.get("type")
+        if kind == "pong":
+            self._room_time.answered(message.get("timestamp_ms"), time.time() * 1000)
+            return
         if kind == "states":
             for state in message.get("states") or []:
                 self._handle(state)
@@ -2217,6 +2230,7 @@ class MpSession:
         self._paint_sent_at = 0.0
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
+        self._transformation = Transformation()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._ghost_thread = threading.Thread(target=self._publish_ghosts, daemon=True)
@@ -2259,17 +2273,21 @@ class MpSession:
             config = self._client.server_config() if self._client else {}
             with self._lock:
                 snapshot = self._snapshot
+            room = room_info(self._client.admin() if self._client else None, self.player_id, snapshot)
+            if room is not None and self._transformation.active:
+                room["mushroom"] = True
             self._ghost_feed.publish(
                 self._remote_peers(),
                 world,
                 authority,
                 modes={"telemetry": True, "multiplayer": self._client is not None or self.demo},
                 config=config,
-                room=room_info(self._client.admin() if self._client else None, self.player_id, snapshot),
+                room=room,
                 own_id=self.player_id,
                 notices=self._client.notices() if self._client else None,
                 graffiti=self._client.graffiti() if self._client else None,
                 own_name=self.name,
+                clock_offset_ms=self._client.clock_offset_ms() if self._client else 0,
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -2377,6 +2395,8 @@ class MpSession:
                 if self._client:
                     self._client.name = live_name
             local = extract_local_state(snapshot, self.player_id, self.name)
+            if self._transformation.update(snapshot.mushroom, snapshot.world_id is not None):
+                local["player_avatar"]["mushroom"] = True
             demo_peer = demo_peer_state(local, track_world=self.track_world) if self.demo else None
             with self._lock:
                 self._snapshot = snapshot

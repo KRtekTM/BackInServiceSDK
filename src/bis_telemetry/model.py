@@ -426,6 +426,8 @@ class TelemetrySnapshot:
     # 6 while it is shaken; then the newest painting with its own number.
     spray: list[float] | None = None
     paint: dict[str, Any] | None = None
+    # Number of the mushroom that turned this player into one.
+    mushroom: int | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     signals: dict[str, int] = field(default_factory=dict)
     # Routes set by the dispatcher of this game: {signal: [version, aspect]}.
@@ -470,6 +472,7 @@ class TelemetrySnapshot:
             walkers=list(payload["walkers"]) if isinstance(payload.get("walkers"), list) else None,
             spray=_spray(payload.get("spray")),
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
+            mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
