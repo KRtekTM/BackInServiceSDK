@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import graffiti
+from .sounds import recording
 
 MAX_PIECES = 200
 MAX_PIECES_OF_PLAYER = 40
@@ -156,10 +157,11 @@ class GraffitiFiles:
         ready = self._ready.get((name or "", False))
         return ready["paint"] if ready else None
 
-    def can(self) -> dict[str, str]:
+    def can(self) -> dict[str, Any]:
         return {"base": _path(CAN_DIR / "can.png"), "orm": _path(CAN_DIR / "can_orm.png"),
                 "normal": _path(CAN_DIR / "flat_normal.png"), "plastic": _path(CAN_DIR / "plastic_orm.png"),
-                "marker": _path(CAN_DIR / "marker.png"), "marker_orm": _path(CAN_DIR / "marker_orm.png")}
+                "marker": _path(CAN_DIR / "marker.png"), "marker_orm": _path(CAN_DIR / "marker_orm.png"),
+                "hiss": recording(CAN_DIR / "hiss.wav"), "shake": recording(CAN_DIR / "shake.wav")}
 
     def stop(self) -> None:
         with self._condition:

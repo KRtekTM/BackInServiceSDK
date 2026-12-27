@@ -241,6 +241,7 @@ local function put_away(item, kind)
     if not held then return end
     item[kind] = nil
     hiss.stop(held.hiss)
+    hiss.still(held.shaken)
     ue.destroy(held.actor)
     if not item.torch and not item.can and not item.low and ue.valid(item.actor) then show_posed(item, false) end
 end
@@ -285,6 +286,7 @@ end
 -- with the sounds of it.
 local function spray(world, held, state, distance, now)
     local spraying = state == 1
+    if state ~= 2 then hiss.still(held.shaken) end
     if state == 5 then
         held.writing = held.writing or {}
         hiss.write(world, held.writing, ue.xyz_of(held.actor), distance, now)
@@ -293,13 +295,15 @@ local function spray(world, held, state, distance, now)
     end
     if state == 2 or state == 6 then
         held.shaken = held.shaken or {since = now}
-        held.shake = hiss.shake(world, held.shaken, ue.xyz_of(held.actor), distance, now - held.shaken.since, now)
+        local age = now - held.shaken.since
+        if state == 2 then hiss.rattle(held.shaken, ue.xyz_of(held.actor), distance, age) end
+        held.shake = hiss.hand(age)
     else
         held.shaken, held.shake = nil, nil
     end
     if spraying and not held.spraying then
         hiss.stop(held.hiss)
-        held.hiss = hiss.start(world, ue.xyz_of(held.actor), distance, now)
+        held.hiss = hiss.start(ue.xyz_of(held.actor), distance)
     elseif not spraying and held.hiss then
         hiss.stop(held.hiss)
         held.hiss = nil

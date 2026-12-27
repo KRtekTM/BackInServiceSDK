@@ -5,6 +5,7 @@ import wave
 from pathlib import Path
 
 from bis_telemetry import mushroom
+from bis_telemetry.graffiti_room import GraffitiFiles
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot
 from bis_telemetry.mp import (
@@ -66,6 +67,13 @@ def test_every_recorded_line_is_a_line_he_says(tmp_path: Path) -> None:
     finally:
         mushroom.VOICES_DIR = before
         voices.cache_clear()
+
+
+def test_the_can_has_its_sounds(tmp_path: Path) -> None:
+    can = GraffitiFiles(tmp_path).can()
+    # As long as in _analysis/build_spray_sounds.py; the shaking takes SHAKE_MS and fades.
+    assert (can["hiss"]["seconds"], can["shake"]["seconds"]) == (6.0, 2.5)
+    assert Path(can["hiss"]["file"]).is_file()
 
 
 def test_room_time_trusts_the_quickest_answer() -> None:

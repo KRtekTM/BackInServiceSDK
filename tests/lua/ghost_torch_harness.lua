@@ -137,7 +137,9 @@ local can, hiss, sounds = require("ghost_can"), require("ghost_hiss"), {}
 local tin, looks = nil, {}
 function can.create(_, look) looks[#looks + 1] = look tin = object("can", {RootComponent = spawned.RootComponent, K2_AttachToComponent = spawned.K2_AttachToComponent,
     K2_DestroyActor = spawned.K2_DestroyActor}) return tin, tin end
-function hiss.shake(_, _, _, distance) sounds.shaken = distance; return 0.5 end
+function hiss.rattle(_, _, distance) sounds.shaken = distance end
+function hiss.hand() return 0.5 end
+function hiss.still() end
 function hiss.write() sounds.written = (sounds.written or 0) + 1 end
 function hiss.start() sounds.hiss = "on"; return "hiss" end
 function hiss.stop(playing) if playing then sounds.hiss = "off" end end
@@ -156,10 +158,10 @@ step({100, 0, 0}, 500, 1)
 assert(sounds.hiss == "off", "a can that is put away is silent at once")
 -- The marker instead of the can: another thing in the same hand, at once.
 local before = tin
-look, can_state = {marker = "marker.png"}, 6
+look, can_state, sounds.shaken = {marker = "marker.png"}, 6, nil
 step({100, 0, 0}, 500, 2, 2, {0, 0, 0})
 assert(before.dead and not tin.dead and item.can.what == "marker" and looks[#looks].marker and tin.socket == "hand_r" and spawned.socket == "hand_l")
-assert(item.can.shake == 0.5)
+assert(item.can.shake == 0.5 and not sounds.shaken, "the marker is shaken silently")
 can_state = 5
 step({100, 0, 0}, 500, 3, 2, {0, 0, 0})
 assert(sounds.written == 3 and sounds.hiss == "off")

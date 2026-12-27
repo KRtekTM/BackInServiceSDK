@@ -225,6 +225,12 @@ local function offer_mushroom(world, context, pose, player, may_eat, now)
     if not distance or distance > AGAIN_CM then refused = false end
     local near = distance and distance < (offer and FORGET_CM or OFFER_CM)
     if not near or refused or not may_eat or ue.get(context, "bShowMouseCursor") == true then
+        if offer and distance and not near and distance < AGAIN_CM and may_eat then
+            -- Whoever leaves without an answer hears something too, and is offered one again.
+            widget.remove(news)
+            news, news_ends = middle_text(world, "refused", nil, distance)
+            news_ends = now + math.max(BYE_MS, news_ends)
+        end
         widget.remove(offer)
         offer = nil
         return

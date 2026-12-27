@@ -1,5 +1,6 @@
 local ue = require("ghost_unreal")
 local mushroom = require("ghost_mushroom")
+local recording = require("ghost_recording")
 local voice = {}
 
 -- The voice of Hóstibař: a recording for every line in ghost_forager_talk.lua.
@@ -8,11 +9,6 @@ local voice = {}
 local VOLUME = 1.0
 local FULL_CM, HEARD_CM = 250, 2500
 local HEAD_CM = 165
-local TRIES, IMPORTS, AGAIN_MS = 25, 4, 60000
--- The game reads its station announcements the same way and plays copies of them; one is
--- only 5 ms shorter than a line of his. The length of a wave is exact to a sample.
-local SAME_S = 0.001
-local IDENTITY = {Rotation = {X = 0, Y = 0, Z = 0, W = 1}, Translation = {X = 0, Y = 0, Z = 0}, Scale3D = {X = 1, Y = 1, Z = 1}}
 
 local mouth, lines, current
 
@@ -23,67 +19,19 @@ function voice.release()
     voice.reset()
 end
 
-local function import(line, recording, now)
-    local importers = ue.object("/Script/RuntimeAudioImporter.Default__RuntimeAudioImporterLibrary")
-    line.importer = importers and ue.result(importers, "CreateRuntimeAudioImporter")
-    line.imports, line.tries, line.retry = (line.imports or 0) + 1, 0, now + 200
-    if line.importer then ue.call(line.importer, "ImportAudioFromFile", recording.file, 2) end
-end
-
--- Every recording has its own component, which also keeps the wave alive.
-local function start_loading(line, recording, now)
-    local class = ue.object("/Script/Engine.AudioComponent")
-    line.component = class and ue.result(mouth.actor, "AddComponentByClass", class, false, IDENTITY, false)
-    if not ue.valid(line.component) then
-        line.failed = math.huge
-        return
+-- One after another, see ghost_recording.lua.
+local function load(recordings, now)
+    for name, spec in pairs(recordings) do
+        if lines[name] and recording.usable(spec) and recording.waiting(lines[name], spec, now) then return end
     end
-    line.old = {}
-    for _, wave in ipairs(ue.find_all("ImportedSoundWave")) do line.old[ue.key(wave)] = true end
-    import(line, recording, now)
-end
-
-local function find_wave(line, recording, now)
-    if now < line.retry then return end
-    line.retry, line.tries = now + 200, line.tries + 1
-    for _, wave in ipairs(ue.find_all("ImportedSoundWave")) do
-        if not line.old[ue.key(wave)] and math.abs((ue.get(wave, "Duration") or 0) - recording.seconds) < SAME_S then
-            line.wave, line.old, line.importer = wave, nil, nil
-            ue.call(line.component, "SetSound", wave)
-            pcall(function()
-                line.component.bOverrideAttenuation = true
-                line.component.AttenuationOverrides.bAttenuate = false
-                line.component.AttenuationOverrides.bSpatialize = true
-            end)
+    for name, spec in pairs(recordings) do
+        if not lines[name] and recording.usable(spec) then
+            lines[name] = recording.load(mouth.actor, spec, now)
             return
         end
     end
-    if line.tries < TRIES then return end
-    -- An import can get lost while the map is still being loaded.
-    if line.imports < IMPORTS then import(line, recording, now) else line.failed, line.importer, line.imports = now + AGAIN_MS, nil, 0 end
-end
-
--- One after another, so that a new wave can only be the one that is awaited.
-local function load(recordings, now)
-    for name, recording in pairs(recordings) do
-        if type(recording) == "table" and type(recording.file) == "string" and type(recording.seconds) == "number" then
-            local line = lines[name]
-            if line and not line.wave and not line.failed then return find_wave(line, recording, now) end
-        end
-    end
-    for name, recording in pairs(recordings) do
-        if not lines[name] and type(recording) == "table" and type(recording.file) == "string" and type(recording.seconds) == "number" then
-            lines[name] = {seconds = recording.seconds}
-            return start_loading(lines[name], recording, now)
-        end
-    end
-    -- A line that did not come is asked for again later, when the game has less to load.
-    for name, recording in pairs(recordings) do
-        local line = lines[name]
-        if line and line.failed and now >= line.failed then
-            line.failed = nil
-            return import(line, recording, now)
-        end
+    for name, spec in pairs(recordings) do
+        if lines[name] and recording.again(lines[name], spec, now) then return end
     end
 end
 

@@ -59,6 +59,7 @@ end
 
 local function put_away()
     hiss.stop(playing)
+    hiss.still(strokes)
     ue.destroy(item)
     item, playing, raised, spraying = nil, nil, 0, false
 end
@@ -187,18 +188,18 @@ local function reachable(work, from, rotation, ghosts, player_id, context, now)
     return distance < REACH_CM[work.tool] + LEAVE_CM[work.tool] and (x * ahead.x + y * ahead.y + z * ahead.z) > AWAY * distance
 end
 
--- Both have a ball inside and have to be shaken before they paint.
+-- Both have to be shaken before they paint; only the ball in the can is heard.
 local function shaking(now) return raised >= 1 and out == shown and now - since < hiss.SHAKE_MS end
 
-local function swing(world, camera, now)
+local function swing(camera, now)
     -- First the shaking, then calm strokes of the arm while painting.
     local roll, side, lift = 0, 0, 0
     local age = now - since
     if shaking(now) then
-        local point = motion.point(ue.result(camera, "K2_GetComponentLocation"))
-        local hand = point and hiss.shake(world, strokes, point, nil, age, now) or 0
+        local point = shown == "can" and motion.point(ue.result(camera, "K2_GetComponentLocation"))
+        if point then hiss.rattle(strokes, point, nil, age) end
         -- Gets going, and calms down at the end.
-        hand = hand * math.min(1, age / 200, (hiss.SHAKE_MS - age) / 250)
+        local hand = hiss.hand(age) * math.min(1, age / 200, (hiss.SHAKE_MS - age) / 250)
         lift, roll, side = 4 * hand + 2 * math.min(1, age / 200, (hiss.SHAKE_MS - age) / 250), 14 * hand, 1.2 * hand
     elseif spraying and shown == "marker" then
         -- Letters go up and down, the hand along the wall.
@@ -236,7 +237,7 @@ local function hold(world, camera, look, now, dt)
         return
     end
     local eased = raised * raised * (3 - 2 * raised)
-    local roll, side, lift = swing(world, camera, now)
+    local roll, side, lift = swing(camera, now)
     local p, r = HANDS[shown].point, HANDS[shown].rotation
     ue.call(item, "K2_SetActorRelativeLocation", {X = p.x, Y = p.y + side, Z = p.z + lift - (1 - eased) * DOWN_CM}, false, {}, true)
     ue.call(item, "K2_SetActorRelativeRotation", {Pitch = r.pitch - (1 - eased) * 25, Yaw = r.yaw, Roll = r.roll + roll}, false, {}, true)
@@ -276,7 +277,7 @@ function spray.tick(world, context, payload, ghosts, collisions, now, dt)
             local work = begin(spray.aim(world, pawn, from, rotation, ghosts, payload.player_id, collisions, now, shown), shown)
             piece, spraying = work or piece, work or true
             hiss.stop(playing)
-            playing = shown == "can" and hiss.start(world, from, nil, now) or nil
+            playing = shown == "can" and hiss.start(from, nil) or nil
         elseif spraying and spraying ~= true then
             if not reachable(spraying, from, rotation, ghosts, payload.player_id, context, now) then
                 spraying = false

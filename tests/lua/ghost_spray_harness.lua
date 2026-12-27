@@ -28,7 +28,8 @@ function can.create(_, look)
     made[#made + 1] = item
     return item
 end
-function hiss.shake() sounds.shake = sounds.shake + 1; return 0 end
+function hiss.rattle() sounds.shake = sounds.shake + 1 end
+function hiss.still() end
 function hiss.write() sounds.write = sounds.write + 1 end
 function hiss.start() sounds.hiss = sounds.hiss + 1; return "playing" end
 function hiss.stop() end
@@ -83,7 +84,7 @@ run(200)
 assert(#made == 0 and lamp.at.Y < 0 and pawn.equip_busy == false)
 run(1000)
 assert(#made == 1 and current().look.marker == "marker" and not current().look.base and lamp.at.Y == -25 and math.abs(lamp.at.Z) < 1e-6)
-assert(state() == 6 and sounds.shake > 0)
+assert(state() == 6 and sounds.shake == 0, "the marker is shaken silently")
 held.RightMouseButton, struck.RightMouseButton = true, true
 run(16)
 assert(not asked and state() == 6, "it has to be shaken before")
@@ -101,7 +102,7 @@ held.RightMouseButton = nil
 -- Then the can, and nothing. What is held is always what paints.
 cycle()
 run(5000)
-assert(#made == 2 and made[1].dead and current().look.base == "can" and not current().look.marker and state() == 0 and lamp.at.Y == -25)
+assert(sounds.shake > 0 and #made == 2 and made[1].dead and current().look.base == "can" and not current().look.marker and state() == 0 and lamp.at.Y == -25)
 held.RightMouseButton, struck.RightMouseButton = true, true
 run(400)
 assert(asked == "can" and state() == 1 and sounds.hiss == 1 and not spray.export():find('"marker"', 1, true))

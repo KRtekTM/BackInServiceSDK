@@ -150,7 +150,7 @@ def test_files_for_the_game(tmp_path: Path) -> None:
         assert row["id"] == piece["id"] and row["at"] == WALL and "part" not in row
         image = Path(row["image"])
         assert image.is_file() and all(image.with_name(f"{image.stem}-{stage}.png").is_file() for stage in range(1, row["stages"]))
-        assert all(Path(path).is_file() for path in files.can().values())
+        assert all(Path(path).is_file() for path in files.can().values() if isinstance(path, str))
         # A tag is a smaller picture of its own over the older one.
         wall.add("b", "Strojvedoucí", "map", painted(1, marker=True), 10.0)
         before = files.revision

@@ -238,6 +238,22 @@ end
 for kind, count in pairs({offer = #TALK.offer, refused = #TALK.refused}) do
     for number = 1, count do assert(heard[kind .. number], "every line gets its turn") end
 end
+-- Whoever leaves without an answer hears a goodbye, and gets another offer later.
+here = {X = 0, Y = 0, Z = 84}
+tick(3)
+assert(shown("nabízí"))
+here = {X = 600, Y = 0, Z = 84}
+tick(2)
+assert(not shown("nabízí") and written():find("refused") and spoken.playing and spoken.sound.file == written())
+tick(260)
+assert(not written())
+here = {X = 0, Y = 0, Z = 84}
+tick(3)
+assert(shown("nabízí"))
+-- One who is suddenly far away does not.
+here = {X = 5000, Y = 0, Z = 84}
+tick(3)
+assert(not written() and not spoken.playing)
 -- What could not be loaded is tried again later.
 repaired = true
 tick(3500)

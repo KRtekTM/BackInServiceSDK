@@ -7,9 +7,10 @@ room (ghost_forager.lua), so the relay knows nothing about him.
 from __future__ import annotations
 
 import re
-import wave
 from functools import lru_cache
 from pathlib import Path
+
+from .sounds import recording
 
 PICTURES_DIR = Path(__file__).with_name("static") / "mushroom"
 PICTURES = ("mushroom", "mushroom_normal", "mushroom_orm", "basket", "basket_normal", "basket_orm")
@@ -32,12 +33,8 @@ def voices() -> dict[str, dict[str, object]]:
     for file in sorted(VOICES_DIR.glob("*.wav")):
         if not re.fullmatch(r"(offer|eaten|refused)[1-9]", file.stem):
             continue
-        try:
-            with wave.open(str(file), "rb") as sound:
-                seconds = sound.getnframes() / sound.getframerate()
-        except (OSError, EOFError, wave.Error, ZeroDivisionError):
-            continue
-        found[file.stem] = {"file": str(file.resolve()).replace("\\", "/"), "seconds": round(seconds, 4)}
+        if spec := recording(file):
+            found[file.stem] = spec
     return found
 
 
