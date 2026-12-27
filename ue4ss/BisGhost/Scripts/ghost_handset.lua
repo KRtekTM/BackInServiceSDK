@@ -21,12 +21,12 @@ local HELD = {point = {x = 24, y = 10.5, z = -14}, rotation = {pitch = 0, yaw = 
 local SPEAKING = {point = {x = 19, y = 7.5, z = -11.5}, rotation = {pitch = -10, yaw = 172, roll = 8}}
 local key
 local out, item, raised, near, wait, blocked, free_at, speak_until, view, last, taken, retry, side
-local owned, next_ask, item_id
+local owned, next_ask, item_id, bought
 
 function handset.reset()
     -- Nothing is destroyed here: the world is going away with everything in it.
     out, item, raised, near, wait, blocked, free_at, speak_until, view, last, taken, retry, side = false, nil, 0, 0, 0, nil, 0, 0, nil, nil, 0, 0, 0
-    owned, next_ask = true, 0
+    owned, next_ask, bought = true, 0, false
     shape.reset()
 end
 
@@ -69,6 +69,8 @@ end
 function handset.held() return out or item ~= nil end
 -- Whether the player can speak into it.
 function handset.ready() return out and item ~= nil and raised >= 1 end
+-- Whether the player has it at all, in the hand or not.
+function handset.owned() return bought end
 -- Whether it is new in the hand, so the player should be told how to use it.
 function handset.fresh(now) return handset.ready() and now - taken < HINT_MS end
 
@@ -143,10 +145,10 @@ function handset.tick(world, context, payload, aside, writing, now, dt)
     local on_foot = ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco")) and type(ue.get(pawn, "equip_busy")) == "boolean"
     if not look or not on_foot or not shop.owns(pawn, "radio", payload, now) then
         if out or item or blocked then handset.release() end
-        last = nil
+        last, bought = nil, false
         return
     end
-    side = aside
+    side, bought = aside, true
     if writing then speak_until = now + SPEAK_MS end
     keys(context, pawn, ue.result(pawn, "GetVelocity"), now)
     -- With the inventory open the player may take something else. Before the radio

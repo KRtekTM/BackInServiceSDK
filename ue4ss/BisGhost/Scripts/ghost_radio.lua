@@ -3,6 +3,7 @@ local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
 local handset = require("ghost_handset")
 local fireworks = require("ghost_fireworks")
+local voice = require("ghost_radio_voice")
 local radio = {}
 
 -- The chat over the radio. Who sits in the cab, looks at the radio and is not
@@ -47,8 +48,13 @@ function radio.reset()
     widget.remove(hint)
     widget.remove(log)
     hint, log, next_look, offered, sound, reached_at = nil, nil, 0, false, nil, nil
+    voice.reset()
 end
-radio.release = radio.reset
+
+function radio.release()
+    voice.release()
+    radio.reset()
+end
 
 -- The game remembers what was looked at last, even after the driver turned away.
 -- The part is a ball around the radio.
@@ -258,7 +264,8 @@ local function use(context, set, now)
     if panel then widget.set_text(panel.text, describe(set)) end
 end
 
-local function hear(messages)
+-- True when the radio should crackle: a message of somebody else that is not spoken.
+local function hear(messages, context, ghosts, point, now)
     local news = false
     for _, message in ipairs(type(messages) == "table" and messages or {}) do
         if type(message.id) == "number" and message.id > last_id and type(message.text) == "string" and type(message.name) == "string" then
@@ -266,7 +273,8 @@ local function hear(messages)
             if message.id > os.time() * 1000 - LATE_MS then
                 lines[#lines + 1] = {text = message.name .. ": " .. message.text}
                 if #lines > MAX_SAID then table.remove(lines, 1) end
-                news = news or message.own ~= true
+                local spoken = voice.say(message.voice, context, ghosts, point, now)
+                news = news or message.own ~= true and not spoken
             end
         end
     end
@@ -318,7 +326,9 @@ end
 
 function radio.writing() return panel ~= nil end
 
-function radio.tick(world, context, payload, now)
+function radio.tick(world, context, payload, now, ghosts, point)
+    ghosts = ghosts or {}
+    voice.tick(world, context, ghosts, point, now)
     if sound and now >= sound.ends then
         if ue.valid(sound.component) then ue.call(sound.component, "FadeOut", SOUND_FADE_S, 0, 0) end
         sound = nil
@@ -331,7 +341,7 @@ function radio.tick(world, context, payload, now)
         show(world, now)
         return
     end
-    if hear(set.messages) then crackle(world, now) end
+    if hear(set.messages, context, ghosts, point, now) then crackle(world, now) end
     if panel then
         use(context, set, now)
         next_look = now + FOCUS_MS -- the Enter that has just sent a message opens nothing

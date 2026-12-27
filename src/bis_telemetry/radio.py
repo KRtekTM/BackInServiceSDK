@@ -8,11 +8,13 @@ remembers what only the administrator of the relay can fulfil.
 from __future__ import annotations
 
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .model import TelemetrySnapshot
 from .notices import STATION_CM, clean_text, station_at
+from .sounds import recording
 
 LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 # Two messages of one player closer than this: the later one is thrown away.
@@ -23,6 +25,7 @@ REQUEST_S = 600.0
 LIGHTS_ACTIONS = {True: "Rozsvítit světla v tunelech", False: "Zhasnout světla v tunelech"}
 SENT = 4
 HANDSET_DIR = Path(__file__).with_name("static") / "handset"
+VOICES_DIR = Path(__file__).with_name("static") / "radio"
 
 
 def handset_pictures() -> dict[str, str]:
@@ -31,18 +34,42 @@ def handset_pictures() -> dict[str, str]:
         ("base", "handset.png"), ("normal", "handset_normal.png"), ("orm", "handset_orm.png"), ("screen", "screen.png"))}
 
 
+# Every prepared message and its recording in static/radio. The recordings say
+# exactly this, so a changed text needs a new one.
+MESSAGES = {
+    "lights_on": "Prosím o rozsvícení světel v tunelech.",
+    "lights_off": "Prosím o zhasnutí světel v tunelech.",
+    "graffiti": "Prosím o umytí graffiti.",
+    "fireworks": "Přijďte na ohňostroj do depa Hostivař!",
+    "ride": "Kdo se chce svézt, ať nastoupí, za chvíli odjíždím.",
+    "ahead": "Stojím na trati, jeďte za mnou opatrně.",
+    "clear": "Uvolněte prosím kolej, potřebuju projet.",
+    "thanks": "Díky a šťastnou cestu!",
+}
+STATIONS = {
+    "Skalka": "skalka", "Strašnická": "strasnicka", "Želivského": "zelivskeho", "Flora": "flora",
+    "Jiřího z Poděbrad": "jiriho_z_podebrad", "Náměstí Míru": "namesti_miru", "Muzeum": "muzeum", "Můstek": "mustek",
+    "Staroměstská": "staromestska", "Malostranská": "malostranska", "Hradčanská": "hradcanska", "Dejvická": "dejvicka",
+}
+
+
+def _waiting_at(station: str) -> str:
+    return f"Čekám ve stanici {station}."
+
+
 def presets(lit: bool, station: str | None) -> list[str]:
     """The prepared messages in the order of their numbers; "" cannot be sent now."""
-    return [
-        "Prosím o zhasnutí světel v tunelech." if lit else "Prosím o rozsvícení světel v tunelech.",
-        "Prosím o umytí graffiti.",
-        "Přijďte na ohňostroj do depa Hostivař!",
-        f"Čekám ve stanici {station}." if station else "",
-        "Kdo se chce svézt, ať nastoupí, za chvíli odjíždím.",
-        "Stojím na trati, jeďte za mnou opatrně.",
-        "Uvolněte prosím kolej, potřebuju projet.",
-        "Díky a šťastnou cestu!",
-    ]
+    names = ["lights_off" if lit else "lights_on", "graffiti", "fireworks", None, "ride", "ahead", "clear", "thanks"]
+    return [MESSAGES[name] if name else _waiting_at(station) if station else "" for name in names]
+
+
+@lru_cache(maxsize=1)
+def voices() -> dict[str, dict[str, object]]:
+    """The recordings by the text they say. The game knows a sound by its length."""
+    files = {text: name for name, text in MESSAGES.items()}
+    files.update({_waiting_at(station): f"station_{name}" for station, name in STATIONS.items()})
+    found = ((text, recording(VOICES_DIR / f"{name}.wav")) for text, name in files.items())
+    return {text: spec for text, spec in found if spec}
 
 
 # Which of them the administrator of the relay can fulfil, by number.
@@ -91,8 +118,10 @@ class RadioLog:
         text, name = clean_text(message.get("text")), clean_text(message.get("name"))
         if text and name:
             self._last_id = max(self._last_id + 1, wall_ms)
-            self._items.append({"id": self._last_id, "name": name, "text": text,
-                                "own": message.get("player_id") == own_id})
+            item = {"id": self._last_id, "name": name, "text": text, "own": message.get("player_id") == own_id}
+            if voice := voices().get(text):
+                item["voice"] = voice
+            self._items.append(item)
 
     def latest(self) -> list[dict[str, Any]]:
         return list(self._items)

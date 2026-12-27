@@ -4,7 +4,9 @@ from pathlib import Path
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, Vec3
 from bis_telemetry.mp import MpClient, MpRelay
-from bis_telemetry.radio import RadioDesk, RadioLog, RadioWatcher, handset_pictures, presets, station_of
+from bis_telemetry.notices import load_map
+from bis_telemetry.radio import VOICES_DIR, RadioDesk, RadioLog, RadioWatcher, handset_pictures, presets, station_of, voices
+from bis_telemetry.sounds import recording
 
 
 def _wait_for(condition) -> bool:
@@ -106,6 +108,23 @@ def test_log_numbers_messages_and_knows_the_own_ones() -> None:
     assert [item["text"] for item in items] == ["2", "3", "4", "5"]
     assert items[-1]["own"] is True and items[0]["own"] is False
     assert len({item["id"] for item in items}) == 4
+
+
+def test_every_prepared_message_has_its_recording() -> None:
+    stations = {str(station["name"]) for station in load_map()["game_stations"]}
+    said = {text for lit in (False, True) for station in stations for text in presets(lit, station)}
+    assert said == set(voices()) and len(said) == len(list(VOICES_DIR.glob("*.wav"))) == 20
+    assert all(1 < spec["seconds"] < 6 for spec in voices().values())
+    # The game tells the sounds apart only by their length.
+    package = VOICES_DIR.parent
+    lengths = sorted(recording(file)["seconds"] for file in package.rglob("*.wav"))
+    assert all(later - sooner > 0.002 for sooner, later in zip(lengths, lengths[1:]))
+
+    log = RadioLog()
+    log.add({"player_id": "a", "name": "Eva", "text": "Díky a šťastnou cestu!"}, "b", 1000)
+    log.add({"player_id": "a", "name": "Eva", "text": "Díky!"}, "b", 1000)
+    spoken, written = log.latest()
+    assert spoken["voice"] == voices()["Díky a šťastnou cestu!"] and "voice" not in written
 
 
 def test_room_hears_the_radio_until_it_is_switched_off() -> None:

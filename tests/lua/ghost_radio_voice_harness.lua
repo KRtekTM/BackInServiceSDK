@@ -1,0 +1,125 @@
+-- The spoken messages: from which radio they are heard, how loud, and one after another.
+local script_path = assert(arg[1])
+package.path = script_path:match("^(.*[/\\])") .. "?.lua;" .. package.path
+FName = function(name) return name end
+
+local function object(name, fields)
+    local item = fields or {}
+    function item:IsValid() return not self.dead end
+    function item:GetAddress() return tostring(self) end
+    function item:GetFName() return {ToString = function() return name end} end
+    return item
+end
+
+local waves, components, asked, mouths, phones, broken = {}, {}, 0, {}, {}, false
+package.preload.ghost_mushroom = function() return {empty = function()
+    local actor = object("mouth")
+    function actor:AddComponentByClass()
+        local item = object("component", {AttenuationOverrides = {}, plays = 0})
+        function item:SetSound(wave) self.wave = wave end
+        function item:SetVolumeMultiplier(loud) self.loud = loud end
+        function item:Play() self.plays = self.plays + 1 end
+        components[#components + 1] = item
+        return item
+    end
+    function actor:K2_TeleportTo(point) self.point = point return true end
+    function actor:K2_DestroyActor() self.dead = true end
+    mouths[#mouths + 1] = actor
+    return actor
+end} end
+local ready, owned = false, false
+package.preload.ghost_handset = function() return {ready = function() return ready end, owned = function() return owned end} end
+StaticFindObject = function(path)
+    return object(path, {CreateRuntimeAudioImporter = function() return object("importer", {ImportAudioFromFile = function(_, file)
+        asked = asked + 1
+        if not broken then waves[#waves + 1] = object("wave", {Duration = file == "a.wav" and 2.0 or 3.0, file = file}) end
+    end}) end})
+end
+FindAllOf = function(class) return class == "BP_phone_MASTER_C" and phones or class == "ImportedSoundWave" and waves or {} end
+
+local voice = require("ghost_radio_voice")
+local A, B = {file = "a.wav", seconds = 2.0}, {file = "b.wav", seconds = 3.0}
+local pawn = object("pawn", {Loco = nil})
+local context = object("controller", {Pawn = pawn, PlayerCameraManager = object("camera", {GetCameraRotation = function() return {Pitch = 0, Yaw = 0, Roll = 0} end})})
+local now, eyes, ghosts = 0, {x = 0, y = 0, z = 170}, {}
+local function tick(ms) for _ = 1, math.ceil(ms / 20) do now = now + 20 voice.tick(object("world"), context, ghosts, eyes, now) end end
+local function say(spec) return voice.say(spec, context, ghosts, eyes, now) end
+local function plays() local count = 0 for _, item in ipairs(components) do count = count + item.plays end return count end
+
+assert(not say(nil), "an own message is only written")
+assert(not say(A), "without any radio around there is only the text")
+tick(500)
+assert(#mouths == 0 and asked == 0)
+
+-- The own one, in the pocket and in the hand; loaded only once.
+owned = true
+assert(say(A))
+tick(1000)
+assert(plays() == 1 and asked == 1)
+local quiet = components[1].loud
+ready = true
+tick(100)
+assert(quiet > 0 and components[1].loud > quiet and mouths[1].point.X > 0 and mouths[1].point.Y > 0, "louder in the right hand")
+
+-- One after another, and not without end.
+assert(say(B) and say(A) and say(B) and not say(A))
+tick(200)
+assert(plays() == 1)
+tick(1500)
+assert(components[2] and asked == 2)
+tick(1500)
+assert(plays() == 2 and components[2].plays == 1)
+tick(9000)
+assert(plays() == 4 and asked == 2 and #components == 2)
+
+-- In the cab it comes from its radio.
+ready, owned, pawn.Loco = false, false, object("train")
+local function phone(x) return object("phone", {K2_GetActorLocation = function() return {X = x, Y = 0, Z = 100} end}) end
+phones = {phone(5000), phone(90)}
+assert(say(A))
+tick(500)
+assert(plays() == 5 and mouths[1].point.X == 90 and mouths[1].point.Z == 100)
+tick(3000)
+phones = {}
+assert(say(A))
+tick(500)
+assert(plays() == 6 and mouths[1].point.X > 0 and mouths[1].point.X < 100, "a cab whose radio was not found")
+tick(3000)
+
+-- Somebody else's nearby, quieter with the distance.
+pawn.Loco = nil
+local eva = {on_foot = true, peer = {}, world_place = {point = {x = 600, y = 0, z = 100}}}
+ghosts = {eva = eva}
+assert(not say(A), "she has none in her hand")
+eva.peer.handset = {0, 0, 0}
+assert(say(A))
+tick(500)
+local loud = components[1].loud
+assert(plays() == 7 and mouths[1].point.X == 600 and loud > 0 and loud < 0.5)
+eva.world_place = {point = {x = 1500, y = 0, z = 100}}
+tick(40)
+assert(components[1].loud > 0 and components[1].loud < loud)
+ghosts = {}
+tick(40)
+assert(components[1].loud == 0, "she left")
+tick(3000)
+ghosts = {eva = {in_cab = true, anchor = {point = {x = 300, y = 0, z = 0}}}}
+assert(say(B))
+tick(500)
+assert(mouths[1].point.X == 300 and mouths[1].point.Z == 150)
+ghosts.eva.anchor.point.x = 1900
+tick(4000)
+assert(not say(B), "too far")
+
+-- A recording that does not come holds nothing up for long.
+voice.release()
+assert(mouths[1].dead)
+owned, broken, waves = true, true, {}
+assert(say(A))
+tick(16000)
+broken = false
+assert(say(B))
+local before = plays()
+tick(1000)
+assert(plays() == before + 1)
+io.write("BisGhost radio voice harness passed\n")
