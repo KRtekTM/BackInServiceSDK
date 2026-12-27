@@ -6,10 +6,11 @@ local handset = require("ghost_handset")
 local voice = {}
 
 -- The prepared messages are also heard: from the radio of the own cab, from the own
--- hand-held one, or from that of somebody who stands nearby. The SDK says which
--- recording belongs to a message, see radio.py. Each is loaded when it is first needed.
+-- hand-held one, or from that of somebody who stands nearby. A hand-held radio is
+-- heard only while it is in the hand; everybody else has just the text. The SDK says
+-- which recording belongs to a message, see radio.py. Each is loaded when it is first needed.
 local FULL_CM, HEARD_CM = 200, 1800
-local CAB, IN_HAND, IN_POCKET = 0.9, 0.9, 0.45
+local CAB, IN_HAND = 0.9, 0.9
 local MAX_WAITING, GIVE_UP_MS = 3, 15000
 local PAUSE_MS = 300                -- between two messages
 local PHONE_CLASS, PHONE_CM = "BP_phone_MASTER_C", 400
@@ -45,12 +46,18 @@ local function cab_radio(point)
     return phone and ue.valid(phone) and motion.point(ue.result(phone, "K2_GetActorLocation")) or nil
 end
 
+local function in_cab(context)
+    local pawn = ue.get(context, "Pawn")
+    return ue.valid(pawn) and ue.valid(ue.get(pawn, "Loco"))
+end
+
+-- Whether the player's own radio can be heard: that of the cab, or the one in the hand.
+function voice.listening(context) return in_cab(context) or handset.ready() == true end
+
 -- Where the nearest radio is and how loud it is heard. Nil: there is none.
 local function source(context, ghosts, point)
-    local pawn = ue.get(context, "Pawn")
-    if ue.valid(pawn) and ue.valid(ue.get(pawn, "Loco")) then return cab_radio(point) or near_eyes(context, point, 30), CAB end
+    if in_cab(context) then return cab_radio(point) or near_eyes(context, point, 30), CAB end
     if handset.ready() then return near_eyes(context, point, 15), IN_HAND end
-    if handset.owned() then return near_eyes(context, point, 80), IN_POCKET end
     local found, nearest = nil, HEARD_CM ^ 2
     for _, ghost in pairs(ghosts) do
         local place

@@ -27,8 +27,8 @@ package.preload.ghost_mushroom = function() return {empty = function()
     mouths[#mouths + 1] = actor
     return actor
 end} end
-local ready, owned = false, false
-package.preload.ghost_handset = function() return {ready = function() return ready end, owned = function() return owned end} end
+local ready = false
+package.preload.ghost_handset = function() return {ready = function() return ready end} end
 StaticFindObject = function(path)
     return object(path, {CreateRuntimeAudioImporter = function() return object("importer", {ImportAudioFromFile = function(_, file)
         asked = asked + 1
@@ -51,15 +51,18 @@ assert(not say(A), "without any radio around there is only the text")
 tick(500)
 assert(#mouths == 0 and asked == 0)
 
--- The own one, in the pocket and in the hand; loaded only once.
-owned = true
-assert(say(A))
-tick(1000)
-assert(plays() == 1 and asked == 1)
-local quiet = components[1].loud
+-- The own one only in the hand; loaded only once.
+assert(not voice.listening(context))
 ready = true
-tick(100)
-assert(quiet > 0 and components[1].loud > quiet and mouths[1].point.X > 0 and mouths[1].point.Y > 0, "louder in the right hand")
+assert(voice.listening(context) and say(A))
+tick(1000)
+assert(plays() == 1 and asked == 1 and components[1].loud > 0 and mouths[1].point.X > 0 and mouths[1].point.Y > 0, "in the right hand")
+ready = false
+tick(40)
+assert(components[1].loud == 0, "put away in the middle of it")
+ready = true
+tick(40)
+assert(components[1].loud > 0)
 
 -- One after another, and not without end.
 assert(say(B) and say(A) and say(B) and not say(A))
@@ -73,7 +76,8 @@ tick(9000)
 assert(plays() == 4 and asked == 2 and #components == 2)
 
 -- In the cab it comes from its radio.
-ready, owned, pawn.Loco = false, false, object("train")
+ready, pawn.Loco = false, object("train")
+assert(voice.listening(context))
 local function phone(x) return object("phone", {K2_GetActorLocation = function() return {X = x, Y = 0, Z = 100} end}) end
 phones = {phone(5000), phone(90)}
 assert(say(A))
@@ -114,7 +118,7 @@ assert(not say(B), "too far")
 -- A recording that does not come holds nothing up for long.
 voice.release()
 assert(mouths[1].dead)
-owned, broken, waves = true, true, {}
+ready, broken, waves = true, true, {}
 assert(say(A))
 tick(16000)
 broken = false

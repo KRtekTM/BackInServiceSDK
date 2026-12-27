@@ -215,7 +215,7 @@ set.lights = nil
 tick(80)
 
 -- Listening -------------------------------------------------------------------
-system.comp_able = nil
+system.comp_able, train.Loco = nil, object()
 local wall = os.time() * 1000
 set.messages = {{id = wall - 600000, name = "Eva", text = "dávno"}, {id = wall, name = "Eva", text = "Ahoj"}}
 tick(1)
@@ -225,6 +225,16 @@ assert(played == 101, "the crackle is short")
 set.messages[3] = {id = wall + 1, name = "Já", text = "Nazdar", own = true}
 tick(1)
 assert(shown("Eva: Ahoj\nJá: Nazdar") and played == 101, "no crackle for the own message")
+controller.Pawn = on_foot
+set.messages[4] = {id = wall + 2, name = "Eva", text = "Pěšky"}
+tick(1)
+assert(shown("Eva: Pěšky") and played == 101, "without the radio in the hand there is only the text")
+ready = true
+set.messages[5] = {id = wall + 3, name = "Eva", text = "V ruce"}
+tick(1)
+assert(shown("Eva: V ruce") and played == 102)
+ready, controller.Pawn = false, train
+tick(20)
 local label = shown("Eva: Ahoj")
 tick(250)
 assert(radio.export() ~= "")

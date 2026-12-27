@@ -341,7 +341,7 @@ function radio.tick(world, context, payload, now, ghosts, point)
         show(world, now)
         return
     end
-    if hear(set.messages, context, ghosts, point, now) then crackle(world, now) end
+    if hear(set.messages, context, ghosts, point, now) and voice.listening(context) then crackle(world, now) end
     if panel then
         use(context, set, now)
         next_look = now + FOCUS_MS -- the Enter that has just sent a message opens nothing
