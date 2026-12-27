@@ -89,6 +89,9 @@ $requiredFiles = @(
     "src/bis_telemetry/dashboard.html",
     "src/bis_telemetry/static/trains/81-71.svg",
     "src/bis_telemetry/static/spray/can.png",
+    "src/bis_telemetry/static/vlak/tiles.png",
+    "src/bis_telemetry/static/vlak/glass.png",
+    "src/bis_telemetry/static/vlak/snow.png",
     "src/bis_telemetry/fonts/Knewave-Regular.ttf",
     "src/bis_telemetry/static/mushroom/mushroom.png",
     "ue4ss/BisTelemetry/enabled.txt",
@@ -142,6 +145,7 @@ try {
                     $relative.StartsWith("static/trains/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/spray/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/mushroom/", [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $relative.StartsWith("static/vlak/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("fonts/", [System.StringComparison]::OrdinalIgnoreCase)
             }
     )
@@ -150,7 +154,7 @@ try {
             $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
         }
     )
-    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg", "static/spray/can.png", "static/mushroom/mushroom.png", "fonts/Knewave-Regular.ttf")) {
+    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "static/trains/81-71.svg", "static/spray/can.png", "static/mushroom/mushroom.png", "static/vlak/tiles.png", "static/vlak/glass.png", "static/vlak/snow.png", "fonts/Knewave-Regular.ttf")) {
         if ($packageRelativePaths -notcontains $requiredPackagePath) {
             throw "Chybí povinný runtime soubor balíčku: $requiredPackagePath"
         }
@@ -201,7 +205,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service neoficiální komunitní SDK 25714832.0.2.67
+# Back in Service neoficiální komunitní SDK 25714832.0.2.68
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený.
 

@@ -1,0 +1,5 @@
+Hra Vlak: Miroslav Němeček, http://www.breatharian.eu/sw/vlak/
+Obrázky (tiles.png) a úrovně (ghost_vlak_levels.lua) jsou z původní hry. Autor je
+dal volně k jakémukoliv použití, i komerčnímu. Skript _analysis/build_vlak.py
+obrázky převádí do odstínů šedé a přidává písmena pro spodní řádek, sklo
+obrazovky (glass.png) a zrnění (snow.png).

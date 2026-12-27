@@ -570,7 +570,10 @@ def test_relay_only_runtime_publishes_peer_states_to_ghost_file(monkeypatch, tmp
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
             client.publish(state)
-            peers = json.loads(remote_path.read_text(encoding="utf-8"))["peers"] if remote_path.exists() else []
+            try:
+                peers = json.loads(remote_path.read_text(encoding="utf-8"))["peers"] if remote_path.exists() else []
+            except json.JSONDecodeError:
+                peers = []  # the file is just being written, the game tries again too
             if client.connected and any(peer.get("player_id") == "ghost-peer" for peer in peers):
                 break
             time.sleep(0.02)
@@ -892,6 +895,8 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return []
         def graffiti(self) -> list:
             return []
+        def tv(self) -> None:
+            return None
         def admin(self) -> None:
             return None
         def world_epoch(self) -> int:

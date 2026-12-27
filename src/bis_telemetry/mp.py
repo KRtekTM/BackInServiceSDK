@@ -19,6 +19,7 @@ from . import MP_SCHEMA
 from .mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from .model import ConsistVehicle, TelemetrySnapshot, TrainTelemetry, Vec3, _as_float, _as_str, player_stats
 from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_graffiti, unfinished
+from .tv_room import TILES as TV_TILES, Screen, Television, game as tv_game
 from .ipc import RemotePipeServer
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures
 from .nickname import same_player_name
@@ -828,6 +829,7 @@ class GhostFeed:
         graffiti: list[dict[str, Any]] | None = None,
         own_name: str | None = None,
         clock_offset_ms: int = 0,
+        tv: dict[str, Any] | None = None,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -849,6 +851,7 @@ class GhostFeed:
             [item["id"] for item in notices or []],
             None if graffiti is None else (files.revision, unfinished(graffiti)),
             paint,
+            tv,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -892,7 +895,10 @@ class GhostFeed:
             "room": room,
             "player_id": own_id,
             "notices": notices or [],
+            "tv_tiles": TV_TILES,
         }
+        if tv is not None:
+            payload["tv"] = tv
         if graffiti is not None:
             can = files.can()
             payload.update(graffiti=files.revision, painting=unfinished(graffiti), spray_can=can, spray={**can, "paint": paint} if paint else None)
@@ -963,6 +969,7 @@ class StatusFeed:
                     room=room_info(relay.admin()),
                     notices=relay.notices(),
                     graffiti=relay.graffiti(),
+                    tv=relay.tv(),
                 )
             else:
                 self._feed.publish([], modes={"telemetry": telemetry, "multiplayer": False, "launcher": True})
@@ -1047,6 +1054,7 @@ class MpRelay:
         self._world_frames: dict[int, bytes] = {}
         self._state_no = 0
         self._wall = GraffitiWall()
+        self._tv = Television()
 
     def set_notices(self, kinds: Collection[str]) -> None:
         """What the room is told about; it can change while the room is open."""
@@ -1070,6 +1078,25 @@ class MpRelay:
             count = self._wall.wash()
             self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
             return count
+
+    def tv(self) -> dict[str, Any] | None:
+        """The game on the television, for the game of the hosting player."""
+        now = time.monotonic()
+        with self._lock:
+            state = self._tv.state(now)
+            return None if state is None else {**state, "busy": self._tv.busy(now)}
+
+    def _handle_tv_locked(self, client: socket.socket, info: dict[str, Any], message: dict[str, Any]) -> None:
+        world_id, now = _as_str(message.get("world_id")), time.monotonic()
+        if not info.get("player_id") or not world_id or world_id in MENU_WORLDS:
+            return
+        current = self._tv.state(now)
+        here = current is not None and self._connected_locked(current["by"])
+        if self._tv.play(info["player_id"], world_id, message.get("game"), now, here):
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "tv", "tv": self._tv.state(now)})
+        else:
+            # Somebody else was faster: their game returns to this player's screen.
+            self._send_locked(client, {"schema": MP_SCHEMA, "type": "tv", "tv": self._tv.state(now)})
 
     def _handle_graffiti_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
         world_id, piece = _as_str(message.get("world_id")), message.get("piece")
@@ -1339,6 +1366,7 @@ class MpRelay:
                     "world_epoch": self._world_epoch,
                     "server_config": self.config(),
                     "graffiti": self._wall.pieces,
+                    "tv": self._tv.state(time.monotonic()),
                     "wire": WIRE_VERSION,
                 }
                 self._send_locked(client, welcome)
@@ -1358,6 +1386,9 @@ class MpRelay:
                 return
             if kind == "graffiti":
                 self._handle_graffiti_locked(info, message)
+                return
+            if kind == "tv":
+                self._handle_tv_locked(client, info, message)
                 return
             if kind == "world_state":
                 self._handle_world_locked(client, info, message)
@@ -1725,6 +1756,7 @@ class MpClient:
         self._notices = NoticeLog()
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
+        self._tv = Screen()
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -1834,6 +1866,15 @@ class MpClient:
         if self.connected:
             with self._state_lock:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": "graffiti", "world_id": world_id, "piece": piece})
+
+    def publish_tv(self, world_id: str, game: dict[str, Any]) -> None:
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "tv", "world_id": world_id, "game": game})
+
+    def tv(self) -> dict[str, Any] | None:
+        with self._lock:
+            return self._tv.feed(time.monotonic())
 
     def graffiti(self) -> list[dict[str, Any]]:
         """Paintings of the room, the last known ones while it reconnects."""
@@ -2088,6 +2129,7 @@ class MpClient:
                     self._last_full_ms = 0.0
                     self._last_queued_ms = 0.0
                 self._graffiti = received_graffiti(message.get("graffiti"))
+                self._tv.show(message.get("tv"), time.monotonic())
                 self._packer = StatePacker() if message.get("wire") == WIRE_VERSION else None
                 self._world_selected_host_id = _as_str(message.get("selected_world_host_id"))
                 self._world_epoch = int(message.get("world_epoch") or 0)
@@ -2107,6 +2149,8 @@ class MpClient:
                 parts = message.get("parts") or {}
                 kept = [{**item, "part": parts[str(item["id"])]} if str(item["id"]) in parts else item for item in kept]
                 self._graffiti = kept + received_graffiti(message.get("add"))
+            elif kind == "tv":
+                self._tv.show(message.get("tv"), time.monotonic())
             elif kind == "notice":
                 self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "config":
@@ -2228,6 +2272,7 @@ class MpSession:
         self._sent_signal_versions: dict[str, int] = {}
         self._sent_paint: tuple[Any, Any] = (None, None)
         self._paint_sent_at = 0.0
+        self._sent_tv: dict[str, Any] | None = None
         self._gate_map: str | None = None
         self._watcher = NoticeWatcher()
         self._transformation = Transformation()
@@ -2286,6 +2331,7 @@ class MpSession:
                 own_id=self.player_id,
                 notices=self._client.notices() if self._client else None,
                 graffiti=self._client.graffiti() if self._client else None,
+                tv=self._client.tv() if self._client else None,
                 own_name=self.name,
                 clock_offset_ms=self._client.clock_offset_ms() if self._client else 0,
             )
@@ -2419,6 +2465,10 @@ class MpSession:
             if paint != self._sent_paint and (paint[0] != self._sent_paint[0] or now - self._paint_sent_at >= PAINT_INTERVAL_S):
                 self._sent_paint, self._paint_sent_at = paint, now
                 client.publish_graffiti(snapshot.world_id, snapshot.paint)
+        played = tv_game(snapshot.tv)
+        if played and snapshot.world_id and played != self._sent_tv:
+            self._sent_tv = played
+            client.publish_tv(snapshot.world_id, played)
         observed = client.world_state()
         if client.is_world_authority() and now - self._last_world_publish >= MP_WORLD_INTERVAL_S:
             epoch = client.world_epoch()
