@@ -30,6 +30,11 @@ local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
 -- How long a change made by this game stays before the room's state returns.
 local LOCAL_SIGNAL_MS = 1500
 local REQUEST_MS = 4000
+-- After the state of the room was applied, a control that is different again was not
+-- moved by the player: a map that is just being loaded puts it back, for example.
+local SETTLE_MS, FIRST_SETTLE_MS, APPLY_TRIES, GIVE_UP_MS = 1000, 5000, 3, 10000
+-- How much of the animation is left when a control is put in its place at once.
+local SNAP_S, SNAP_FRAMES = 0.05, 3
 local world_since = 0
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
 local signals, gates, signal_values, gate_values, changes, scan_index, sublevels
@@ -243,22 +248,48 @@ local function control_target(item)
     if type(closed) == "boolean" then return not closed end
 end
 
-local function apply_control(item, target)
+-- ``at_once`` skips the animation: whoever comes later finds the gate open already
+-- and does not watch it opening for 21 s.
+local function apply_control(item, target, at_once)
     local actor, control = item.actor, item.control
-    if control.open then return ue.call(actor, target and control.open or control.close) end
     if control.timeline then
         local timeline = ue.get(actor, control.timeline)
-        if not ue.valid(timeline) or not ue.call(timeline, target and "Play" or "Reverse") then return false end
+        if not ue.valid(timeline) then return false end
+        if at_once then
+            local length = ue.result(timeline, "GetTimelineLength")
+            if type(length) == "number" and length > 2 * SNAP_S then
+                ue.call(timeline, "SetPlaybackPosition", target and length - SNAP_S or SNAP_S, false, true)
+            end
+        elseif control.open then
+            -- With the sound of the door. But the wickets have it the other way round:
+            -- "Open Door" closes them, so the timeline has the last word.
+            ue.call(actor, target and control.open or control.close)
+        end
+        if not ue.call(timeline, target and "Play" or "Reverse") then return false end
         return not control.set_state or pcall(function() actor[control.state] = target end)
     end
-    return ue.call(actor, target and "open_gate_1" or "close_gate_1")
+    if not ue.call(actor, target and "open_gate_1" or "close_gate_1") then return false end
+    if at_once then
+        -- A flood gate closes by a sequence and opens by the same one backwards.
+        local player = ue.get(ue.get(actor, "ActorSequence"), "SequencePlayer")
+        local last = ue.valid(player) and ue.get(ue.get(ue.get(ue.result(player, "GetEndTime"), "Time"), "FrameNumber"), "Value")
+        if type(last) == "number" and last > 2 * SNAP_FRAMES then
+            ue.call(player, "SetPlaybackPosition", {Frame = {FrameNumber = {Value = target and SNAP_FRAMES or last - SNAP_FRAMES}, SubFrame = 0},
+                Time = 0, MarkedFrame = "", PositionType = 0, UpdateMethod = 1})
+        end
+    end
+    return true
 end
 
 local function update_gate(id, item, remote, revision, now, active)
     if not ue.valid(item.actor) then return end
     local target = control_target(item)
     if type(target) ~= "boolean" then return end
-    if active and item.target ~= nil and target ~= item.target then
+    local undone = item.applied ~= nil and target ~= item.applied and now < item.settle
+    if item.applied ~= nil and now >= item.settle then item.applied, item.tries = nil, 0 end
+    if undone then
+        if item.tries >= APPLY_TRIES then item.retry_at, item.applied, item.tries = now + GIVE_UP_MS, nil, 0 end
+    elseif active and item.target ~= nil and target ~= item.target then
         event_version = event_version + 1
         changes[id] = {event_version, target}
         item.local_until = now + 1000
@@ -269,7 +300,11 @@ local function update_gate(id, item, remote, revision, now, active)
     if remote == target or (revision ~= nil and revision ~= item.local_revision) then item.local_until = nil end
     if type(remote) == "boolean" and target ~= remote and now >= (item.local_until or 0)
         and now >= (item.retry_at or 0) then
-        if apply_control(item, remote) then
+        if not item.synced then item.fresh_until = now + FIRST_SETTLE_MS end
+        local fresh = now < (item.fresh_until or 0)
+        if apply_control(item, remote, fresh) then
+            item.applied, item.tries = remote, (item.tries or 0) + 1
+            item.settle = math.max(item.settle or 0, fresh and item.fresh_until or now + SETTLE_MS)
             -- Both verified gate actions set the target flag immediately.
             -- Record the applied target here so the next poll won't echo it.
             item.target, gate_values[id] = remote, remote
@@ -277,6 +312,7 @@ local function update_gate(id, item, remote, revision, now, active)
             item.retry_at = now + 1000
         end
     end
+    if type(remote) == "boolean" then item.synced = true end
 end
 
 local function update_clock(state, now_wall, own_time)

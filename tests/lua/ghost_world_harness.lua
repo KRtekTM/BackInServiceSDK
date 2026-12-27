@@ -24,17 +24,30 @@ function timeline:IsPlaying() return self.playing end
 function timeline:IsReversing() return self.reversing end
 function timeline:Play() self.playing, self.reversing = true, false end
 function timeline:Reverse() self.playing, self.reversing = true, true end
+function timeline:GetTimelineLength() return 21 end
+function timeline:SetPlaybackPosition(position) self.position = position end
 local depot = placed("BP_vrata_C", 100, {IsOpen = false, DoorTimeline = timeline})
 local function finish() depot.IsOpen, timeline.playing = not timeline.reversing, false end
 
 local flood = placed("BP_hermetic_gate_Blueprint1_C", 200, {gate_closed = false})
+local sequence = object("SequencePlayer", {GetEndTime = function() return {Time = {FrameNumber = {Value = 615}}} end})
+function sequence:SetPlaybackPosition(to) self.frame = to.Frame.FrameNumber.Value end
+flood.ActorSequence = object("ActorSequence", {SequencePlayer = sequence})
 function flood:open_gate_1() self.gate_closed = false end
 function flood:close_gate_1() self.gate_closed = true end
+
+-- The wickets of the game have their functions the other way round.
+local wicket = placed("vratka_malo_FIX_C", 400, {["Door Is Open"] = false, sounds = 0})
+wicket.Timeline = object("Timeline", {playing = false, reversing = false, IsPlaying = timeline.IsPlaying, IsReversing = timeline.IsReversing,
+    Play = timeline.Play, Reverse = timeline.Reverse, GetTimelineLength = function() return 1 end, SetPlaybackPosition = timeline.SetPlaybackPosition})
+wicket["Open Door"] = function(self) self.sounds = self.sounds + 1 self.Timeline:Reverse() end
+wicket["Close Door"] = function(self) self.sounds = self.sounds + 1 self.Timeline:Play() end
+local function finish_wicket() wicket["Door Is Open"], wicket.Timeline.playing = not wicket.Timeline.reversing, false end
 
 local signal = placed("BP_svetelna_navestidlo_A_Navestidlo_C", 300, {ID = 8503, State = 5, lamps = 5})
 function signal:set_state_to_lights() self.lamps = self.State end
 
-local actors = {BP_vrata_C = {depot}, BP_hermetic_gate_Blueprint1_C = {flood}, BP_svetelna_navestidlo_A_Navestidlo_C = {signal}}
+local actors = {BP_vrata_C = {depot}, BP_hermetic_gate_Blueprint1_C = {flood}, vratka_malo_FIX_C = {wicket}, BP_svetelna_navestidlo_A_Navestidlo_C = {signal}}
 FindAllOf = function(name) return actors[name] or {} end
 FindFirstOf = function(name) return (actors[name] or {})[1] end
 -- Closed stations: the game instance holds their row names.
@@ -71,7 +84,7 @@ local function run(state, authority)
         now = now + 50
     end
 end
-local DEPOT, FLOOD = "depot:10:2:3", "gate:20:2:3"
+local DEPOT, FLOOD, WICKET = "depot:10:2:3", "gate:20:2:3", "wicket:40:2:3"
 
 -- While the administrator is in the menu a guest still reports itself.
 run(nil, false)
@@ -84,11 +97,37 @@ assert(exported:find('"world_id":"Metromap"', 1, true), exported)
 
 -- A guest takes over every state of the room.
 run({world_id = "Metromap", signals = {["8503"] = 1}, gates = {[DEPOT] = true, [FLOOD] = false}}, false)
-assert(timeline.playing and not timeline.reversing, "remote depot gate should be opening")
+assert(timeline.playing and not timeline.reversing and timeline.position > 20.9, "whoever comes later finds the gate open")
+assert(sequence.frame == 612, "and a closed flood gate closed")
 assert(flood.gate_closed and signal.State == 1 and signal.lamps == 1)
 finish()
 run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false}}, false)
 assert(exported:find('"gate_changes":{}', 1, true), "applied remote states must not echo: " .. exported)
+
+-- A map that is just being loaded puts the gate back: that is no change by the player.
+depot.IsOpen, timeline.position = false, 0
+run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false}}, false)
+assert(exported:find('"gate_changes":{}', 1, true) and timeline.playing and not timeline.reversing and timeline.position > 20.9, "opened again: " .. exported)
+finish()
+-- A control that cannot be moved does not close it for the others either.
+for _ = 1, 8 do
+    run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false}}, false)
+    assert(exported:find('"gate_changes":{}', 1, true), exported)
+end
+
+-- A wicket goes where the room says, with its sound when somebody moves it.
+local function wickets(open)
+    run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false, [WICKET] = open}}, false)
+    finish_wicket()
+    run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = true, [FLOOD] = false, [WICKET] = open}}, false)
+    assert(wicket["Door Is Open"] == open and exported:find('"gate_changes":{}', 1, true), exported)
+end
+wickets(true)
+assert(wicket.sounds == 0, "it was open before the player came") for _ = 1, 5 do wickets(true) end
+wickets(false)
+wickets(true)
+assert(wicket.sounds == 2)
+wickets(false)
 
 -- The local player closes the depot gate; it is reported while still moving.
 timeline:Reverse()
