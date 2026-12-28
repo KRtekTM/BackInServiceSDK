@@ -882,7 +882,7 @@ class GhostFeed:
             render_peer["train"] = self._pose(peer.get("train"), (
                 "class_name", "consist_id", "wagon_count",
                 "headlights_on", "headlight_state", "destination", "route_code", "left_door_open", "right_door_open",
-                "crash", "traffic",
+                "crash", "traffic", "evc", "station_id", "speed_limit",
             ))
             render_peer["consist"] = [
                 self._pose(car, ("class_name", "name", "role", "possessed",

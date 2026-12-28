@@ -367,6 +367,9 @@ def test_section_of_the_own_train_reaches_the_other_games(tmp_path: Path) -> Non
     feed = GhostFeed(tmp_path / "feed.json")
     feed.publish([peer], own_id="host")
     shown = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))["peers"][0]
+    # The side panel of the map in the game tells these about the others' trains.
+    assert shown["train"]["evc"] == "45456669"
+    assert {"station_id", "speed_limit"} <= shown["train"].keys()
     assert shown["train"]["traffic"] == {"section": 8004, "head": 4500, "busy": ["80"]}
     feed.stop()
     snapshot.multiplayer_train_owned = False

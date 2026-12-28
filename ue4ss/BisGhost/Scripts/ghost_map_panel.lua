@@ -1,0 +1,182 @@
+local ue = require("ghost_unreal")
+local canvas = require("ghost_map_canvas")
+local panel = {}
+
+-- The window around the map in the look of the game's own menus: black, a green
+-- bar with the title, white letters of the same font and keys in their frames.
+local BOLD = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
+local LIGHT = "/Game/GEN3/FONT/overpass-mono-light_Font.overpass-mono-light_Font"
+local WIDTH, HEIGHT, BAR, FOOT, SIDE = 1320, 760, 52, 46, 330
+panel.MAP_WIDTH, panel.MAP_HEIGHT = WIDTH - SIDE, HEIGHT - BAR - FOOT
+local HIT_TEST_INVISIBLE, HIDDEN, CLIP = 3, 2, 1
+local LETTER = 0.6                       -- width of a letter against the size of the font
+local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404"), canvas.color("050605", 0.93), canvas.color("8A8F8A")
+local KEYS = {{"M", "ZAVŘÍT"}, {"KOLEČKO", "PŘIBLÍŽENÍ"}, {", .", "DALŠÍ SOUPRAVA"}, {"HOME", "CELÁ MAPA / ZPĚT K TOBĚ"}}
+panel.LETTER = LETTER
+
+local function construct(class, outer)
+    local kind = ue.object("/Script/UMG." .. class)
+    if not kind or not ue.valid(outer) then return nil end
+    local ok, object = pcall(StaticConstructObject, kind, outer)
+    return ok and ue.valid(object) and object or nil
+end
+
+local function put(window, parent, class, x, y, width, height)
+    local item = construct(class, window.tree)
+    local slot = item and ue.result(parent, "AddChildToCanvas", item)
+    if not ue.valid(slot) then error("the map window could not be built", 0) end
+    ue.call(slot, "SetPosition", {X = x, Y = y})
+    if width then ue.call(slot, "SetSize", {X = width, Y = height}) else ue.call(slot, "SetAutoSize", true) end
+    return item, slot
+end
+
+local function block(window, x, y, width, height, ink)
+    local item = put(window, window.root, "Image", x, y, width, height)
+    ue.call(item, "SetColorAndOpacity", ink)
+    return item
+end
+
+local function label(window, parent, x, y, size, ink, options)
+    options = options or {}
+    local item, slot = put(window, parent, "TextBlock", x, y)
+    if options.middle then ue.call(slot, "SetAlignment", {X = 0.5, Y = 0}) end
+    local font, asset = item.Font, ue.object(options.light and LIGHT or BOLD) or ue.object(BOLD)
+    if asset then font.FontObject = asset end
+    font.Size = size
+    if options.outline then
+        font.OutlineSettings.OutlineSize = 2
+        font.OutlineSettings.OutlineColor = {R = 0, G = 0, B = 0, A = 0.9}
+    end
+    item:SetFont(font)
+    ue.call(item, "SetColorAndOpacity", {SpecifiedColor = ink, ColorUseRule = 0})
+    return {item = item, slot = slot}
+end
+
+function panel.write(entry, text)
+    if entry.text == text then return end
+    local ok, value = pcall(function() return FText(text) end)
+    if ok and ue.call(entry.item, "SetText", value) then entry.text = text end
+end
+
+local function frame(window, x, y, width, height)
+    local ink = LINE
+    block(window, x, y, width, 1, ink)
+    block(window, x, y + height - 1, width, 1, ink)
+    block(window, x, y, 1, height, ink)
+    block(window, x + width - 1, y, 1, height, ink)
+end
+
+local function legend(window, x, y)
+    for _, row in ipairs({{canvas.TRAINS.own, "TVOJE SOUPRAVA"}, {canvas.TRAINS.player, "OSTATNÍ HRÁČI"}, {canvas.TRAINS.game, "VLAKY HRY"}, {canvas.ME, "KDE JSI / CO SLEDUJEŠ"}}) do
+        block(window, x, y + 5, 22, 8, canvas.color(row[1]))
+        panel.write(label(window, window.root, x + 34, y, 11, GREY), row[2])
+        y = y + 22
+    end
+end
+
+-- A name or a number on the map; they are used again for other ones.
+local function map_label(window, index)
+    local entry = window.labels[index]
+    if not entry then
+        entry = label(window, window.over, 0, 0, 11, WHITE, {outline = true})
+        entry.shown = true
+        window.labels[index] = entry
+    end
+    return entry
+end
+
+function panel.show_labels(window, list)
+    for index, wanted in ipairs(list) do
+        local entry = map_label(window, index)
+        panel.write(entry, wanted.text)
+        if entry.x ~= wanted.x or entry.y ~= wanted.y then
+            ue.call(entry.slot, "SetPosition", {X = wanted.x, Y = wanted.y})
+            entry.x, entry.y = wanted.x, wanted.y
+        end
+        if entry.ink ~= wanted.ink then
+            ue.call(entry.item, "SetColorAndOpacity", {SpecifiedColor = wanted.ink, ColorUseRule = 0})
+            entry.ink = wanted.ink
+        end
+        if not entry.shown then ue.call(entry.item, "SetVisibility", HIT_TEST_INVISIBLE); entry.shown = true end
+    end
+    for index = #list + 1, #window.labels do
+        local entry = window.labels[index]
+        if entry.shown then ue.call(entry.item, "SetVisibility", HIDDEN); entry.shown = false end
+    end
+end
+
+function panel.create(world, map)
+    local statics = ue.object("/Script/Engine.Default__GameplayStatics")
+    local widget = construct("UserWidget", ue.result(statics, "GetGameInstance", world))
+    local tree = widget and construct("WidgetTree", widget)
+    local root = tree and construct("CanvasPanel", tree)
+    if not root then return nil end
+    widget.WidgetTree = tree
+    tree.RootWidget = root
+    local window = {widget = widget, tree = tree, root = root, labels = {}, rows = {}}
+    block(window, 0, 0, WIDTH, HEIGHT, BLACK)
+    -- Only the widget keeps the pictures alive, so the hidden one is in it as well.
+    local kept = put(window, root, "Image", 0, 0, 1, 1)
+    ue.call(kept, "SetBrushResourceObject", map.base)
+    ue.call(kept, "SetVisibility", HIDDEN)
+    local view = put(window, root, "Image", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
+    ue.call(view, "SetBrushResourceObject", map.view)
+    window.over = put(window, root, "CanvasPanel", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
+    ue.call(window.over, "SetClipping", CLIP)
+    block(window, 0, 0, WIDTH, BAR, GREEN)
+    panel.write(label(window, root, WIDTH / 2, 6, 25, WHITE, {light = true, middle = true}), "ŽIVÁ MAPA")
+    window.mode = label(window, root, 16, 17, 12, WHITE)
+    block(window, panel.MAP_WIDTH, BAR, 1, panel.MAP_HEIGHT, LINE)
+    block(window, 0, HEIGHT - FOOT, WIDTH, 1, LINE)
+    local x = 18
+    for _, key in ipairs(KEYS) do
+        local wide = math.floor(utf8.len(key[1]) * 12 * LETTER * 1.34 + 18)
+        frame(window, x, HEIGHT - FOOT + 11, wide, 25)
+        panel.write(label(window, root, x + wide / 2, HEIGHT - FOOT + 14, 12, WHITE, {middle = true}), key[1])
+        x = x + wide + 10
+        panel.write(label(window, root, x, HEIGHT - FOOT + 14, 12, GREY), key[2])
+        x = x + math.floor(utf8.len(key[2]) * 12 * LETTER * 1.34) + 30
+    end
+    local side = panel.MAP_WIDTH + 18
+    window.title = label(window, root, side, BAR + 16, 16, WHITE)
+    for index = 1, 7 do
+        local top = BAR + 56 + (index - 1) * 40
+        window.rows[index] = {name = label(window, root, side, top, 10, GREY), value = label(window, root, side, top + 14, 13, WHITE)}
+    end
+    window.players = label(window, root, side, BAR + 350, 11, WHITE)
+    legend(window, side, HEIGHT - FOOT - 100)
+    if not ue.call(widget, "AddToViewport", 90) then return nil end
+    ue.call(widget, "SetVisibility", HIT_TEST_INVISIBLE)
+    ue.call(widget, "SetDesiredSizeInViewport", {X = WIDTH, Y = HEIGHT})
+    ue.call(widget, "SetAlignmentInViewport", {X = 0.5, Y = 0.5})
+    ue.call(widget, "SetPositionInViewport", {X = 0, Y = 0}, false)
+    ue.call(widget, "SetAnchorsInViewport", {Minimum = {X = 0.5, Y = 0.5}, Maximum = {X = 0.5, Y = 0.5}})
+    return window
+end
+
+function panel.valid(window)
+    return ue.valid(window.widget) and ue.valid(window.root)
+end
+
+function panel.remove(window)
+    if window and ue.valid(window.widget) then ue.call(window.widget, "RemoveFromParent") end
+end
+
+local function cut(text, letters)
+    if (utf8.len(text) or 0) <= letters then return text end
+    return text:sub(1, utf8.offset(text, letters) - 1) .. "…"
+end
+
+-- ``rows`` are pairs of a name and a value, ``players`` ready lines.
+function panel.tell(window, title, rows, players)
+    panel.write(window.title, cut(title, 22))
+    for index, row in ipairs(window.rows) do
+        local wanted = rows[index]
+        panel.write(row.name, wanted and wanted[1] or "")
+        panel.write(row.value, wanted and cut(wanted[2], 28) or "")
+    end
+    for index, line in ipairs(players) do players[index] = cut(line, 33) end
+    panel.write(window.players, table.concat(players, "\n"))
+end
+
+return panel

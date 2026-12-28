@@ -91,6 +91,7 @@ local DEPOT, FLOOD, WICKET = "depot:10:2:3", "gate:20:2:3", "wicket:40:2:3"
 -- While the administrator is in the menu a guest still reports itself.
 run(nil, false)
 assert(exported == '"signals":{"8503":5}', "outside a room only the dashboard gets the signals: " .. exported)
+assert(sync.signals()["8503"] == 5, "and the map in the game")
 for _ = 1, 20 do
     sync.tick(world, {world_authority = false, room = {admin = false}}, now, now)
     now = now + 50

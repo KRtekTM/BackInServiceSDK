@@ -1,3 +1,5 @@
+import importlib.util
+import json
 import math
 import shutil
 import subprocess
@@ -349,3 +351,13 @@ def test_line_follows_the_tracks_of_the_game() -> None:
         assert min(away(point, [metres(coord) for coord in track]) for track in line["tracks"]) < 30, station["name"]
     # Lines the game has no tracks for keep their approximate shape.
     assert all("tracks" not in item for item in data["metro_lines"] if item["ref"] != "A")
+
+
+def test_map_in_the_game_matches_the_map_data() -> None:
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("build_map_lua", root / "_analysis" / "build_map_lua.py")
+    assert spec is not None and spec.loader is not None
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    made = builder.build(json.loads(builder.SOURCE.read_text(encoding="utf-8")))
+    assert builder.TARGET.read_text(encoding="utf-8") == made, "run python _analysis/build_map_lua.py"

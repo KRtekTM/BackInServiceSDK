@@ -433,5 +433,8 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     end
 end
 
+-- The states of the signals by their keys, for the map.
+function sync.signals() return signal_values end
+
 sync.reset()
 return sync

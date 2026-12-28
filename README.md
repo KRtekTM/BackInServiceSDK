@@ -1,8 +1,8 @@
-# Back in Service neoficiální komunitní SDK 25714832.0.2.90
+# Back in Service neoficiální komunitní SDK 25714832.0.2.91
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.90`.
+Telemetrický most pro hru **Back in Service: a Metro Driver**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.2.91`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -14,6 +14,7 @@ Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti b
 - živé čtení z paměti hry, případně UE4SS stream přes named pipe v RAM
 - HTTP JSON na `http://127.0.0.1:27100/telemetry`
 - dashboard s mapou pražského metra na `http://127.0.0.1:27100/`; po přiblížení ukáže i návěstidla a jejich stavy (s modem `BisGhost`)
+- stejná živá mapa přímo ve hře klávesou **M** (s modem `BisGhost`)
 - volitelný UDP broadcast na port `27101`
 - prototyp ghost multiplayeru: relay, sdílení stavu soupravy a vzdálené vlaky na mapě
 
@@ -223,6 +224,8 @@ S oběma mody a zdrojem `ue4ss` přebírají hráči na stejné mapě herní ča
 Návěstidla řídí hra správce i podle souprav ostatních hráčů. Každá hra hlásí, který úsek její souprava obsadila, a ostatní hry si ji zapíšou do vlastní tabulky obsazených úseků: návěstidlo se za ní uzavře, uvolní se, až odjede, a dispečer s jízdní cestou počká, dokud je kolej obsazená. Když dispečer postaví cestu ve hře kteréhokoliv hráče, převezme ji i správce a s ním celá místnost; v jednom obratovém kolejišti nebo v depu se staví vždy jen jedna cesta. Zapnuté AI vlaky ovlivňují návěstidla jen podle světa správce, takže ostatní mohou vidět „stůj“ kvůli soupravě, kterou ve své hře nemají; úplnou shodu dá volba „Vypnout AI vlaky“.
 
 **Dřep.** Při chůzi se dřepne, dokud držíš **levý Ctrl**: pohled klesne, chodíš pomaleji a projdeš pod místy vysokými aspoň metr. Kde není dost místa, postava zůstane v podřepu i po puštění klávesy. V dřepu svítí baterka a funguje sprej i fix, a dřepět tě vidí i ostatní hráči v místnosti. Klávesa funguje i bez multiplayeru, stačí mod BisGhost.
+
+**Živá mapa.** Klávesa **M** otevře ve hře stejnou mapu, jakou ukazuje dashboard: trať, stanice, návěstidla, tvoji soupravu, vlaky hry a ostatní hráče i s přezdívkami. Dalším stiskem ji zavřeš. Hra se nezastaví a mapa ti nebere myš ani klávesy, takže s ní můžeš dál řídit. Když sedíš v kabině nebo jedeš jako cestující, otevře se přiblížená na tvoji soupravu a jede s ní, jinak na místo, kde stojíš. Kolečkem myši nebo klávesami **PageUp** a **PageDown** ji přiblížíš a oddálíš, čárkou a tečkou sleduješ další soupravy a **Home** ukáže celou mapu a potom se vrátí k tobě. Vpravo vidíš cíl, stanici, rychlost, povolenou rychlost, dveře a evidenční číslo sledované soupravy a seznam hráčů. Mapa funguje i bez multiplayeru a bez spuštěného webserveru, stačí mod BisGhost. Zavře se sama, když otevřeš menu nebo deník, a při psaní do vysílačky na klávesy nereaguje. Její data vyrábí z `data/prague_metro.json` skript `_analysis/build_map_lua.py`.
 
 **Graffiti.** Při chůzi bereš klávesami **Shift+F** do pravé ruky postupně černý fix, sprej a nic (co sis v místnosti s nákupem vybavení ještě nekoupil, se přeskočí); baterka nebo vysílačka se mezitím přehodí do levé ruky. Fix i sprej postava nejdřív pár vteřin protřepe, pak podržením **pravého tlačítka myši** píšeš na zeď, strop nebo podlahu svoji přezdívku: sprejem velké barevné graffiti ze vzdálenosti do tří metrů, fixem malý černý tag, ale jen hodně zblízka. Sprejování trvá asi pět vteřin, tag dvě; když tlačítko pustíš dřív, zůstane nedokončený, a dokud nezačneš jinde, můžeš v něm pokračovat. Písmo, barvy i ozdoby vychází z přezdívky, takže každý hráč má svoje a pořád stejné. Na soupravy se maluje jen se zapnutými kolizemi souprav; barva drží na voze i za jízdy, zakryje okna a zevnitř je na skle vidět zrcadlově. Novější nápis překryje starší. Fix nebo sprej v ruce, třepání, malování i hotové nápisy vidí a slyší všichni v místnosti, nápisy i hráči, kteří se připojí později. Relay jich drží nejvýš 200, od jednoho hráče 40, nejstarší pak zmizí. Tlačítko „Umýt místnost od graffiti“ v ovládacím okně hostitele smaže všechny naráz. Nápisy kreslí každému jeho SDK do složky `~/.backinservice-sdk/graffiti`; přenáší se jen místo a jméno.
 

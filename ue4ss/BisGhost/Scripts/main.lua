@@ -29,6 +29,7 @@ local mushroom = require("ghost_mushroom")
 local forager = require("ghost_forager")
 local tv = require("ghost_tv")
 local fireworks = require("ghost_fireworks")
+local live_map = require("ghost_map")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -207,6 +208,7 @@ local function reset_world()
     radio.reset()
     forager.reset()
     fireworks.reset()
+    live_map.reset()
     menu.reset()
     ai.reset()
     tunnel.reset()
@@ -586,6 +588,7 @@ local function tick()
     graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
     forager.tick(current_world, context, camera, payload, level_name, point, now, dt)
     fireworks.tick(current_world, context, payload, level_name, point, now)
+    live_map.tick(current_world, level_name, context, ghosts, world_sync.signals(), radio.writing(), now)
     if next(ghosts) == nil then
         passengers.release()
         return
@@ -622,6 +625,7 @@ if ModRef then ModRef.OnUnload = function()
     graffiti.release()
     forager.release()
     fireworks.release()
+    live_map.release()
     close_feed()
     reset_world()
 end end
