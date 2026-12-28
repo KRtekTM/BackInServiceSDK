@@ -30,6 +30,7 @@ def test_bisghost_lua_harness() -> None:
         ("ghost_jump_harness.lua", "BisGhost jump harness passed"),
         ("ghost_passengers_harness.lua", "BisGhost passengers harness passed"),
         ("ghost_crowd_harness.lua", "BisGhost crowd harness passed"),
+        ("ghost_arrivals_harness.lua", "BisGhost arrivals harness passed"),
         ("ghost_contact_harness.lua", "BisGhost contact harness passed"),
         ("ghost_notices_harness.lua", "BisGhost notices harness passed"),
         ("ghost_radio_harness.lua", "BisGhost radio harness passed"),
