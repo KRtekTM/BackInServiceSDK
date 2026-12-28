@@ -602,7 +602,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     document.querySelectorAll("[data-download]").forEach(link => { link.href = zips(newest)[0].browser_download_url; });
     const total = releases.reduce((sum, release) => sum + count(release), 0);
     const line = document.getElementById("downloads");
-    line.textContent = `Verze ${newest.tag_name.replace(/^v/, "")}. Počet stažení této verze: ${count(newest).toLocaleString("cs-CZ")}, všech verzí celkem: ${total.toLocaleString("cs-CZ")}.`;
+    line.textContent = `Verze ${newest.tag_name.replace(/^v/, "")}. Počet stažení této verze: ${count(newest).toLocaleString("cs-CZ")}, počet stažení celkem: ${total.toLocaleString("cs-CZ")}.`;
     line.hidden = false;
   }
   showRelease().catch(() => {});
