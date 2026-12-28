@@ -82,6 +82,7 @@
   figcaption { font-style: italic; margin-top: 10px; font-size: .85rem; color: var(--muted); }
   .shot { padding-top: 40px; }
   .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
+  .gallery .wide { grid-column: 1 / -1; }
   .shot iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 10px; }
   .gallery img { width: 100%; }
   .swap div { display: grid; gap: 12px; }
@@ -309,6 +310,10 @@
         </div>
         <figcaption>Stejné místo v tunelu se zhasnutými a rozsvícenými světly. Hostitel je přepíná volbou „Rozsvítit tunely“ v launcheru, a to i během jízdy. Změna se projeví u všech hráčů.</figcaption>
       </figure>
+      <figure class="wide" id="mapa-ve-hre">
+        <a href="img/mapa-ve-hre.webp"><img src="img/mapa-ve-hre.webp" width="2168" height="882" loading="lazy" alt="Průsvitná mapa metra přes pohled do vozu: linka A s vlaky a přezdívkami hráčů, Vltava, vpravo cíl, rychlost a povolená rychlost soupravy a seznam hráčů"></a>
+        <figcaption>Živá mapa přímo ve hře. Je průsvitná, takže za ní pořád vidíš, co se děje. Ostatní hráči na snímku jsou simulovaní.</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -342,10 +347,6 @@
       <a href="img/mapa-navestidla.webp"><img src="img/mapa-navestidla.webp" width="2200" height="878" loading="lazy" alt="Přiblížená mapa mezi stanicemi Můstek a Muzeum: dvě soupravy na svých kolejích a očíslovaná návěstidla se zeleným, zelenožlutým a žlutým světlem"></a>
       <figcaption>Po přiblížení se na mapě objeví návěstidla s aktuálními návěstmi a je vidět, na které koleji souprava jede. Návěstidla se zobrazují jen s nainstalovaným modem pro multiplayer. Snímek zobrazuje simulovaná data.</figcaption>
     </figure>
-    <figure class="shot" id="mapa-ve-hre">
-      <a href="img/mapa-ve-hre.webp"><img src="img/mapa-ve-hre.webp" width="2168" height="882" loading="lazy" alt="Průsvitná mapa metra přes pohled do vozu: linka A s vlaky a přezdívkami hráčů, Vltava, vpravo cíl, rychlost a povolená rychlost soupravy a seznam hráčů"></a>
-      <figcaption>Živá mapa přímo ve hře. Je průsvitná, takže za ní pořád vidíš, co se děje. Ostatní hráči na snímku jsou simulovaní.</figcaption>
-    </figure>
     <div class="facts">
       <div>
         <h3>Údaje o jízdě</h3>
@@ -361,7 +362,7 @@
       </div>
       <div>
         <h3>Mapa přímo ve hře</h3>
-        <p>Klávesou M mapu otevřeš a zase zavřeš. Hra běží dál, takže s ní můžeš i řídit. Potřebuješ jen mod pro multiplayer, k žádné místnosti se připojovat nemusíš.</p>
+        <p>Klávesou M <a href="#mapa-ve-hre">mapu</a> otevřeš a zase zavřeš. Hra běží dál, takže s ní můžeš i řídit. Potřebuješ jen mod pro multiplayer, k žádné místnosti se připojovat nemusíš.</p>
       </div>
       <div>
         <h3>Co na mapě najdeš</h3>
