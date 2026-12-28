@@ -10,10 +10,13 @@ local ars = {}
 local LIFTED = 999.00001
 -- The feed can stop for a moment. The limit must not come back during that.
 local GRACE_MS = 5000
-local train, limit, off, seen
+-- Every train the player drove here, with the limit to give back. A train has a cab at
+-- both ends, each a train of its own for the game, and the one the driver left still
+-- brakes the whole train by its own limit.
+local driven, off, seen
 
 function ars.reset()
-    train, limit, off, seen = nil, nil, false, 0
+    driven, off, seen = {}, false, 0
 end
 
 local function ours(value)
@@ -21,11 +24,13 @@ local function ours(value)
 end
 
 function ars.release()
-    local current = ue.valid(train) and ue.get(train, "speedLIMIT")
-    if limit and type(current) == "number" and ours(current) then
-        pcall(function() train.speedLIMIT = limit end)
+    for _, item in pairs(driven) do
+        local current = ue.valid(item.train) and ue.get(item.train, "speedLIMIT")
+        if item.limit and type(current) == "number" and ours(current) then
+            pcall(function() item.train.speedLIMIT = item.limit end)
+        end
     end
-    train, limit = nil, nil
+    driven = {}
 end
 
 -- Call in every frame, before the game notices a new limit.
@@ -33,21 +38,21 @@ function ars.tick(context, config, now)
     if type(config) == "table" then off, seen = config.ars_limits == false, now
     elseif now - seen > GRACE_MS then off = false end
     if not off then
-        if train then ars.release() end
+        if next(driven) then ars.release() end
         return
     end
     local pawn = ue.get(context, "Pawn")
-    -- The train stays without limits after its driver has left the cab.
-    if ue.valid(pawn) and type(ue.get(pawn, "speedLIMIT")) == "number"
-        and (not ue.valid(train) or ue.key(pawn) ~= ue.key(train)) then
-        ars.release()
-        train = pawn
+    if ue.valid(pawn) and type(ue.get(pawn, "speedLIMIT")) == "number" then
+        local key = ue.key(pawn)
+        if not driven[key] or not ue.valid(driven[key].train) then driven[key] = {train = pawn} end
     end
-    if not ue.valid(train) then train, limit = nil, nil return end
-    local current = ue.get(train, "speedLIMIT")
-    if type(current) == "number" and not ours(current) then
-        limit = current
-        pcall(function() train.speedLIMIT = LIFTED end)
+    for key, item in pairs(driven) do
+        local current = ue.valid(item.train) and ue.get(item.train, "speedLIMIT")
+        if not current then driven[key] = nil
+        elseif type(current) == "number" and not ours(current) then
+            item.limit = current
+            pcall(function() item.train.speedLIMIT = LIFTED end)
+        end
     end
 end
 

@@ -40,7 +40,8 @@ tick(OFF)
 tick(ON)
 assert(first.speedLIMIT == 0, "switched on again")
 
--- It stays without limits when the driver walks away, until they drive another one.
+-- It stays without limits when the driver walks away or takes the cab at the other
+-- end: the cab they left brakes the whole train by its own limit.
 tick(OFF)
 player.Pawn = walker
 first.speedLIMIT = 20
@@ -48,7 +49,13 @@ tick(OFF)
 assert(free(first))
 player.Pawn = second
 tick(OFF)
-assert(first.speedLIMIT == 20 and free(second))
+assert(free(first) and free(second), "both cabs of the train")
+first.speedLIMIT = 0
+tick(OFF)
+assert(free(first), "a signal passed by the cab that was left")
+tick(ON)
+assert(first.speedLIMIT == 0 and second.speedLIMIT == 60, "each gets its own limit back")
+tick(OFF)
 
 -- The game itself has no limit in the depot, that must not turn into an older one.
 second.speedLIMIT = 999
@@ -63,5 +70,5 @@ ars.release()
 player.Pawn = first
 tick(OFF)
 ars.release()
-assert(first.speedLIMIT == 20, "unloading the mod")
+assert(first.speedLIMIT == 0, "unloading the mod")
 print("BisGhost ars harness passed")
