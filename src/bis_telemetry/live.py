@@ -33,6 +33,7 @@ SHIPPING_EXE = "backinservice-win64-shipping.exe"
 FNAME_POOL_RVA = 0x8856948
 # Back in Service build 25714832, UE 5.5.4: FTransform3d on USceneComponent.
 COMPONENT_TO_WORLD_OFFSET = 0x1D0
+BODY_ABOVE_TRACK_CM = 15.0  # measured the same on the Ečs and the 81-71
 COMPONENT_FLAGS = {"bVisible"}
 TRAIN_CLASSES = {
     "BP_Train_8171_C",
@@ -119,24 +120,51 @@ Point = tuple[float, float, float]
 SplineKey = tuple[Point, Point, Point, int]  # place, arriving and leaving tangent, interpolation
 
 
+def between_keys(start: SplineKey, end: SplineKey, t: float) -> Point:
+    if start[3] == 0:  # CIM_Linear
+        return tuple(start[0][i] + (end[0][i] - start[0][i]) * t for i in range(3))
+    t2, t3 = t * t, t * t * t
+    return tuple(
+        (2 * t3 - 3 * t2 + 1) * start[0][i] + (t3 - 2 * t2 + t) * start[2][i]
+        + (t3 - t2) * end[1][i] + (3 * t2 - 2 * t3) * end[0][i]
+        for i in range(3)
+    )
+
+
+def point_by_table(keys: list[SplineKey], table: list[tuple[float, float]], distance: float) -> Point:
+    """The place in a distance, by the table the game itself uses for the trains.
+
+    Its rows are a distance and the matching position between the points, in
+    whole numbers at the points. Straight lines in place of the curve would put
+    a car up to 16 cm aside in a bend, and swing it from side to side.
+    """
+    index = bisect.bisect_right(table, distance, key=lambda row: row[0])
+    if index <= 0:
+        return keys[0][0]
+    if index >= len(table):
+        return keys[-1][0]
+    (before, start), (after, end) = table[index - 1], table[index]
+    place = start + (end - start) * (distance - before) / (after - before)
+    at = min(int(place), len(keys) - 2)
+    return between_keys(keys[at], keys[at + 1], place - at)
+
+
+def sound_table(table: list[tuple[float, float]], points: int) -> bool:
+    return (len(table) > 1 and table[0] == (0.0, 0.0) and table[-1][1] == points - 1
+            and all(a[0] < b[0] and a[1] < b[1] for a, b in zip(table, table[1:])))
+
+
 def spline_curve(keys: list[SplineKey], steps: int = 16) -> list[Point]:
     """The curve the game leads through the points of a track.
 
     Straight lines between the points would cut the bends by tens of metres.
     """
     curve = [keys[0][0]]
-    for (start, _, leave, mode), (end, arrive, _, _) in zip(keys, keys[1:]):
-        if mode == 0:  # CIM_Linear
-            curve.append(end)
+    for start, end in zip(keys, keys[1:]):
+        if start[3] == 0:  # CIM_Linear
+            curve.append(end[0])
             continue
-        for step in range(1, steps + 1):
-            t = step / steps
-            t2, t3 = t * t, t * t * t
-            curve.append(tuple(
-                (2 * t3 - 3 * t2 + 1) * start[i] + (t3 - 2 * t2 + t) * leave[i]
-                + (t3 - t2) * arrive[i] + (3 * t2 - 2 * t3) * end[i]
-                for i in range(3)
-            ))
+        curve.extend(between_keys(start, end, step / steps) for step in range(1, steps + 1))
     return curve
 
 
@@ -152,6 +180,28 @@ def car_center(on_track: Vec3, body: Vec3) -> Vec3:
     if body.x is None or body.y is None or math.hypot(body.x - on_track.x, body.y - on_track.y) > 1500:
         return on_track
     return body
+
+
+def body_on_track(front: Vec3, back: Vec3, body: Vec3, rotation: Vec3, above: float) -> tuple[Vec3, Vec3]:
+    """The body of a car from its two bogies.
+
+    The game hardly moves the body of a car that nobody on this computer sees,
+    for a driver in the cab that is every car but the first. Other players
+    would see such cars stand and jump. The middle between the bogies is where
+    the game itself puts a body, to a millimetre.
+    """
+    values = (front.x, front.y, front.z, back.x, back.y, back.z)
+    if any(value is None for value in values):
+        return body, rotation
+    dx, dy, dz = front.x - back.x, front.y - back.y, front.z - back.z
+    length = math.hypot(dx, dy)
+    if not 900 < length < 1800:  # the bogies are 13.2 to 13.6 m apart; not a sound reading
+        return body, rotation
+    place = Vec3((front.x + back.x) / 2, (front.y + back.y) / 2, (front.z + back.z) / 2 + above)
+    # Only the body leans in a curve. The lean changes slowly, an older one will do.
+    near = body.x is not None and body.y is not None and math.hypot(body.x - place.x, body.y - place.y) < 3000
+    lean = rotation.z if near and rotation.z is not None else 0.0
+    return place, Vec3(math.degrees(math.atan2(dz, length)), math.degrees(math.atan2(dy, dx)), lean)
 
 
 def point_on_curve(points: list[Point], distances: list[float], distance: float) -> Point:
@@ -1219,6 +1269,9 @@ class LiveReader:
             vehicle = ConsistVehicle(name=item["name"], class_name=item["class_name"])
             props = self._class_props(item["class_ptr"])
             vehicle.render_position, vehicle.render_rotation = self._train_render_pose(addr, props)
+            if "Back Whell Distance" in props:
+                vehicle.render_position, vehicle.render_rotation = body_on_track(
+                    *self._bogies(addr, props), vehicle.render_position, vehicle.render_rotation, BODY_ABOVE_TRACK_CM)
             if "train_location" in props:
                 vehicle.position = self._aligned_location(addr, props)
             vehicle.world_position = self._train_world_position(addr, props)
@@ -1373,7 +1426,18 @@ class LiveReader:
         distances = [0.0]
         for start, end in zip(curve, curve[1:]):
             distances.append(distances[-1] + math.dist(start, end))
+        table: list[tuple[float, float]] = []
+        if len(curves) >= 88 and not curves[16]:  # not a loop
+            # SplineCurves: position, rotation and scale curves of 24 bytes each, then the table.
+            row_ptr, rows, _maximum = struct.unpack_from("<Qii", curves, 72)
+            if row_ptr and 1 < rows < 20000:
+                data = self.read(row_ptr, rows * 20)
+                if len(data) == rows * 20:
+                    table = [struct.unpack_from("<ff", data, index * 20) for index in range(rows)]
         geom = {
+            "keys": keys,
+            "table": table if sound_table(table, len(keys)) else [],
+            "scale": (scale.x or 1.0, scale.y or 1.0, scale.z or 1.0),
             "points": curve,
             "distances": distances,
             "root": loc,
@@ -1387,7 +1451,11 @@ class LiveReader:
         geom = self._spline_geom(spline_actor) if spline_actor else None
         if not geom:
             return Vec3()
-        lx, ly, lz = point_on_curve(geom["points"], geom["distances"], float(distance or 0.0))
+        if geom["table"]:
+            point = point_by_table(geom["keys"], geom["table"], float(distance or 0.0))
+            lx, ly, lz = (value * factor for value, factor in zip(point, geom["scale"]))
+        else:
+            lx, ly, lz = point_on_curve(geom["points"], geom["distances"], float(distance or 0.0))
         if geom["use_local"]:
             yaw = math.radians(float(geom["yaw"]))
             root = geom["root"]
@@ -1449,6 +1517,21 @@ class LiveReader:
         if distance is None and "Distance Detect Front" in props:
             distance = self.f32(actor + props["Distance Detect Front"][0])
         return self._world_at_spline_distance(spline_actor, float(distance or 0.0))
+
+    def _bogies(self, actor: int, props: dict[str, tuple[int, int]]) -> tuple[Vec3, Vec3]:
+        """Both bogies on the track. Their distances are read at once, so they belong to one moment."""
+        front, back = props.get("Front Whell Distance"), props.get("Back Whell Distance")
+        splines = [props.get(f"current_splineBP_actor_{end}") for end in ("front", "back")]
+        if not front or not back or not all(splines) or front[1] != 8 or back[1] != 8:
+            return Vec3(), Vec3()
+        start = min(front[0], back[0])
+        data = self.read(actor + start, abs(front[0] - back[0]) + 8)
+        if len(data) != abs(front[0] - back[0]) + 8:
+            return Vec3(), Vec3()
+        distances = [struct.unpack_from("<d", data, item[0] - start)[0] for item in (front, back)]
+        points = [self._world_at_spline_distance(self.u64(actor + spline[0]), distance)
+                  for spline, distance in zip(splines, distances)]
+        return points[0], points[1]
 
     def _actor_array(self, addr: int) -> list[int]:
         raw = self.read(addr, 16)

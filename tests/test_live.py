@@ -5,12 +5,15 @@ from bis_telemetry.live import (
     FNAME_POOL_RVA,
     align_consist_position,
     annotate_consist,
+    body_on_track,
     order_consist,
     car_center,
     decode_fname_entry,
     format_timespan,
     LiveReader,
+    point_by_table,
     point_on_curve,
+    sound_table,
     spline_curve,
     usable_text,
 )
@@ -375,3 +378,72 @@ def test_next_speed_limit_counts_only_while_the_ars_panel_blinks() -> None:
     reader.state = 0x12  # the game keeps the last speed after the blinking
     assert LiveReader._next_speed_limit(reader, 0x100, props) is None
     assert LiveReader._next_speed_limit(reader, 0x100, {}) is None
+
+
+def test_a_car_stands_above_its_bogies_also_when_the_game_left_its_body_behind() -> None:
+    front, back = Vec3(122244.5, -161169.3, 7634.5), Vec3(122244.5, -162489.3, 7634.5)
+    for body_y, lean in ((-161850.0, 1.5), (-170000.0, 0.0)):  # a frame late; left behind
+        place, turned = body_on_track(front, back, Vec3(122244.5, body_y, 7649.5), Vec3(0.0, 90.0, 1.5), 15.0)
+        assert (place.x, round(place.y, 1), place.z) == (122244.5, -161829.3, 7649.5)
+        assert (turned.x, turned.y, turned.z) == (0.0, 90.0, lean)
+    # The rear cab faces the other way, on a slope the car leans with the track.
+    _, turned = body_on_track(Vec3(0.0, 0.0, 0.0), Vec3(0.0, 1320.0, 46.1), Vec3(), Vec3(), 15.0)
+    assert (round(turned.x, 1), turned.y, turned.z) == (-2.0, -90.0, 0.0)
+
+
+def test_without_a_sound_reading_of_both_bogies_the_body_is_kept() -> None:
+    body, turned = Vec3(5.0, 12.0, 14.0), Vec3(1.0, 89.0, 0.5)
+    for broken in (Vec3(), Vec3(0.0, 90000.0, 0.0), Vec3(0.0, 650.0, 0.0)):
+        assert body_on_track(Vec3(0.0, 660.0, 0.0), broken, body, turned, 15.0) == (body, turned)
+
+
+def test_the_distances_of_both_bogies_are_read_at_one_moment() -> None:
+    class Reader:
+        reads = 0
+
+        def read(self, address: int, size: int) -> bytes:
+            Reader.reads += 1
+            assert (address, size) == (1100, 16)
+            return struct.pack("<2d", 700.0, 2020.0)
+
+        def u64(self, address: int) -> int:
+            return {1200: 1, 1300: 2}[address]
+
+        def _world_at_spline_distance(self, spline: int, distance: float) -> Vec3:
+            return Vec3(float(spline), distance, 0.0)
+
+    props = {"Front Whell Distance": (100, 8), "Back Whell Distance": (108, 8),
+             "current_splineBP_actor_front": (200, 8), "current_splineBP_actor_back": (300, 8)}
+    assert LiveReader._bogies(Reader(), 1000, props) == (Vec3(1.0, 700.0, 0.0), Vec3(2.0, 2020.0, 0.0))
+    assert Reader.reads == 1
+    assert LiveReader._bogies(Reader(), 1000, {"Front Whell Distance": (100, 8)}) == (Vec3(), Vec3())
+
+
+def test_a_car_on_a_bend_stands_on_the_curve_by_the_table_of_the_game() -> None:
+    # Two quarters of a circle; the table has ten rows between two points, as in the game.
+    radius = 30000.0
+    tangent = radius * 4 * (math.sqrt(2) - 1)
+    keys = [
+        ((radius, 0.0, 0.0), (0.0, tangent, 0.0), (0.0, tangent, 0.0), 1),
+        ((0.0, radius, 0.0), (-tangent, 0.0, 0.0), (-tangent, 0.0, 0.0), 1),
+        ((-radius, 0.0, 0.0), (0.0, -tangent, 0.0), (0.0, -tangent, 0.0), 1),
+    ]
+    fine = spline_curve(keys, 1000)
+    lengths = [0.0]
+    for start, end in zip(fine, fine[1:]):
+        lengths.append(lengths[-1] + math.dist(start, end))
+    table = [(lengths[row * 100], row / 10) for row in range(21)]
+    assert sound_table(table, 3)
+    for part in range(1, 200):
+        distance = lengths[-1] * part / 200
+        assert abs(math.hypot(*point_by_table(keys, table, distance)[:2]) - radius) < 10  # not on a chord
+        assert math.dist(point_by_table(keys, table, distance), point_on_curve(fine, lengths, distance)) < 25
+    assert point_by_table(keys, table, -1.0) == keys[0][0]
+    assert point_by_table(keys, table, 1e9) == keys[-1][0]
+
+
+def test_an_unsound_table_of_a_track_is_not_used() -> None:
+    assert not sound_table([], 2)
+    assert not sound_table([(0.0, 0.0), (5.0, 1.0)], 3)  # does not reach the last point
+    assert not sound_table([(0.0, 0.0), (5.0, 0.5), (4.0, 1.0)], 2)
+    assert not sound_table([(0.0, 0.0), (float("nan"), 1.0)], 2)
