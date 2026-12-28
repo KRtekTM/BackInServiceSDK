@@ -160,7 +160,7 @@ assert(not window() and not map.opened())
 assert(not taken(), "without the map the keys drive again")
 assert(released == 2, "and the memory of both pictures is free")
 local panel = require("ghost_map_panel")
-for _, item in ipairs({{3840, 1080, 1, 3456, 928}, {5120, 1440, 1440 / 1080, 3456, 928}, {1920, 1080, 1, 1728, 928}, {1280, 720, 720 / 1080, 1728, 928}, {1024, 768, 1, 1250, 660}, {0, 0, 0, 1728, 928}}) do
+for _, item in ipairs({{3840, 1080, 1, 2165, 928}, {5120, 1440, 1440 / 1080, 2165, 928}, {2560, 1080, 1, 2165, 928}, {1920, 1080, 1, 1728, 928}, {1280, 720, 720 / 1080, 1728, 928}, {1024, 768, 1, 1250, 660}, {0, 0, 0, 1728, 928}}) do
     screen, shape = {X = item[1], Y = item[2]}, item[3]
     panel.fit(world)
     assert(math.abs(panel.MAP_WIDTH + 330 - item[4]) <= 1 and math.abs(panel.MAP_HEIGHT + 98 - item[5]) <= 1, item[1] .. "x" .. item[2])

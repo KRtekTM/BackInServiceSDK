@@ -7,15 +7,15 @@ local panel = {}
 local BOLD = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local LIGHT = "/Game/GEN3/FONT/overpass-mono-light_Font.overpass-mono-light_Font"
 local BAR, FOOT, SIDE = 52, 46, 330
--- The window takes this part of the screen, whatever its shape.
-local PART_X, PART_Y, LEAST_X, LEAST_Y = 0.9, 0.86, 1250, 640
+-- The window takes this part of the screen, but is never wider than 21:9.
+local PART_X, PART_Y, LEAST_X, LEAST_Y, WIDEST = 0.9, 0.86, 1250, 640, 21 / 9
 local WIDTH, HEIGHT
 local HIT_TEST_INVISIBLE, HIDDEN, CLIP = 3, 2, 1
 local LETTER = 0.6                       -- width of a letter against the size of the font
 -- The game has no italic letters of its own, these are of the engine.
 local ITALIC = "/Engine/EngineFonts/Roboto.Roboto"
 local WATER = canvas.color("8CC8EA")
-local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404"), canvas.color("050605", 0.93), canvas.color("8A8F8A")
+local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404", 0.85), canvas.color("050605", 0.7), canvas.color("8A8F8A")
 local KEYS = {{"M", "ZAVŘÍT"}, {"NUM 8 4 6 2", "POSUN"}, {"+ -", "PŘIBLÍŽENÍ"}, {"5", "ZPĚT"}, {"0 ,", "DALŠÍ SOUPRAVA"}, {"HOME", "CELÁ MAPA"}}
 panel.LETTER = LETTER
 
@@ -48,7 +48,8 @@ local function label(window, parent, x, y, size, ink, options)
     local font, asset = item.Font, ue.object(options.light and LIGHT or BOLD) or ue.object(BOLD)
     if asset then font.FontObject = asset end
     font.Size = size
-    if options.outline then
+    -- The game is seen behind the letters.
+    if not options.plain then
         font.OutlineSettings.OutlineSize = 2
         font.OutlineSettings.OutlineColor = {R = 0, G = 0, B = 0, A = 0.9}
     end
@@ -83,7 +84,7 @@ end
 local function map_label(window, index)
     local entry = window.labels[index]
     if not entry then
-        entry = label(window, window.over, 0, 0, 11, WHITE, {outline = true})
+        entry = label(window, window.over, 0, 0, 11, WHITE)
         entry.shown = true
         window.labels[index] = entry
     end
@@ -147,10 +148,11 @@ function panel.fit(world)
     local x, y = tonumber(ue.get(size, "X")), tonumber(ue.get(size, "Y"))
     scale = tonumber(scale)
     if not x or not y or not scale or x < 1 or y < 1 or scale <= 0 then x, y, scale = 1920, 1080, 1 end
-    WIDTH, HEIGHT = math.max(LEAST_X, math.floor(x / scale * PART_X)), math.max(LEAST_Y, math.floor(y / scale * PART_Y))
+    HEIGHT = math.max(LEAST_Y, math.floor(y / scale * PART_Y))
+    WIDTH = math.max(LEAST_X, math.floor(math.min(x / scale * PART_X, HEIGHT * WIDEST)))
     panel.MAP_WIDTH, panel.MAP_HEIGHT = WIDTH - SIDE, HEIGHT - BAR - FOOT
     -- Lines between the train and the legend, one is the heading.
-    panel.PLAYERS = math.max(2, (HEIGHT - FOOT - 100 - BAR - 350) // 20 - 1)
+    panel.PLAYERS = math.max(2, (HEIGHT - FOOT - 100 - BAR - 350) // 25 - 1)
 end
 
 function panel.create(world, map)
@@ -174,7 +176,7 @@ function panel.create(world, map)
     window.over = put(window, root, "CanvasPanel", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
     ue.call(window.over, "SetClipping", CLIP)
     block(window, 0, 0, WIDTH, BAR, GREEN)
-    panel.write(label(window, root, WIDTH / 2, 6, 25, WHITE, {light = true, middle = true}), "ŽIVÁ MAPA")
+    panel.write(label(window, root, WIDTH / 2, 6, 25, WHITE, {light = true, middle = true, plain = true}), "ŽIVÁ MAPA")
     window.mode = label(window, root, 16, 17, 12, WHITE)
     block(window, panel.MAP_WIDTH, BAR, 1, panel.MAP_HEIGHT, LINE)
     block(window, 0, HEIGHT - FOOT, WIDTH, 1, LINE)

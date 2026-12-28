@@ -27,10 +27,12 @@ local function color(hex, alpha)
 end
 canvas.color = color
 
-local GROUND, WATER = color("0B0D0B"), color("1D4E70")
+-- The ground is clear, the window has a translucent sheet behind the picture. What is
+-- drawn into a picture replaces it with its alpha, only thick lines are always solid.
+local GROUND, WATER = color("0B0D0B", 0), color("1D4E70")
 local LINES = {A = color("00A562"), B = color("F8B322"), C = color("CF003D")}
-local CLOSED = {A = color("0B4A30"), B = color("5C4613"), C = color("55101F")}
-local TRACK, STATION, FAR_STATION = color("3F7F5F"), color("FFFFFF"), color("8A908A")
+local CLOSED = {A = color("0F6B45"), B = color("86661A"), C = color("7D1A30")}
+local TRACK, STATION, FAR_STATION = color("5BA37E"), color("FFFFFF"), color("8A908A")
 local BLACK, WHITE = color("000000"), color("FFFFFF")
 local GREEN, YELLOW, RED, UNKNOWN = color("2ECC40"), color("FFD21F"), color("FF3B30"), color("8A8F98")
 canvas.TRAINS = {own = "FFFFFF", player = "F2A900", game = "5AA9E6"}
