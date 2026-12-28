@@ -205,15 +205,15 @@
       </div>
       <div>
         <h3>Cestující ve stanicích</h3>
-        <p>Všichni hráči vidí ve stanici stejné lidi na stejných místech, nejvýš 50 najednou. Funguje to, když hostitel vypne vlaky řízené počítačem. Společné cestující může hostitel také vypnout.</p>
+        <p>Všichni hráči vidí ve stanici stejné lidi na stejných místech, nejvýš 50 najednou. Funguje to, když hostitel vypne vlaky řízené počítačem. Příchozí se rozejdou po celém nástupišti. Společné cestující může hostitel také vypnout.</p>
       </div>
       <div>
         <h3>Baterka</h3>
         <p>Když si jiný hráč posvítí, uvidíš baterku v jeho ruce i její světlo na okolí, včetně blikání. Vidět je až na 250 metrů.</p>
       </div>
       <div>
-        <h3>Dřep</h3>
-        <p>Když při chůzi podržíš levý Ctrl, postava se přikrčí a projdeš i pod nízkými místy. Ostatní hráči tě vidí dřepět.</p>
+        <h3>Dřep a výskok</h3>
+        <p>Když při chůzi podržíš levý Ctrl, postava se přikrčí a projdeš i pod nízkými místy. Když spadneš do kolejiště, postav se čelem k hraně nástupiště a vyskoč zpátky nahoru.</p>
       </div>
       <div>
         <h3>Jízda s ostatními</h3>
@@ -249,7 +249,7 @@
       </div>
       <div>
         <h3>Plynulý pohyb</h3>
-        <p>Poloha souprav se posílá až 30krát za sekundu a hra pohyb mezi přijatými údaji plynule dopočítává. Při krátkém výpadku spojení souprava nezmizí.</p>
+        <p>Poloha souprav se posílá až 30krát za sekundu a hra pohyb všech vozů mezi přijatými údaji plynule dopočítává. Při krátkém výpadku spojení souprava nezmizí.</p>
       </div>
       <div>
         <h3>Provoz určuje hostitel</h3>
@@ -257,7 +257,7 @@
       </div>
       <div>
         <h3>Limity ARS</h3>
-        <p>Zabezpečovací zařízení ARS hlídá povolenou rychlost. Ve výchozím stavu jsou limity zapnuté, hostitel je ale může pro celou místnost vypnout. ARS pak nikoho nebrzdí a nebere body.</p>
+        <p>Zabezpečovací zařízení ARS hlídá povolenou rychlost. Ve výchozím stavu jsou limity zapnuté, hostitel je ale může pro celou místnost vypnout. ARS pak nikoho nebrzdí a nebere body, ani když řidič přejde do druhé kabiny.</p>
       </div>
       <div>
         <h3>Uvítání v místnosti</h3>
@@ -300,7 +300,7 @@
       </figure>
       <figure>
         <a href="img/mapa-hracu.webp"><img src="img/mapa-hracu.webp" width="1600" height="900" loading="lazy" alt="Mapa linky A se třemi soupravami hráčů mezi stanicemi Můstek a Flora"></a>
-        <figcaption>Ostatní hráče najdeš i na mapě v prohlížeči. Snímek zobrazuje simulovaná data.</figcaption>
+        <figcaption>Ostatní hráče najdeš na mapě v prohlížeči i <a href="#mapa-ve-hre">přímo ve hře</a>. Snímek je z prohlížeče a zobrazuje simulovaná data.</figcaption>
       </figure>
       <figure class="swap">
         <div>
@@ -333,7 +333,7 @@
 
   <section class="wrap" id="telemetrie">
     <h2>Živá telemetrie z kabiny</h2>
-    <p class="intro">Údaje ze hry si můžeš zobrazit na dashboardu, tedy v přehledu, který se otevře v prohlížeči. Můžeš je použít i ve vlastním programu.</p>
+    <p class="intro">Údaje ze hry si můžeš zobrazit na dashboardu, tedy v přehledu, který se otevře v prohlížeči. Živou mapu máš i přímo ve hře a údaje můžeš použít také ve vlastním programu.</p>
     <figure class="shot">
       <a href="img/dashboard.webp"><img src="img/dashboard.webp" width="2200" height="1349" loading="lazy" alt="Dashboard v prohlížeči: vlevo mapa pražského metra s vlaky na lince A, vpravo souprava 81-71 a naměřené hodnoty"></a>
       <figcaption>Dashboard s mapou, soupravou a naměřenými hodnotami. Snímek zobrazuje simulovaná data.</figcaption>
@@ -341,6 +341,10 @@
     <figure class="shot">
       <a href="img/mapa-navestidla.webp"><img src="img/mapa-navestidla.webp" width="2200" height="878" loading="lazy" alt="Přiblížená mapa mezi stanicemi Můstek a Muzeum: dvě soupravy na svých kolejích a očíslovaná návěstidla se zeleným, zelenožlutým a žlutým světlem"></a>
       <figcaption>Po přiblížení se na mapě objeví návěstidla s aktuálními návěstmi a je vidět, na které koleji souprava jede. Návěstidla se zobrazují jen s nainstalovaným modem pro multiplayer. Snímek zobrazuje simulovaná data.</figcaption>
+    </figure>
+    <figure class="shot" id="mapa-ve-hre">
+      <a href="img/mapa-ve-hre.webp"><img src="img/mapa-ve-hre.webp" width="2168" height="882" loading="lazy" alt="Průsvitná mapa metra přes pohled do vozu: linka A s vlaky a přezdívkami hráčů, Vltava, vpravo cíl, rychlost a povolená rychlost soupravy a seznam hráčů"></a>
+      <figcaption>Živá mapa přímo ve hře. Je průsvitná, takže za ní pořád vidíš, co se děje. Ostatní hráči na snímku jsou simulovaní.</figcaption>
     </figure>
     <div class="facts">
       <div>
@@ -354,6 +358,18 @@
       <div>
         <h3>Data pro jiné programy</h3>
         <p>Stejné údaje jsou dostupné ve formátu JSON přes HTTP nebo UDP. Při vývoji můžeš použít simulovaná data, takže hra nemusí být spuštěná.</p>
+      </div>
+      <div>
+        <h3>Mapa přímo ve hře</h3>
+        <p>Klávesou M mapu otevřeš a zase zavřeš. Hra běží dál, takže s ní můžeš i řídit. Potřebuješ jen mod pro multiplayer, k žádné místnosti se připojovat nemusíš.</p>
+      </div>
+      <div>
+        <h3>Co na mapě najdeš</h3>
+        <p>Otevře se přiblížená na soupravu, ve které jedeš, nebo na místo, kde stojíš. Ukazuje trať, stanice, návěstidla, vlaky i ostatní hráče a vedle nich cíl, rychlost a povolenou rychlost sledované soupravy.</p>
+      </div>
+      <div>
+        <h3>Ovládání mapy</h3>
+        <p>Na numerické klávesnici mapu posouváš klávesami 8, 4, 6 a 2, přibližuješ a oddaluješ klávesami + a −. Klávesa 5 ukáže celou mapu, 0 a desetinná čárka přepínají soupravy. Přibližovat můžeš i kolečkem myši.</p>
       </div>
     </div>
   </section>
@@ -523,7 +539,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
 
   <section class="wrap" id="bezpecnost">
     <h2>Zpráva o bezpečnosti práce</h2>
-    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.2.90. Při vývoji nebyl zraněn žádný člověk.</p>
+    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.2.99. Při vývoji nebyl zraněn žádný člověk.</p>
     <div class="facts">
       <div>
         <h3>Mrtví: 0</h3>
@@ -573,8 +589,20 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         <h3>Samospoušť</h3>
         <p>Při focení portrétů jednou spadla celá hra. Portréty se nakonec podařily všechny.</p>
       </div>
+      <div>
+        <h3>Hlouček na Dejvické</h3>
+        <p>Na jednom místě nástupiště se sešlo 41 cestujících a nikdo nechtěl ustoupit. Od verze 0.2.99 se umějí rozejít.</p>
+      </div>
+      <div>
+        <h3>Strojvedoucí v druhé kabině</h3>
+        <p>Limity ARS byly vypnuté, a přesto ho zabrzdily a vzaly mu zkušenosti. Pamatovala si je kabina, ze které právě odešel.</p>
+      </div>
+      <div>
+        <h3>Strojvedoucí v kolejišti</h3>
+        <p>Nástupiště je vysoké 140 centimetrů, on vyskočil jen 90. Od verze 0.2.98 už se nahoru dostane sám.</p>
+      </div>
     </div>
-    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 92 změn a na práci týmu dohlíží přes 200 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
+    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 101 změn a na práci týmu dohlíží přes 200 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
   </section>
 </main>
 
