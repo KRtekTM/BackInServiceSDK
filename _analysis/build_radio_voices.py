@@ -16,9 +16,11 @@ import numpy as np
 
 TARGET = Path(__file__).resolve().parents[1] / "src/bis_telemetry/static/radio"
 RATE = 44100
-# How loud the voices from the radio of the game are in these bands, in dB.
+# How loud the voices from the radio of the game are in these bands, in dB: the
+# driver, and the dispatcher of the depot.
 EDGES = (100, 200, 300, 400, 600, 900, 1300, 1800, 2500, 3200, 4000, 5000, 7000, 11000)
 RADIO = (-5, 0, -5, -2, -2, -13, -16, -26, -28, -28, -31, -36, -46)
+DISPATCHER = (-4, 0, -1, -2, -5, -13, -10, -21, -21, -31, -31, -35, -36)
 BEFORE_S, AFTER_S, KEY_S = 0.10, 0.16, 0.012
 NOISE, KEY, DRIVE, LOUD = 0.035, 0.25, 1.8, 0.16
 rng = np.random.default_rng(100)
@@ -96,7 +98,7 @@ if __name__ == "__main__":
     done, lengths, ready = {}, [], []
     for answers in (False, True):
         group = {name: x for name, x in voices.items() if name.startswith("answer_") == answers}
-        gain = np.clip(np.array(RADIO) - bands(group.values()), -20, 24)
+        gain = np.clip(np.array(DISPATCHER if answers else RADIO) - bands(group.values()), -20, 24)
         ready += [(name, finished(x, gain)) for name, x in group.items()]
     ready.append(("beep", 0.6 * finished(beep(), np.zeros(len(RADIO)))))
     for name, x in ready:
