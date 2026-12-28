@@ -204,6 +204,10 @@
         <p>V soupravě jiného hráče sedí a stojí stejní cestující, jaké vidí on. Ve stanicích do ní nastupují a vystupují z ní.</p>
       </div>
       <div>
+        <h3>Cestující ve stanicích</h3>
+        <p>Všichni hráči vidí ve stanici stejné lidi na stejných místech, nejvýš 50 najednou. Funguje to, když hostitel vypne vlaky řízené počítačem. Společné cestující může hostitel také vypnout.</p>
+      </div>
+      <div>
         <h3>Baterka</h3>
         <p>Když si jiný hráč posvítí, uvidíš baterku v jeho ruce i její světlo na okolí, včetně blikání. Vidět je až na 250 metrů.</p>
       </div>
@@ -229,7 +233,15 @@
       </div>
       <div>
         <h3>Chat přes vysílačku</h3>
-        <p>Podívej se v kabině na vysílačku, stiskni Enter a vyber předvolenou zprávu nebo napiš vlastní. Uvidí ji všichni v místnosti, i když jdou zrovna pěšky. Hostitel může chat vypnout.</p>
+        <p>Podívej se v kabině na vysílačku, stiskni Enter a vyber předvolenou zprávu nebo napiš vlastní. Text uvidí všichni v místnosti. Předvolené zprávy jsou i namluvené a ozvou se přímo z vysílačky. Hostitel může chat vypnout.</p>
+      </div>
+      <div>
+        <h3>Ruční vysílačka</h3>
+        <p>Koupíš ji za 500 Kč u prodavačky ve vestibulu stanice Dejvická. Klávesou F přepínáš mezi baterkou a vysílačkou, se kterou můžeš ostatním psát i pěšky. Ostatní ji uvidí ve tvé ruce. Hostitel může povinný nákup vypnout.</p>
+      </div>
+      <div>
+        <h3>Dispečerka na příjmu</h3>
+        <p>Kdokoli může vysílačkou požádat o rozsvícení nebo zhasnutí světel v tunelech. Dispečerka prosbu potvrdí hlasem a světla se přepnou celé místnosti. Když hostitel přímé interakce vypne, rozhodne o prosbě správce místnosti přímo ve hře.</p>
       </div>
       <div>
         <h3>Každý odpovídá za svou jízdu</h3>
@@ -249,7 +261,7 @@
       </div>
       <div>
         <h3>Uvítání v místnosti</h3>
-        <p>Po vstupu do herního světa se dozvíš, jestli v místnosti jezdí vlaky řízené počítačem a jestli jsou zapnuté kolize souprav a limity ARS.</p>
+        <p>Po vstupu do herního světa se dozvíš, jestli v místnosti jezdí vlaky řízené počítačem a jestli jsou zapnuté kolize souprav, limity ARS, společní cestující a přímé interakce vysílačkou.</p>
       </div>
     </div>
 
@@ -428,7 +440,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
     <details><summary>Co když se nejde připojit k místnosti?</summary><p>Hostitel ať zkontroluje, že mu běží relay a že ji má povolenou ve firewallu. Ostatní ať zkontrolují adresu a port <code>27110</code>. Přes internet musí být port přesměrovaný na routeru. Všichni musí mít stejnou verzi SDK a každý jinou přezdívku.</p></details>
     <details><summary>Odesílají se někam moje údaje?</summary><p>Telemetrie zůstává ve tvém počítači a neukládá se na disk. Launcher se po spuštění jen zeptá GitHubu, jestli nevyšla nová verze. Webserver je ve výchozím nastavení dostupný jen z tvého počítače. V multiplayeru se tvá přezdívka, stav tvé soupravy a postavy a zprávy, které napíšeš přes vysílačku, posílají ostatním hráčům přes server, ke kterému se připojíš.</p></details>
     <details><summary>Proč ostatní nevidí mou přivolanou soupravu?</summary><p>Ostatním se objeví, až když usedneš do její kabiny. Do té doby není aktivní a vidíš ji jen ty. Po usednutí si na dashboardu ověř, že se zobrazují údaje tvé soupravy.</p></details>
-    <details><summary>Co hráči nemají společné?</summary><p>Výhybky, vlaky řízené počítačem ani lidi čekající na nástupištích. Ty má každý ve své hře vlastní. Návěstidla se ale řídí hrou správce, takže můžeš stát na červenou kvůli vlaku, který nevidíš. Předejdeš tomu, když hostitel před spuštěním relay zaškrtne volbu <b>Vypnout AI vlaky</b>. Ostatní také neuvidí nápovědy, které hra zobrazuje tobě.</p></details>
+    <details><summary>Co hráči nemají společné?</summary><p>Výhybky ani vlaky řízené počítačem. Ty má každý ve své hře vlastní. Dokud tyto vlaky jezdí, má každý vlastní i lidi čekající na nástupištích. Návěstidla se ale řídí hrou správce, takže můžeš stát na červenou kvůli vlaku, který nevidíš. Předejdeš tomu, když hostitel před spuštěním relay zaškrtne volbu <b>Vypnout AI vlaky</b>. Ostatní také neuvidí nápovědy, které hra zobrazuje tobě.</p></details>
     <details><summary>Co se změní ve složce hry?</summary><p>Při čtení z paměti nic. Při instalaci modů do ní přibude UE4SS a vybrané mody. UE4SS se stahuje z oficiálního vydání na GitHubu a ověřuje se kontrolním součtem. V launcheru můžeš všechno zase odinstalovat.</p></details>
     <details><summary>Co když Windows odmítnou přístup ke hře?</summary><p>Spusť launcher se stejnými oprávněními jako hru. Pokud hru spouštíš jako správce, spusť tak i launcher.</p></details>
   </section>
@@ -511,7 +523,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
 
   <section class="wrap" id="bezpecnost">
     <h2>Zpráva o bezpečnosti práce</h2>
-    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.2.80. Při vývoji nebyl zraněn žádný člověk.</p>
+    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.2.90. Při vývoji nebyl zraněn žádný člověk.</p>
     <div class="facts">
       <div>
         <h3>Mrtví: 0</h3>
@@ -562,7 +574,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         <p>Při focení portrétů jednou spadla celá hra. Portréty se nakonec podařily všechny.</p>
       </div>
     </div>
-    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 82 změn a na práci týmu dohlíží přes 200 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
+    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 92 změn a na práci týmu dohlíží přes 200 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
   </section>
 </main>
 
