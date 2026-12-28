@@ -16,6 +16,7 @@ local map = {}
 local LEVEL = "Metromap_03_23"
 local DRAW_MS, TELL_MS, RETRY_MS = 33, 250, 250
 local SMALL_FROM = 0.12    -- the names of stations on the closed lines
+local CLOSE_FROM = 0.5
 local CLOSE_UP, NEAREST, FARTHEST, STEP = 2.0, 8.0, 0.03, 1.25     -- pixels per metre
 local FOLLOW_MS = 180
 local MOVE_PART_S, EDGE_M = 0.7, 1000           -- of the height of the map in a second
@@ -123,13 +124,14 @@ local function controls(context, now)
         next_draw = 0
     end
     if pressed("Period") or pressed("Decimal") then choose(1) elseif pressed("Comma") or pressed("NumPadZero") then choose(-1) end
-    if pressed("NumPadFive") then
-        -- Back to the close view of the train or the player.
-        whole, free, scale, close_scale = false, nil, CLOSE_UP, CLOSE_UP
-    end
-    if pressed("Home") then
+    -- The whole map, and from it back to the player or the train he is in.
+    if pressed("NumPadFive") or pressed("Home") then
         whole, chosen, free = not whole, nil, nil
-        if whole then local _, _, all = whole_view(); scale = all else scale = close_scale end
+        if whole then local _, _, all = whole_view(); scale = all else
+            -- Back means close, also when the player had zoomed far out before.
+            if close_scale < CLOSE_FROM then close_scale = CLOSE_UP end
+            scale = close_scale
+        end
     end
 end
 

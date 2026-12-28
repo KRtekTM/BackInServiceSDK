@@ -16,7 +16,7 @@ local LETTER = 0.6                       -- width of a letter against the size o
 local ITALIC = "/Engine/EngineFonts/Roboto.Roboto"
 local WATER = canvas.color("8CC8EA")
 local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404", 0.85), canvas.color("050605", 0.7), canvas.color("8A8F8A")
-local KEYS = {{"M", "ZAVŘÍT"}, {"NUM 8 4 6 2", "POSUN"}, {"+ -", "PŘIBLÍŽENÍ"}, {"5", "ZPĚT"}, {"0 ,", "DALŠÍ SOUPRAVA"}, {"HOME", "CELÁ MAPA"}}
+local KEYS = {{"M", "ZAVŘÍT"}, {"NUM 8 4 6 2", "POSUN"}, {"+ -", "PŘIBLÍŽENÍ"}, {"0 ,", "DALŠÍ SOUPRAVA"}, {"5", "CELÁ MAPA / ZPĚT K TOBĚ"}}
 panel.LETTER = LETTER
 
 local function construct(class, outer)

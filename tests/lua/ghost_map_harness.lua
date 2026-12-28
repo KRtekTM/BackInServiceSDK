@@ -214,7 +214,7 @@ for _ = 1, 60 do tick("PageUp") end
 assert(opened > drawn and map.opened(), "zoom has its ends")
 
 -- The numeric keyboard --------------------------------------------------------
-tick("NumPadFive") tick()
+tick("M") tick("M") tick()
 local function hold(name, times)
     down = {[name] = true}
     for index = 1, times do tick(index == 1 and name or nil) end
@@ -238,10 +238,14 @@ for _, car in ipairs(cars) do car.at = {X = car.at.X + 3000, Y = car.at.Y, Z = 0
 tick() tick()
 assert(math.abs(on_map("Dejvická").X - moved.X) < 1)
 tick("NumPadFive") tick()
-assert(written("JEDEŠ TADY"))
+assert(written("CELÁ MAPA"), "5 does the same as Home")
+tick("NumPadFive") tick()
+assert(written("JEDEŠ TADY") and on_map("Dejvická"), "and back to the player")
+for _ = 1, 20 do tick("Subtract") end
+tick("NumPadFive") tick("NumPadFive") tick()
+assert(written("JEDEŠ TADY") and not on_map("Skalka"), "back is close even after zooming out")
 hold("NumPadFour", 400)
-hold("NumPadFive", 1)
-tick("Home") tick()
+tick("NumPadFive") tick()
 hold("NumPadSix", 1)
 assert(written("VOLNÝ POHLED") and written("Skalka"), "the whole map can be moved as well")
 tick("Home") tick()
