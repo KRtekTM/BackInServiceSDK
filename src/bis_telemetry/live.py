@@ -381,6 +381,7 @@ class LiveReader:
         self.name_to_index: dict[str, int] = {}
         self.pool_block = -1
         self.pool_cursor = -1
+        self.pool_read = (0, 0)  # block and offset up to which the names are known
         self.props_cache: dict[int, dict[str, tuple[int, int]]] = {}
         self.flag_bits: dict[tuple[int, str], tuple[int, int]] = {}
         self.player_controller = 0
@@ -561,47 +562,60 @@ class LiveReader:
         raise RuntimeError("Shipping modul hry se nenašel.")
 
     def _load_fnames(self) -> None:
+        self.fnames = {}
+        self.name_to_index = {}
+        self.pool_read = (0, 0)
+        self._read_new_names(*self._pool_end())
+        if self.fnames.get(0) != "None":
+            raise RuntimeError("FNamePool neodpovídá očekávanému layoutu.")
+
+    def _pool_end(self) -> tuple[int, int]:
         meta = self.read(self.base + FNAME_POOL_RVA, 8)
         if len(meta) != 8:
             raise RuntimeError("FNamePool se nepodařilo načíst.")
-        current_block, cursor = struct.unpack("<II", meta)
-        if current_block > 512 or cursor > 0x20000:
+        block, cursor = struct.unpack("<II", meta)
+        if block > 512 or cursor > 0x20000:
             raise RuntimeError("FNamePool má neočekávaný tvar.")
+        return block, cursor
+
+    def _read_new_names(self, current_block: int, cursor: int) -> None:
+        """Adds what the game appended. The pool only grows, and reading all of it takes half a second."""
+        first_block, first_offset = self.pool_read
         raw = self.read(self.base + FNAME_POOL_RVA + 8, 8 * (current_block + 1))
-        names: dict[int, str] = {}
-        name_to_index: dict[str, int] = {}
-        for block_index in range(current_block + 1):
+        if len(raw) != 8 * (current_block + 1):
+            raise RuntimeError("FNamePool se nepodařilo načíst.")
+        for block_index in range(first_block, current_block + 1):
+            start = first_offset if block_index == first_block else 0
             block = struct.unpack_from("<Q", raw, block_index * 8)[0]
-            if not block:
-                continue
             size = cursor if block_index == current_block else 0x20000
-            data = self.read(block, size)
+            data = self.read(block + start, size - start) if block else b""
             offset = 0
-            while offset + 2 < len(data):
+            unread = None
+            while offset + 2 <= len(data):
                 decoded = decode_fname_entry(data, offset)
                 if decoded is None:
+                    # The game may be just writing it: try from here next time.
+                    unread = offset if unread is None else unread
                     offset += 2
                     continue
                 name, consumed = decoded
-                index = (block_index << 16) | (offset >> 1)
-                names[index] = name
-                name_to_index.setdefault(name, index)
+                index = (block_index << 16) | ((start + offset) >> 1)
+                self.fnames[index] = name
+                self.name_to_index.setdefault(name, index)
                 offset += consumed
-        if names.get(0) != "None":
-            raise RuntimeError("FNamePool neodpovídá očekávanému layoutu.")
-        self.fnames = names
-        self.name_to_index = name_to_index
+            self.pool_read = (block_index, start + (min(offset, len(data)) if unread is None else unread))
         self.pool_block = current_block
         self.pool_cursor = cursor
 
     def _refresh_names_if_needed(self) -> None:
-        meta = self.read(self.base + FNAME_POOL_RVA, 8)
-        if len(meta) != 8:
-            raise RuntimeError("FNamePool zmizel.")
-        current_block, cursor = struct.unpack("<II", meta)
-        if current_block != self.pool_block or cursor != self.pool_cursor:
+        end = self._pool_end()
+        if end == (self.pool_block, self.pool_cursor):
+            return
+        if end < (self.pool_block, self.pool_cursor):
             self._load_fnames()
-            self.props_cache.clear()
+        else:
+            self._read_new_names(*end)
+        self.props_cache.clear()
 
     def _uobj(self, addr: int) -> dict[str, Any] | None:
         blob = self.read(addr, 0x28)

@@ -2,6 +2,7 @@ import math
 import struct
 
 from bis_telemetry.live import (
+    FNAME_POOL_RVA,
     align_consist_position,
     annotate_consist,
     order_consist,
@@ -24,6 +25,55 @@ def test_decode_ascii_fname() -> None:
     name, consumed = decoded
     assert name == "None"
     assert consumed == 6
+
+
+def test_new_names_are_added_without_reading_the_whole_pool_again() -> None:
+    def entry(name: str) -> bytes:
+        data = struct.pack("<H", len(name) << 6) + name.encode()
+        return data + bytes(len(data) % 2)
+
+    class Pool(LiveReader):
+        def __init__(self) -> None:
+            self.base, self.props_cache = 0, {}
+            self.blocks = [bytearray(entry("None") + entry("Train"))]
+            self.read_bytes = 0
+
+        def read(self, addr: int, size: int) -> bytes:
+            if addr == FNAME_POOL_RVA:
+                return struct.pack("<II", len(self.blocks) - 1, len(self.blocks[-1]))
+            if addr == FNAME_POOL_RVA + 8:
+                return b"".join(struct.pack("<Q", 0x1000000 * (index + 1)) for index in range(len(self.blocks)))
+            block, offset = divmod(addr, 0x1000000)
+            data = bytes(self.blocks[block - 1][offset:offset + size])
+            self.read_bytes += len(data)
+            return data
+
+    pool = Pool()
+    pool._load_fnames()
+    assert pool.fnames == {0: "None", 3: "Train"}
+    pool.blocks[0] += b"".join(entry(f"Old_{number}") for number in range(5000))
+    pool._refresh_names_if_needed()
+    pool.props_cache[1] = {}
+    pool.read_bytes = 0
+    pool._refresh_names_if_needed()
+    assert pool.read_bytes == 0 and pool.props_cache  # nothing new, nothing read
+    pool.blocks[0] += entry("Wagon")
+    pool._refresh_names_if_needed()
+    assert pool.read_bytes == len(entry("Wagon")) and not pool.props_cache
+    assert pool.fnames[pool.name_to_index["Wagon"]] == "Wagon"
+    # An entry the game has made room for and not written yet.
+    at = len(pool.blocks[0])
+    pool.blocks[0] += bytes(len(entry("Signal")))
+    pool._refresh_names_if_needed()
+    pool.blocks[0][at:] = entry("Signal")
+    pool.blocks[0] += bytes(0x20000 - len(pool.blocks[0]))
+    pool.blocks.append(bytearray(entry("Next") + entry("Last")))
+    pool._refresh_names_if_needed()
+    assert pool.fnames[at >> 1] == "Signal"
+    assert pool.fnames[1 << 16] == "Next" and pool.fnames[(1 << 16) + 3] == "Last"
+    known = dict(pool.fnames)
+    pool._load_fnames()
+    assert pool.fnames == known
 
 
 def test_format_timespan() -> None:
