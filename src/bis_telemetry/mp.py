@@ -26,7 +26,7 @@ from .fireworks import Launches, assets as firework_assets, is_recent
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures, voices
 from .nickname import same_player_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NoticeBoard, NoticeLog, NoticeWatcher
-from .radio import GRAFFITI, LIGHTS, LIGHTS_ACTIONS, RadioDesk, RadioLog, RadioWatcher, handset_pictures, presets, station_of
+from .radio import GRAFFITI, LIGHTS, REQUESTS, RadioDesk, RadioLog, RadioWatcher, ask_text, beep, handset_pictures, presets, station_of
 from .paths import mp_player_id_file, mp_remote_file, sdk_home
 from .roomclock import RoomClock
 from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
@@ -1072,6 +1072,7 @@ class MpRelay:
         self.buy_equipment = bool(buy_equipment)
         self._crowds = Crowds()
         self._radio = RadioDesk()
+        self._asked: tuple[int, int] | None = None
         self._board = NoticeBoard(notices)
         self._notices = NoticeLog()
         self._sock: socket.socket | None = None
@@ -1117,21 +1118,33 @@ class MpRelay:
         self._set_option("radio_chat", enabled)
 
     def set_radio_actions(self, enabled: bool) -> None:
-        """Whether a hand-held radio switches the tunnels and fires the fireworks; it can change while the room is open."""
+        """Whether the dispatcher does what is asked for by radio, and a hand-held one fires the fireworks; it can change while the room is open."""
         self._set_option("radio_actions", enabled)
 
     def set_buy_equipment(self, enabled: bool) -> None:
         """Whether players have to buy the marker, the can and the radio; it can change while the room is open."""
         self._set_option("buy_equipment", enabled)
 
-    def _handle_radio_action_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
-        """What a player does with the hand-held radio for the whole room."""
-        enabled = message.get("on")
-        if (not info.get("player_id") or not self.radio_actions or message.get("action") != LIGHTS
-                or type(enabled) is not bool or not self._radio.may_act(info["player_id"], time.monotonic())):
-            return
-        self._radio.fulfilled(LIGHTS)
-        self._change_option_locked(LIGHTS, enabled, self._board.lights_switched(info["name"], enabled))
+    def _dispatch_locked(self, now: float) -> None:
+        """The dispatcher answers the players and does for the whole room what they asked for."""
+        admin = self._admin_locked()
+        ask = self._radio.ask(now) if admin else None
+        # Whoever joins again or becomes the administrator is asked once more.
+        asked = (ask["id"], admin["joined"]) if ask else None
+        if asked != self._asked:
+            self._asked = asked
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "radio_ask", "ask": ask,
+                                    "admin_id": admin["player_id"] if admin else None})
+        answers, done = self._radio.due(now)
+        for answer in answers:
+            self._broadcast_locked({"schema": MP_SCHEMA, "type": "radio", **answer})
+        for order, name in done:
+            if order == GRAFFITI:
+                self._wash_locked()
+                self._announce_locked(self._board.washed(name))
+            else:
+                self._radio.fulfilled(LIGHTS)
+                self._change_option_locked(LIGHTS, order == "lights_on", self._board.lights_switched(name, order == "lights_on"))
 
     def set_shared_passengers(self, enabled: bool) -> None:
         """Whether all players in a station see the same people; it can change while the room is open."""
@@ -1163,10 +1176,13 @@ class MpRelay:
     def wash_graffiti(self) -> int:
         """Removes every painting from the games of all players."""
         with self._lock:
-            count = self._wall.wash()
-            self._radio.fulfilled(GRAFFITI)
-            self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
-            return count
+            return self._wash_locked()
+
+    def _wash_locked(self) -> int:
+        count = self._wall.wash()
+        self._radio.fulfilled(GRAFFITI)
+        self._broadcast_locked({"schema": MP_SCHEMA, "type": "graffiti", "clear": True})
+        return count
 
     def tv(self) -> list[dict[str, Any]]:
         """The games on the televisions, for the game of the hosting player."""
@@ -1295,6 +1311,7 @@ class MpRelay:
                 next_flush = now + MP_RELAY_FLUSH_S
                 with self._lock:
                     self._queue_updates_locked(now)
+                    self._dispatch_locked(now)
                     for notice in self._board.due(now, {str(info["player_id"]): info["name"]
                                                         for info in self._clients.values() if info.get("player_id")}):
                         self._announce_locked(notice)
@@ -1499,14 +1516,16 @@ class MpRelay:
                         info["player_id"], info["name"], message, time.monotonic()), exclude=client)
                 return
             if kind == "radio":
-                if info.get("player_id") and self.radio_chat:
-                    said = self._radio.say(info["player_id"], info["name"], message, time.monotonic())
+                if info.get("player_id"):
+                    said = self._radio.say(info["player_id"], info["name"], message, time.monotonic(), self.radio_chat,
+                                           self.radio_actions or self.radio_chat and info is self._admin_locked())
                     if said:
                         # To the sender too: that is how the driver knows it went out.
                         self._broadcast_locked({"schema": MP_SCHEMA, "type": "radio", **said})
                 return
-            if kind == "radio_action":
-                self._handle_radio_action_locked(info, message)
+            if kind == "radio_answer":
+                if info.get("player_id") and info is self._admin_locked():
+                    self._radio.decide(message.get("ask"), message.get("yes"), time.monotonic())
                 return
             if kind == "graffiti":
                 self._handle_graffiti_locked(info, message)
@@ -1884,6 +1903,7 @@ class MpClient:
         self._pending_notices: deque[dict[str, Any]] = deque(maxlen=16)
         self._notices = NoticeLog()
         self._radio = RadioLog()
+        self._radio_ask: dict[str, Any] | None = None
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
         self._tv = Televisions()
@@ -1995,11 +2015,16 @@ class MpClient:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": "notice", **notice})
 
     def publish_radio(self, message: dict[str, Any]) -> None:
-        """Say something to the room by radio, or do something with it."""
+        """Say something to the room by radio, or answer what somebody asks for."""
         if self.connected:
-            kind = "radio_action" if "action" in message else "radio"
+            kind = "radio_answer" if "ask" in message else "radio"
             with self._state_lock:
                 self._pending_notices.append({"schema": MP_SCHEMA, "type": kind, **message})
+
+    def radio_ask(self) -> dict[str, Any] | None:
+        """What this player is asked as the administrator of the room."""
+        with self._lock:
+            return self._radio_ask if self.connected else None
 
     def radio(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -2319,6 +2344,8 @@ class MpClient:
                 self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "radio":
                 self._radio.add(message, self.player_id, now_ms())
+            elif kind == "radio_ask":
+                self._radio_ask = ask_text(message.get("ask")) if message.get("admin_id") == self.player_id else None
             elif kind == "config":
                 if isinstance(message.get("server_config"), dict):
                     self._server_config = MpRelay.normalized_config(message["server_config"])
@@ -2498,11 +2525,14 @@ class MpSession:
                 room["mushroom"] = True
             chat, actions = config.get("radio_chat"), config.get("radio_actions")
             if room is not None and (chat or actions):
-                lit = config.get("tunnel_lights") is True
-                room["radio"] = {"presets": presets(lit, station_of(snapshot)) if chat else [],
+                offered = presets(config.get("tunnel_lights") is True, station_of(snapshot))
+                # Without the chat only what the dispatcher does is left.
+                room["radio"] = {"presets": offered if chat else offered[:len(REQUESTS)], "chat": bool(chat), "actions": bool(actions),
                                  "messages": self._client.radio(), "handset": handset_pictures()}
-                if actions:
-                    room["radio"]["lights"] = {"on": not lit, "text": LIGHTS_ACTIONS[not lit]}
+                if actions and (sound := beep()):
+                    room["radio"]["beep"] = sound
+                if ask := self._client.radio_ask():
+                    room["radio"]["ask"] = ask
             peers = self._remote_peers()
             shared = self._client is not None and config.get("shared_passengers") is True
             if shared:

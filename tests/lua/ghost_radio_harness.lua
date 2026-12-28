@@ -10,6 +10,7 @@ local function object(fields)
 end
 local function name(text) return {ToString = function() return text end} end
 FText, FName = function(text) return text end, function(text) return text end
+local last_root
 local time, mode, labels, box, focus, played = 1000, "game", {}, nil, nil, 0
 os.clock = function() return time end
 local library = object({
@@ -34,13 +35,13 @@ StaticConstructObject = function(kind)
     function item:SetKeyboardFocus() focus = "inside" end
     function item:HasFocusedDescendants() return focus == "inside" end
     function item:HasKeyboardFocus() return focus ~= nil end
-    if kind.class == "TextBlock" then labels[#labels + 1] = item end
-    if kind.class == "UserWidget" then item.root = true end
+    if kind.class == "UserWidget" then item.root, last_root = true, item end
+    if kind.class == "TextBlock" then labels[#labels + 1], item.root = item, last_root end
     if kind.class == "EditableTextBox" then box, focus = item, nil end
     return item
 end
 
-local pressed = false
+local pressed, held = false, false
 local phone = object({Code = name("0"), ["Phone Up?"] = false, waiting_for_ok = false,
     GetClass = function() return object({GetFName = function() return name("BP_ECS_PART_Phone_C") end}) end})
 local looking = object({GetOwner = function() return phone end, GetScaledSphereRadius = function() return 25 end,
@@ -49,13 +50,15 @@ local view = {Pitch = 0, Yaw = 10}
 local camera = object({GetCameraLocation = function() return {X = 0, Y = 0, Z = 0} end, GetCameraRotation = function() return view end})
 local system = object({comp_able = looking})
 local train = object({AC_Interact_Basic_CAB = system, Speed = 0, ["isPossess?"] = true})
-local controller = object({Pawn = train, PlayerCameraManager = camera, WasInputKeyJustPressed = function() return pressed end})
+local controller = object({Pawn = train, PlayerCameraManager = camera, WasInputKeyJustPressed = function(_, key)
+    return pressed == true and key.KeyName == "Enter" or pressed == key.KeyName
+end})
 local radio = require("ghost_radio")
 local presets = {"Prosím o rozsvícení", "Prosím o umytí", "Ohňostroj", ""}
 local set, now = {presets = presets, messages = {}}, 0
 local payload = {room = {radio = set}}
 local function tick(count)
-    for _ = 1, count or 1 do now, time = now + 50, time + 0.05; radio.tick(object(), controller, payload, now); pressed = false end
+    for _ = 1, count or 1 do now, time = now + 50, time + 0.05; radio.tick(object(), controller, payload, now, nil, nil, held); pressed = false end
 end
 local function shown(part)
     for index = #labels, 1, -1 do
@@ -170,15 +173,17 @@ local function offers(part) return shown("vybere, Esc zavře").text:find(part, 1
 local fireworks, wait, fired = require("ghost_fireworks"), nil, 0
 fireworks.reached = function() return wait end
 fireworks.fire = function() fired = fired + 1; return true end
-set.lights = {on = true, text = "Rozsvítit světla v tunelech"}
+set.actions, set.beep = true, {file = "beep.wav", seconds = 0.5}
+local voice, heard = require("ghost_radio_voice"), {}
+voice.say = function(spec) heard[#heard + 1] = spec return spec ~= nil end
 tick(80)
 open()
-assert(shown("Co udělat vysílačkou?") and shown("1   Rozsvítit světla") and shown("2   Prosím o umytí") and shown("5   Napsat vlastní"))
-assert(not offers("1   Prosím") and not offers("Odpálit ohňostroj"))
+assert(shown("Co říct do vysílačky?") and shown("1   Prosím o rozsvícení") and shown("2   Prosím o umytí") and shown("5   Napsat vlastní"))
+assert(not offers("Odpálit ohňostroj"))
 type_text("é")
 assert(mode == "ui" and fired == 0, "the fireworks are too far")
 type_text("+")
-assert(mode == "game" and radio.export():find(',"action":"tunnel_lights","on":true}', 1, true), radio.export())
+assert(mode == "game" and radio.export():find('rozsvícení","preset":1}', 1, true), radio.export())
 open()
 type_text("1")
 assert(mode == "ui" and shown("Další zpráva půjde"), "not too often")
@@ -190,28 +195,29 @@ assert(mode == "ui" and fired == 0 and shown("znovu půjdou odpálit za 45 s"))
 wait = 0
 tick(1)
 type_text("0")
-assert(mode == "game" and fired == 1)
+assert(mode == "game" and fired == 1 and #heard == 0)
+tick(1)
+assert(#heard == 1 and heard[1] == set.beep, "the button beeps")
+tick(3)
+assert(#heard == 1)
 tick(12)
 assert(shown("odpálit ohňostroj vysílačkou"), "told when the device is in reach")
 tick(200)
-assert(labels[#labels].text and radio.export():find("tunnel_lights", 1, true))
 
--- Without the chat only that is left, and the radio of a cab has nothing to offer.
-set.presets = {}
+-- Without the chat only that is left, in a cab only what the dispatcher does.
+set.presets, set.chat = {presets[1], presets[2]}, false
 open()
-assert(shown("1   Rozsvítit světla") and not offers("Napsat vlastní"))
-type_text("2")
+assert(shown("2   Prosím o umytí") and not offers("Napsat vlastní"))
+type_text("3")
 assert(mode == "ui")
 type_text("0")
 assert(mode == "game" and fired == 2)
 ready, controller.Pawn, phone.Code = false, train, name("0")
 open()
-assert(mode == "game")
-set.presets = presets
-open()
-assert(mode == "ui" and shown("1   Prosím o rozsvícení") and not offers("Odpálit ohňostroj"), "in a cab only the messages")
+assert(mode == "ui" and shown("1   Prosím o rozsvícení") and not offers("Odpálit ohňostroj") and not offers("Napsat vlastní"))
 radio.reset()
-set.lights = nil
+set.presets, set.chat, set.actions = presets, true, false
+voice.say = function() return false end
 tick(80)
 
 -- Listening -------------------------------------------------------------------
@@ -238,6 +244,34 @@ tick(20)
 local label = shown("Eva: Ahoj")
 tick(250)
 assert(radio.export() ~= "")
+
+-- What the administrator of the room is asked ----------------------------------
+local function asked()
+    local last
+    for _, item in ipairs(labels) do if item.text:find("[U]  umožnit", 1, true) and not item.root.dead then last = item end end
+    return last and last.text
+end
+local function press(key) pressed = key tick(1) end
+set.ask = {id = 4, text = "Hráč Eva prosí vysílačkou o umytí graffiti."}
+tick(2)
+assert(asked() == "Hráč Eva prosí vysílačkou o umytí graffiti.\n[U]  umožnit        [X]  odmítnout")
+held = true
+press("U")
+assert(not radio.export():find('"ask"', 1, true) and not asked(), "the middle belongs to Hóstibař")
+held = false
+tick(2)
+press("X")
+assert(radio.export():find('"ask":4,"yes":false}', 1, true) and not asked())
+tick(5)
+assert(not asked(), "asked once")
+set.ask = {id = 5, text = "Hráč Eva prosí vysílačkou o zhasnutí."}
+tick(2)
+press("U")
+assert(radio.export():find('"ask":5,"yes":true}', 1, true) and not asked())
+set.ask = {id = 6, text = "Hráč Eva prosí vysílačkou o umytí."}
+tick(2)
+assert(asked())
 payload.room = nil
 tick(1)
+assert(not asked())
 io.write("BisGhost radio harness passed\n")

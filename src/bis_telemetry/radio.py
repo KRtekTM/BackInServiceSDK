@@ -1,8 +1,10 @@
 """The chat over the radio of the cab and the hand-held one.
 
 The game shows the prepared messages this module words and reports what its
-player sent. The relay passes it on to everybody in the room, on foot too, and
-remembers what only the administrator of the relay can fulfil.
+player sent. The relay passes it on to everybody in the room, on foot too. What
+a player asks for is confirmed by the dispatcher and then done. Where the room
+does not allow that, its administrator is asked in the game first, and whoever
+runs the relay sees the request in the launcher.
 """
 
 from __future__ import annotations
@@ -21,8 +23,6 @@ LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 # The game itself makes the player wait a little longer.
 SEND_GAP_S = 2.0
 REQUEST_S = 600.0
-# What the hand-held radio can do with the tunnels, in the words of its menu.
-LIGHTS_ACTIONS = {True: "Rozsvítit světla v tunelech", False: "Zhasnout světla v tunelech"}
 SENT = 4
 HANDSET_DIR = Path(__file__).with_name("static") / "handset"
 VOICES_DIR = Path(__file__).with_name("static") / "radio"
@@ -46,6 +46,25 @@ MESSAGES = {
     "clear": "Uvolněte prosím kolej, potřebuju projet.",
     "thanks": "Díky a šťastnou cestu!",
 }
+# What the dispatcher answers before the thing is done.
+DISPATCHER = "Dispečerka"
+ANSWERS = {
+    "lights_on": "Dispečink, rozumím, provedu. Rozsvěcuji světla v tunelech.",
+    "lights_off": "Dispečink, rozumím, provedu. Zhasínám světla v tunelech.",
+    "graffiti": "Dispečink, rozumím, provedu. Posílám do tunelů úklidovou četu.",
+}
+REFUSAL = "Dispečink, rozumím, ale teď to bohužel nejde. Žádost zamítám."
+# What the administrator of the room is asked, in the words after "Hráč Eva prosí o".
+ASKS = {
+    "lights_on": "rozsvícení světel v tunelech",
+    "lights_off": "zhasnutí světel v tunelech",
+    "graffiti": "umytí graffiti",
+}
+ASK_S = 60.0  # no answer is a refusal
+# How long after a request she answers and after the answer it is done, on top of
+# the time both take to say. Every game starts to play them a little later.
+ANSWER_GAP_S, ACT_GAP_S = 0.7, 0.5
+SPOKEN_S = 3.0  # when the recording is missing
 STATIONS = {
     "Skalka": "skalka", "Strašnická": "strasnicka", "Želivského": "zelivskeho", "Flora": "flora",
     "Jiřího z Poděbrad": "jiriho_z_podebrad", "Náměstí Míru": "namesti_miru", "Muzeum": "muzeum", "Můstek": "mustek",
@@ -67,9 +86,23 @@ def presets(lit: bool, station: str | None) -> list[str]:
 def voices() -> dict[str, dict[str, object]]:
     """The recordings by the text they say. The game knows a sound by its length."""
     files = {text: name for name, text in MESSAGES.items()}
+    files.update({text: f"answer_{name}" for name, text in ANSWERS.items()} | {REFUSAL: "answer_no"})
     files.update({_waiting_at(station): f"station_{name}" for station, name in STATIONS.items()})
     found = ((text, recording(VOICES_DIR / f"{name}.wav")) for text, name in files.items())
     return {text: spec for text, spec in found if spec}
+
+
+def beep() -> dict[str, object] | None:
+    """What the hand-held radio does when it fires the fireworks."""
+    return recording(VOICES_DIR / "beep.wav")
+
+
+def _request(order: str) -> str:
+    return GRAFFITI if order == "graffiti" else LIGHTS
+
+
+def _spoken_s(text: str) -> float:
+    return float(voices().get(text, {}).get("seconds", SPOKEN_S))
 
 
 # Which of them the administrator of the relay can fulfil, by number.
@@ -103,8 +136,16 @@ class RadioWatcher:
         self._last = max([item["id"] for item in said] + [known or 0])
         if known is None:
             return []  # said before this session began
-        return [{"action": item["action"], "on": item.get("on")} if "action" in item
+        return [{"ask": item["ask"], "yes": item.get("yes")} if "ask" in item
                 else {"text": item.get("text"), "preset": item.get("preset")} for item in said if item["id"] > known]
+
+
+def ask_text(ask: object) -> dict[str, Any] | None:
+    """The question for the game of the administrator."""
+    if not isinstance(ask, dict) or type(ask.get("id")) is not int or ask.get("order") not in ASKS:
+        return None
+    name = clean_text(ask.get("name"))
+    return {"id": ask["id"], "text": f"Hráč {name} prosí vysílačkou o {ASKS[ask['order']]}."} if name else None
 
 
 class RadioLog:
@@ -132,34 +173,83 @@ class RadioDesk:
 
     def __init__(self) -> None:
         self._sent: dict[str, float] = {}
-        self._acted: dict[str, float] = {}
         self._requests: dict[str, tuple[str, float]] = {}
+        self._orders: deque[dict[str, Any]] = deque()
+        self._asks: list[dict[str, Any]] = []
+        self._last_ask = 0
 
-    def say(self, player_id: str, name: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
-        """What everybody hears, or nothing."""
+    def say(self, player_id: str, name: str, message: dict[str, Any], now: float,
+            chat: bool = True, actions: bool = False) -> dict[str, Any] | None:
+        """What everybody hears, or nothing. Without the chat only the requests go through.
+
+        ``actions`` says that this player needs no permission.
+        """
         text = clean_text(message.get("text"))
-        if not text or now - self._sent.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
+        order = next((key for key in ANSWERS if MESSAGES[key] == text), None)
+        if not text or not (chat or order and actions) or now - self._sent.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
             return None
         self._sent[player_id] = now
-        preset = message.get("preset")
-        request = REQUESTS.get(preset) if type(preset) is int else None
-        if request:
-            self._requests[request] = (name, now)
+        if order and actions:
+            self._answer(order, name, now + _spoken_s(text))
+        elif order:
+            self._requests[_request(order)] = (name, now)
+            if not any(order == item["order"] and item.get("yes", True) for item in [*self._asks, *self._orders]):
+                self._last_ask += 1
+                asked_at = now + _spoken_s(text)
+                self._asks.append({"id": self._last_ask, "order": order, "player_id": player_id, "name": name,
+                                   "from": asked_at, "until": asked_at + ASK_S})
+        elif type(preset := message.get("preset")) is int and preset in REQUESTS:
+            # Another version of the SDK words it differently: only the launcher shows it.
+            self._requests[REQUESTS[preset]] = (name, now)
         return {"player_id": player_id, "name": name, "text": text}
 
-    def may_act(self, player_id: str, now: float) -> bool:
-        """Whether this player did not do anything by radio a moment ago."""
-        if now - self._acted.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
-            return False
-        self._acted[player_id] = now
-        return True
+    def _answer(self, order: str, name: str, after: float, yes: bool = True) -> None:
+        # The same thing asked for twice is done once.
+        if any(item["order"] == order and item["yes"] == yes for item in self._orders):
+            return
+        # She speaks to one player after another.
+        start = max([after, *(item["act_at"] for item in self._orders)]) + ANSWER_GAP_S
+        text = ANSWERS[order] if yes else REFUSAL
+        self._orders.append({"order": order, "name": name, "yes": yes, "text": text, "answer_at": start,
+                             "answered": False, "act_at": start + _spoken_s(text) + ACT_GAP_S})
+
+    def ask(self, now: float) -> dict[str, Any] | None:
+        """What the administrator of the room is asked now."""
+        for item in [item for item in self._asks if now >= item["until"]]:
+            self._asks.remove(item)
+            # The launcher still shows it, there it can be done later.
+            self._answer(item["order"], item["name"], now, False)
+        return next(({"id": item["id"], "name": item["name"], "order": item["order"]}
+                     for item in self._asks if now >= item["from"]), None)
+
+    def decide(self, ask_id: object, yes: object, now: float) -> None:
+        """The administrator of the room answers."""
+        item = next((item for item in self._asks if type(ask_id) is int and item["id"] == ask_id), None)
+        if item and type(yes) is bool:
+            self._asks.remove(item)
+            self._requests.pop(_request(item["order"]), None)
+            self._answer(item["order"], item["name"], now, yes)
+
+    def due(self, now: float) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+        """What the dispatcher says now, and what is to be done now and for whom."""
+        answers, done = [], []
+        for item in self._orders:
+            if not item["answered"] and now >= item["answer_at"]:
+                item["answered"] = True
+                answers.append({"player_id": "", "name": DISPATCHER, "text": item["text"]})
+        while self._orders and now >= self._orders[0]["act_at"]:
+            item = self._orders.popleft()
+            if item["yes"]:
+                done.append((item["order"], item["name"]))
+        return answers, done
 
     def left(self, player_id: str) -> None:
         self._sent.pop(player_id, None)
-        self._acted.pop(player_id, None)
+        self._asks = [item for item in self._asks if item["player_id"] != player_id]
 
     def fulfilled(self, request: str) -> None:
         self._requests.pop(request, None)
+        self._asks = [item for item in self._asks if _request(item["order"]) != request]
 
     def requests(self, now: float) -> dict[str, str]:
         """Who asks for what: the last player for every request."""

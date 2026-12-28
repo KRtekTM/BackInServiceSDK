@@ -331,6 +331,9 @@ function forager.tick(world, context, camera, payload, level, viewer, now, dt)
     offer_mushroom(world, context, pose, player, figure ~= nil and not meal and type(payload.player_id) == "string", now)
 end
 
+-- Whether his question is in the middle of the screen.
+function forager.offering() return offer ~= nil end
+
 function forager.release()
     put_away()
     voice.release()

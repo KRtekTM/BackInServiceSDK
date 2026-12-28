@@ -1,11 +1,12 @@
 """Makes the spoken radio messages (static/radio/*.wav) out of clean recordings.
 
-    python _analysis/build_radio_voices.py <folder with lights_on.wav, station_flora.wav, ...>
+    python _analysis/build_radio_voices.py <folder with lights_on.wav, station_flora.wav, answer_graffiti.wav, ...>
 
-Needs numpy. The recordings are made by a speech model with an invented voice
-(a Czech train driver, brisk and matter-of-fact); no recording of a real person
+Needs numpy. The recordings are made by a speech model with invented voices (a
+Czech train driver and, in answer_*.wav, a dispatcher); no recording of a real person
 or of the game was used as its pattern. Here they get the sound of the cab radio:
 the balance of its frequencies, a little distortion, noise and the click of the key.
+The beep of the hand-held radio (beep.wav) is made here as a whole.
 """
 import sys
 import wave
@@ -80,13 +81,25 @@ def finished(x, gain):
     return out * min(1, 0.85 / np.abs(out).max())
 
 
+def beep():
+    """Two short tones, as when a radio sends a code."""
+    parts = []
+    for tone in (1050, 1400):
+        t = np.arange(int(0.11 * RATE)) / RATE
+        parts += [np.sin(2 * np.pi * tone * t) * np.minimum(1, np.minimum(t, t[-1] - t) / 0.004), np.zeros(int(0.025 * RATE))]
+    return np.concatenate(parts)
+
+
 if __name__ == "__main__":
     voices = {file.stem: trimmed(read(file)) for file in sorted(Path(sys.argv[1]).glob("*.wav"))}
-    gain = np.clip(np.array(RADIO) - bands(voices.values()), -20, 24)
     TARGET.mkdir(exist_ok=True)
-    done, lengths = {}, []
-    for name, x in voices.items():
-        x = finished(x, gain)
+    done, lengths, ready = {}, [], []
+    for answers in (False, True):
+        group = {name: x for name, x in voices.items() if name.startswith("answer_") == answers}
+        gain = np.clip(np.array(RADIO) - bands(group.values()), -20, 24)
+        ready += [(name, finished(x, gain)) for name, x in group.items()]
+    ready.append(("beep", 0.6 * finished(beep(), np.zeros(len(RADIO)))))
+    for name, x in ready:
         # The game tells the sounds apart by their length.
         while any(abs(len(x) - other) < 0.004 * RATE for other in lengths):
             x = np.append(x, np.zeros(RATE // 200))

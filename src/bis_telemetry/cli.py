@@ -250,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
     relay_p.add_argument("--no-shared-passengers", action="store_true",
                          help="Let every player have their own people in the stations; with AI trains it is always so")
     relay_p.add_argument("--no-radio-actions", action="store_true",
-                         help="Do not let the hand-held radio switch the tunnel lights and fire the fireworks")
+                         help="Do not let the dispatcher do what players ask for by radio, nor the hand-held radio fire the fireworks")
     relay_p.add_argument("--free-equipment", action="store_true",
                          help="Give every player the marker, the spray can and the hand-held radio; otherwise the shop sells them")
     relay_p.add_argument("--no-ars-limits", action="store_true",

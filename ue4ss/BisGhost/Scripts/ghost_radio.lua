@@ -4,13 +4,15 @@ local widget = require("ghost_widget")
 local handset = require("ghost_handset")
 local fireworks = require("ghost_fireworks")
 local voice = require("ghost_radio_voice")
+local ask = require("ghost_radio_ask")
 local radio = {}
 
 -- The chat over the radio. Who sits in the cab, looks at the radio and is not
 -- wanted by the dispatcher, or has the hand-held radio in hand on foot, picks a
 -- prepared message by its number or writes an own one. Everybody in the room sees it, on foot too. The SDK words the prepared
 -- messages and passes everything on, see radio.py. Where the room allows it, the
--- hand-held radio also switches the tunnels and fires the fireworks from a distance.
+-- dispatcher does what the first of them ask for and the hand-held radio fires the
+-- fireworks from a distance.
 local SHOW_MS, SOUND_MS, SOUND_FADE_S = 10000, 600, 0.25
 local LOOK_MS, FOCUS_MS, GIVE_UP_MS = 100, 300, 2000
 local GAP_MS = 3000                  -- between two messages of this player
@@ -26,7 +28,7 @@ local DIGITS = {["+"] = 1, ["ě"] = 2, ["š"] = 3, ["č"] = 4, ["ř"] = 5, ["ž"
 local HIT_TEST_VISIBLE, NO_CURSOR, DO_NOT_LOCK = 0, 0, 0
 
 local enter
-local hint, log, panel, next_look, offered, sound, reached_at
+local hint, log, panel, next_look, offered, sound, reached_at, pressed
 local lines, last_id = {}, 0
 local said, counter, next_send = {}, os.time() * 1000, 0
 
@@ -48,6 +50,7 @@ function radio.reset()
     widget.remove(hint)
     widget.remove(log)
     hint, log, next_look, offered, sound, reached_at = nil, nil, 0, false, nil, nil
+    ask.reset()
     voice.reset()
 end
 
@@ -92,36 +95,35 @@ local function busy(pawn, phone)
     return code(phone) ~= "0" and not (type(speed) == "number" and math.abs(speed) > MOVING_CM_S)
 end
 
--- What the hand-held radio may do here: its line about the tunnels, or nil.
-local function lights_of(set)
-    local lights = handset.ready() and type(set.lights) == "table" and set.lights or nil
-    return lights and type(lights.text) == "string" and type(lights.on) == "boolean" and lights or nil
-end
+-- How long until this radio can fire the fireworks, 0 is now. Nil: not from here.
+local function fire_of(set) return set.actions == true and handset.ready() and fireworks.reached() or nil end
 
 local function free(context, set)
-    if handset.ready() then return #set.presets > 0 or lights_of(set) ~= nil end
     if #set.presets == 0 then return false end
+    if handset.ready() then return true end
     local pawn = ue.get(context, "Pawn")
     if not ue.valid(pawn) or ue.get(pawn, "isPossess?") ~= true then return false end
     local phone = looked_at(context, pawn)
     return phone ~= nil and not busy(pawn, phone)
 end
 
-local function send(item)
+local function put(item)
     counter = counter + 1
     item.id = counter
     said[#said + 1] = item
     if #said > MAX_SAID then table.remove(said, 1) end
-    next_send = clock() + GAP_MS
 end
 
-local function say(text, preset) send({text = text, preset = preset}) end
+local function say(text, preset)
+    put({text = text, preset = preset})
+    next_send = clock() + GAP_MS
+end
 
 function radio.export()
     local parts = {}
     for index, item in ipairs(said) do
         local text = (item.text or ""):gsub('[%c"\\]', function(char) return string.format("\\u%04x", char:byte()) end)
-        parts[index] = item.action and string.format('{"id":%d,"action":"%s","on":%s}', item.id, item.action, tostring(item.on)) or string.format('{"id":%d,"text":"%s"%s}', item.id, text, item.preset and ',"preset":' .. item.preset or "")
+        parts[index] = item.ask and string.format('{"id":%d,"ask":%d,"yes":%s}', item.id, item.ask, tostring(item.yes)) or string.format('{"id":%d,"text":"%s"%s}', item.id, text, item.preset and ',"preset":' .. item.preset or "")
     end
     return #parts > 0 and ',"radio":[' .. table.concat(parts, ",") .. "]" or ""
 end
@@ -167,8 +169,7 @@ end
 
 -- One prepared message by the last character typed.
 local function choose(set, typed)
-    local presets, lights = set.presets, lights_of(set)
-    local wait = lights and fireworks.reached()
+    local presets, wait = set.presets, fire_of(set)
     local char = typed:match(utf8.charpattern .. "$")
     local number = char and (tonumber(char) or DIGITS[char])
     empty_box()
@@ -176,16 +177,10 @@ local function choose(set, typed)
         if wait > 0 then
             panel.note = string.format("Kompakty ještě dohořívají, znovu půjdou odpálit za %d s.", wait)
         elseif fireworks.fire() then
+            pressed = true
             close()
         end
-    elseif number == 1 and lights then
-        if waits() then
-            panel.note = waits()
-        else
-            send({action = "tunnel_lights", on = lights.on})
-            close()
-        end
-    elseif number == #presets + 1 and #presets > 0 then
+    elseif number == #presets + 1 and set.chat ~= false then
         panel.writing, panel.note = true, nil
     elseif number and presets[number] then
         if presets[number] == "" then
@@ -214,25 +209,20 @@ local function finish()
 end
 
 local function describe(set)
-    local rows, presets, lights = {}, set.presets, lights_of(set)
+    local rows, presets, wait = {}, set.presets, fire_of(set)
     if panel.writing then
         local text = written()
         rows = {string.format("Zpráva ostatním (%d/%d)", length(text), MAX_TEXT), "", text .. "|", "", "Enter odešle, Esc zavře"}
     else
-        rows[1], rows[2] = lights and "Co udělat vysílačkou?" or "Co poslat ostatním?", ""
-        if lights then
-            -- Instead of the request, which is the first of the prepared messages.
-            local wait = fireworks.reached()
-            if wait then rows[#rows + 1] = "0   Odpálit ohňostroj" .. (wait > 0 and string.format(" (půjde za %d s)", wait) or "") end
-            rows[#rows + 1] = "1   " .. lights.text
-            if #presets > 0 then rows[#rows + 1] = "" end
+        rows[1], rows[2] = set.actions == true and "Co říct do vysílačky?" or "Co poslat ostatním?", ""
+        if wait then
+            rows[#rows + 1] = "0   Odpálit ohňostroj" .. (wait > 0 and string.format(" (půjde za %d s)", wait) or "")
+            rows[#rows + 1] = ""
         end
         for index, text in ipairs(presets) do
-            if index > 1 or not lights then
-                rows[#rows + 1] = index .. "   " .. (text ~= "" and text or "Čekám ve stanici … (teď v žádné nejsi)")
-            end
+            rows[#rows + 1] = index .. "   " .. (text ~= "" and text or "Čekám ve stanici … (teď v žádné nejsi)")
         end
-        if #presets > 0 then rows[#rows + 1] = #presets + 1 .. "   Napsat vlastní zprávu" end
+        if set.chat ~= false then rows[#rows + 1] = #presets + 1 .. "   Napsat vlastní zprávu" end
         rows[#rows + 1] = ""
         rows[#rows + 1] = "Číslo vybere, Esc zavře"
     end
@@ -242,7 +232,7 @@ end
 
 local function use(context, set, now)
     if not ue.valid(panel.root) or not ue.valid(panel.box) or not widget.valid(panel.text) or not free(context, set)
-        or panel.writing and #set.presets == 0 then
+        or panel.writing and set.chat == false then
         close()
         return
     end
@@ -326,7 +316,7 @@ end
 
 function radio.writing() return panel ~= nil end
 
-function radio.tick(world, context, payload, now, ghosts, point)
+function radio.tick(world, context, payload, now, ghosts, point, held)
     ghosts = ghosts or {}
     voice.tick(world, context, ghosts, point, now)
     if sound and now >= sound.ends then
@@ -336,10 +326,17 @@ function radio.tick(world, context, payload, now, ghosts, point)
     local set = type(payload.room) == "table" and payload.room.radio
     if type(set) ~= "table" or type(set.presets) ~= "table" then
         close()
+        ask.reset()
         offered = false
         offer(world, false)
         show(world, now)
         return
+    end
+    local yes = ask.tick(world, context, set.ask, held or panel ~= nil)
+    if yes ~= nil then put({ask = set.ask.id, yes = yes}) end
+    if pressed then
+        pressed = false
+        voice.say(set.beep, context, ghosts, point, now)
     end
     if hear(set.messages, context, ghosts, point, now) and voice.listening(context) then crackle(world, now) end
     if panel then
@@ -351,10 +348,9 @@ function radio.tick(world, context, payload, now, ghosts, point)
         offered = free(context, set) and ue.get(context, "bShowMouseCursor") ~= true
     end
     -- Who comes near the fireworks with the radio is told once more.
-    local lights = lights_of(set)
-    if not (lights and fireworks.reached() == 0) then reached_at = nil else reached_at = reached_at or now end
+    if fire_of(set) ~= 0 then reached_at = nil else reached_at = reached_at or now end
     local fire = reached_at and now - reached_at < FIRE_HINT_MS
-    offer(world, offered and (not handset.ready() or handset.fresh(now) or fire == true), fire and HINT_FIRE or lights and HINT_ACTIONS or HINT)
+    offer(world, offered and (not handset.ready() or handset.fresh(now) or fire == true), fire and HINT_FIRE or set.actions == true and HINT_ACTIONS or HINT)
     enter = enter or {KeyName = FName("Enter")}
     if offered and ue.result(context, "WasInputKeyJustPressed", enter) == true then
         offered = false
