@@ -6,12 +6,17 @@ local panel = {}
 -- bar with the title, white letters of the same font and keys in their frames.
 local BOLD = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local LIGHT = "/Game/GEN3/FONT/overpass-mono-light_Font.overpass-mono-light_Font"
-local WIDTH, HEIGHT, BAR, FOOT, SIDE = 1320, 760, 52, 46, 330
-panel.MAP_WIDTH, panel.MAP_HEIGHT = WIDTH - SIDE, HEIGHT - BAR - FOOT
+local BAR, FOOT, SIDE = 52, 46, 330
+-- The window takes this part of the screen, whatever its shape.
+local PART_X, PART_Y, LEAST_X, LEAST_Y = 0.9, 0.86, 1250, 640
+local WIDTH, HEIGHT
 local HIT_TEST_INVISIBLE, HIDDEN, CLIP = 3, 2, 1
 local LETTER = 0.6                       -- width of a letter against the size of the font
+-- The game has no italic letters of its own, these are of the engine.
+local ITALIC = "/Engine/EngineFonts/Roboto.Roboto"
+local WATER = canvas.color("8CC8EA")
 local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404"), canvas.color("050605", 0.93), canvas.color("8A8F8A")
-local KEYS = {{"M", "ZAVŘÍT"}, {"KOLEČKO", "PŘIBLÍŽENÍ"}, {", .", "DALŠÍ SOUPRAVA"}, {"HOME", "CELÁ MAPA / ZPĚT K TOBĚ"}}
+local KEYS = {{"M", "ZAVŘÍT"}, {"NUM 8 4 6 2", "POSUN"}, {"+ -", "PŘIBLÍŽENÍ"}, {"5", "ZPĚT"}, {"0 ,", "DALŠÍ SOUPRAVA"}, {"HOME", "CELÁ MAPA"}}
 panel.LETTER = LETTER
 
 local function construct(class, outer)
@@ -85,6 +90,35 @@ local function map_label(window, index)
     return entry
 end
 
+-- The letters of the river, turned along it; they lie under the other names.
+function panel.show_river(window, letters, height)
+    local size = math.floor(height / 1.34 + 0.5)
+    for index, wanted in ipairs(letters) do
+        local entry = window.river[index]
+        if not entry then
+            entry = label(window, window.water, 0, 0, size, WATER)
+            ue.call(entry.slot, "SetAlignment", {X = 0.5, Y = 0.5})
+            entry.shown = true
+            window.river[index] = entry
+        end
+        if entry.size ~= size then
+            local font, asset = entry.item.Font, ue.object(ITALIC)
+            if asset then font.FontObject, font.TypefaceFontName = asset, FName("Italic") end
+            font.Size = size
+            entry.item:SetFont(font)
+            entry.size = size
+        end
+        panel.write(entry, wanted.text)
+        ue.call(entry.slot, "SetPosition", {X = wanted.x, Y = wanted.y})
+        if entry.angle ~= wanted.angle then ue.call(entry.item, "SetRenderTransformAngle", wanted.angle); entry.angle = wanted.angle end
+        if not entry.shown then ue.call(entry.item, "SetVisibility", HIT_TEST_INVISIBLE); entry.shown = true end
+    end
+    for index = #letters + 1, #window.river do
+        local entry = window.river[index]
+        if entry.shown then ue.call(entry.item, "SetVisibility", HIDDEN); entry.shown = false end
+    end
+end
+
 function panel.show_labels(window, list)
     for index, wanted in ipairs(list) do
         local entry = map_label(window, index)
@@ -105,6 +139,20 @@ function panel.show_labels(window, list)
     end
 end
 
+-- Must come before the picture is made. Sizes are those of the widgets, which the
+-- game enlarges on a screen with more lines.
+function panel.fit(world)
+    local library = ue.object("/Script/UMG.Default__WidgetLayoutLibrary")
+    local size, scale = ue.result(library, "GetViewportSize", world), ue.result(library, "GetViewportScale", world)
+    local x, y = tonumber(ue.get(size, "X")), tonumber(ue.get(size, "Y"))
+    scale = tonumber(scale)
+    if not x or not y or not scale or x < 1 or y < 1 or scale <= 0 then x, y, scale = 1920, 1080, 1 end
+    WIDTH, HEIGHT = math.max(LEAST_X, math.floor(x / scale * PART_X)), math.max(LEAST_Y, math.floor(y / scale * PART_Y))
+    panel.MAP_WIDTH, panel.MAP_HEIGHT = WIDTH - SIDE, HEIGHT - BAR - FOOT
+    -- Lines between the train and the legend, one is the heading.
+    panel.PLAYERS = math.max(2, (HEIGHT - FOOT - 100 - BAR - 350) // 20 - 1)
+end
+
 function panel.create(world, map)
     local statics = ue.object("/Script/Engine.Default__GameplayStatics")
     local widget = construct("UserWidget", ue.result(statics, "GetGameInstance", world))
@@ -113,7 +161,7 @@ function panel.create(world, map)
     if not root then return nil end
     widget.WidgetTree = tree
     tree.RootWidget = root
-    local window = {widget = widget, tree = tree, root = root, labels = {}, rows = {}}
+    local window = {widget = widget, tree = tree, root = root, labels = {}, river = {}, rows = {}}
     block(window, 0, 0, WIDTH, HEIGHT, BLACK)
     -- Only the widget keeps the pictures alive, so the hidden one is in it as well.
     local kept = put(window, root, "Image", 0, 0, 1, 1)
@@ -121,6 +169,8 @@ function panel.create(world, map)
     ue.call(kept, "SetVisibility", HIDDEN)
     local view = put(window, root, "Image", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
     ue.call(view, "SetBrushResourceObject", map.view)
+    window.water = put(window, root, "CanvasPanel", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
+    ue.call(window.water, "SetClipping", CLIP)
     window.over = put(window, root, "CanvasPanel", 0, BAR, panel.MAP_WIDTH, panel.MAP_HEIGHT)
     ue.call(window.over, "SetClipping", CLIP)
     block(window, 0, 0, WIDTH, BAR, GREEN)

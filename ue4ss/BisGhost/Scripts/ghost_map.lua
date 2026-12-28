@@ -3,32 +3,42 @@ local data = require("ghost_map_data")
 local canvas = require("ghost_map_canvas")
 local panel = require("ghost_map_panel")
 local trains = require("ghost_map_trains")
+local keys = require("ghost_map_keys")
+local river = require("ghost_map_river")
 local map = {}
 
 -- The live map of the dashboard inside the game. M opens and closes it. The game
 -- goes on meanwhile and keeps its mouse and keys, so it is possible to drive with
--- the map open; that is why it is controlled only by keys the game does not use.
+-- the map open. The map is controlled from the numeric keyboard, as Vlak is, and by
+-- keys the game does not use.
 -- It opens close to the train the player drives or rides in and goes with it,
 -- otherwise close to the player.
 local LEVEL = "Metromap_03_23"
 local DRAW_MS, TELL_MS, RETRY_MS = 33, 250, 250
+local SMALL_FROM = 0.12    -- the names of stations on the closed lines
 local CLOSE_UP, NEAREST, FARTHEST, STEP = 2.0, 8.0, 0.03, 1.25     -- pixels per metre
 local FOLLOW_MS = 180
+local MOVE_PART_S, EDGE_M = 0.7, 1000           -- of the height of the map in a second
+local MOVES = {NumPadFour = {-1, 0}, NumPadSix = {1, 0}, NumPadEight = {0, -1}, NumPadTwo = {0, 1}}
 local WHITE, FAINT, PLAYER, ME = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("FFC933"), canvas.color(canvas.ME)
 local NO_LIMIT = 200       -- the game has 999 where there is none
 local LETTER = 11 * panel.LETTER * 1.34      -- the font of the names, in pixels
-local KEYS = {}
 local STATIONS = {}
 for _, station in ipairs(data.stations) do STATIONS[station.id] = station[3] end
 local window, picture, list, scale, close_scale, whole, chosen, riding, x, y, last_draw, next_draw, next_tell, retry_at
+local free, last_move          -- a place the player moved the map to, it stays there
 
-local function close()
+-- ``lost`` when the game has thrown the pictures away itself: something else may
+-- already be in their place in the memory.
+local function close(lost)
     panel.remove(window)
-    window, picture = nil, nil
+    if window then keys.give_back() end
+    if picture and not lost then canvas.release(picture) end
+    window, picture, free = nil, nil, nil
 end
 
 function map.reset()
-    close()
+    close(true)
     list, scale, close_scale, whole, chosen, x, y = {}, CLOSE_UP, CLOSE_UP, false, nil, nil, nil
     last_draw, next_draw, next_tell, retry_at = 0, 0, 0, 0
     trains.reset()
@@ -36,17 +46,13 @@ end
 
 map.release = map.reset
 
-local function pressed(context, name)
-    KEYS[name] = KEYS[name] or {KeyName = FName(name)}
-    return ue.result(context, "WasInputKeyJustPressed", KEYS[name]) == true
-end
-
 local function open(world)
+    panel.fit(world)
     picture = canvas.create(world, panel.MAP_WIDTH, panel.MAP_HEIGHT)
     window = picture and panel.create(world, picture)
-    if not window then picture = nil return end
+    if not window then close() return end
     scale, close_scale, whole, chosen, x, y = CLOSE_UP, CLOSE_UP, false, nil, nil, nil
-    next_draw, next_tell, last_draw = 0, 0, 0
+    next_draw, next_tell, last_draw, free, last_move = 0, 0, 0, nil, nil
     trains.rank()
 end
 
@@ -73,24 +79,75 @@ local function choose(step)
         if train.id ~= riding then others[#others + 1] = train.id end
         if train.id == chosen then index = #others end
     end
-    chosen, whole = others[(index + step) % (#others + 1)], false
+    chosen, whole, free = others[(index + step) % (#others + 1)], false, nil
     scale = close_scale
 end
 
-local function controls(context)
+local bounds
+local function within(value, axis)
+    if not bounds then
+        bounds = {{math.huge, -math.huge}, {math.huge, -math.huge}}
+        for _, points in ipairs({data.stations, data.other_stations}) do
+            for _, station in ipairs(points) do
+                for index, side in ipairs(bounds) do side[1], side[2] = math.min(side[1], station[index] - EDGE_M), math.max(side[2], station[index] + EDGE_M) end
+            end
+        end
+    end
+    return math.max(bounds[axis][1], math.min(bounds[axis][2], value))
+end
+
+-- As fast on the screen at every zoom.
+local function move(context, now)
+    local passed = math.min(100, now - (last_move or now))
+    last_move = now
+    if not x then return end
+    local dx, dy = 0, 0
+    for name, way in pairs(MOVES) do
+        if keys.down(context, name) then dx, dy = dx + way[1], dy + way[2] end
+    end
+    if dx == 0 and dy == 0 then return end
+    local by = MOVE_PART_S * panel.MAP_HEIGHT * passed / 1000 / scale / math.sqrt(dx * dx + dy * dy)
+    free, whole = free or {x = x, y = y}, false
+    free.x, free.y = within(free.x + dx * by, 1), within(free.y + dy * by, 2)
+end
+
+local function controls(context, now)
+    local function pressed(name) return keys.pressed(context, name) end
+    move(context, now)
     local zoom = 0
-    if pressed(context, "MouseScrollUp") or pressed(context, "PageUp") then zoom = 1 end
-    if pressed(context, "MouseScrollDown") or pressed(context, "PageDown") then zoom = -1 end
+    if pressed("MouseScrollUp") or pressed("PageUp") or keys.again(context, "Add", now) then zoom = 1 end
+    if pressed("MouseScrollDown") or pressed("PageDown") or keys.again(context, "Subtract", now) then zoom = -1 end
     if zoom ~= 0 then
         scale = math.max(FARTHEST, math.min(NEAREST, scale * STEP ^ zoom))
-        if not whole then close_scale = scale end
+        if not whole and not free then close_scale = scale end
         next_draw = 0
     end
-    if pressed(context, "Period") then choose(1) elseif pressed(context, "Comma") then choose(-1) end
-    if pressed(context, "Home") then
-        whole, chosen = not whole, nil
+    if pressed("Period") or pressed("Decimal") then choose(1) elseif pressed("Comma") or pressed("NumPadZero") then choose(-1) end
+    if pressed("NumPadFive") then
+        -- Back to the close view of the train or the player.
+        whole, free, scale, close_scale = false, nil, CLOSE_UP, CLOSE_UP
+    end
+    if pressed("Home") then
+        whole, chosen, free = not whole, nil, nil
         if whole then local _, _, all = whole_view(); scale = all else scale = close_scale end
     end
+end
+
+-- Where the names of stations are, above their places or below them.
+local NAMES = {}
+for _, stations in ipairs({data.stations, data.other_stations}) do
+    for _, station in ipairs(stations) do
+        if not station.part then
+            NAMES[#NAMES + 1] = {x = station[1], y = station[2], left = -10, right = 14 + utf8.len(station[3]) * LETTER,
+                top = -24, bottom = station.id and 26 or 8, small = not station.id and not station.near}
+        end
+    end
+end
+local function names()
+    if scale > SMALL_FROM then return NAMES end
+    local out = {}
+    for _, name in ipairs(NAMES) do if not name.small then out[#out + 1] = name end end
+    return out
 end
 
 local function labels(numbers, people, followed)
@@ -125,7 +182,7 @@ local function labels(numbers, people, followed)
         end
     end
     for _, station in ipairs(data.other_stations) do
-        if station.near or scale > 0.12 then
+        if station.near or scale > SMALL_FROM then
             local px, py = place(station[1], station[2])
             local wide = utf8.len(station[3]) * LETTER
             if px + 8 + wide > width and px < width then px = width - wide - 12 end
@@ -133,10 +190,6 @@ local function labels(numbers, people, followed)
         end
     end
     for _, item in ipairs(numbers) do put(item.x + item.radius + 7, item.y - 8, tostring(item.id), FAINT) end
-    for _, river in ipairs(data.river_labels) do
-        local px, py = place(river[1], river[2])
-        put(px + 6, py - 6, river[3], FAINT)
-    end
     return out
 end
 
@@ -179,14 +232,15 @@ local function tell(followed, me, people)
         end
     end
     for _, person in ipairs(people) do players[#players + 1] = (person.name or "Hráč") .. " · pěšky" end
-    if #players > 9 then
-        local more = #players - 8
-        for index = #players, 9, -1 do players[index] = nil end
-        players[9] = "a další (" .. more .. ")"
+    local most = panel.PLAYERS
+    if #players > most then
+        local more = #players - most + 1
+        for index = #players, most, -1 do players[index] = nil end
+        players[most] = "a další (" .. more .. ")"
     end
     if #players > 0 then table.insert(players, 1, "HRÁČI") end
     panel.tell(window, title, rows, players)
-    panel.write(window.mode, whole and "CELÁ MAPA" or chosen and "SLEDUJEŠ SOUPRAVU" or followed and "JEDEŠ TADY" or "JSI TADY")
+    panel.write(window.mode, free and "VOLNÝ POHLED" or whole and "CELÁ MAPA" or chosen and "SLEDUJEŠ SOUPRAVU" or followed and "JEDEŠ TADY" or "JSI TADY")
 end
 
 local function draw(world, context, ghosts, signals, now)
@@ -199,7 +253,9 @@ local function draw(world, context, ghosts, signals, now)
     if chosen and not followed then chosen = nil end     -- it is gone
     followed = followed or inside
     local to_x, to_y
-    if whole then
+    if free then
+        x, y, map.anchor = free.x, free.y, nil
+    elseif whole then
         to_x, to_y = whole_view()
     elseif followed then
         to_x, to_y = trains.middle(followed)
@@ -219,6 +275,7 @@ local function draw(world, context, ghosts, signals, now)
     last_draw = now
     if not x then return end
     local numbers = canvas.draw(world, picture, x, y, scale, signals, list, people, not inside and me or nil, followed)
+    panel.show_river(window, river.letters(x, y, scale, panel.MAP_WIDTH, panel.MAP_HEIGHT, names()))
     panel.show_labels(window, labels(numbers, people, followed))
     if now >= next_tell then
         next_tell = now + TELL_MS
@@ -229,21 +286,22 @@ end
 -- ``writing`` says that the keys belong to a text just now.
 function map.tick(world, level, context, ghosts, signals, writing, now)
     if level ~= LEVEL then return end
-    if window and (not panel.valid(window) or not canvas.valid(picture)) then window, picture = nil, nil end
+    if window and (not panel.valid(window) or not canvas.valid(picture)) then close(true) end
     -- The menu, the journal and the like have the mouse and lie under the map.
     if ue.get(context, "bShowMouseCursor") == true then
         if window then close() end
         return
     end
     local ok, problem = pcall(function()
-        if not writing and pressed(context, "M") then
+        if not writing and keys.pressed(context, "M") then
             if window then close() elseif now >= retry_at then
                 retry_at = now + RETRY_MS
                 open(world)
             end
         end
         if not window then return end
-        if not writing then controls(context) end
+        keys.take(now)
+        if not writing then controls(context, now) end
         if now < next_draw then return end
         next_draw = now + DRAW_MS
         draw(world, context, ghosts, signals, now)

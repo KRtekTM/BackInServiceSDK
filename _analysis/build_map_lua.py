@@ -17,6 +17,8 @@ SOURCE = ROOT / "data" / "prague_metro.json"
 TARGET = ROOT / "ue4ss" / "BisGhost" / "Scripts" / "ghost_map_data.lua"
 TOLERANCE_M = 0.4
 PLAYABLE_M = 250
+NAMED_M = 4000           # river names go only this far around the stations
+JOIN_M = 400
 
 Point = tuple[float, float]
 
@@ -47,6 +49,42 @@ def simplify(points: list[Point], tolerance: float = TOLERANCE_M) -> list[Point]
     if far <= tolerance:
         return [points[0], points[-1]]
     return simplify(points[: index + 1], tolerance)[:-1] + simplify(points[index:], tolerance)
+
+
+def joined(segments: list[list[Point]]) -> list[Point]:
+    """One line of the river, without the arms around islands."""
+    rest = sorted(segments, key=lambda s: sum(map(math.dist, s, s[1:])), reverse=True)
+    line = rest.pop(0)
+    while True:
+        # The nearest free end to either end of the line, turned the right way.
+        ends = [(math.dist(line[-1 if last else 0], s[-1 if back else 0]), i, last, back)
+                for i, s in enumerate(rest) for last in (True, False) for back in (True, False)]
+        if not ends or min(ends)[0] > JOIN_M:
+            return line
+        _, index, last, back = min(ends)
+        part = rest.pop(index)
+        if last:
+            line = line + (part[::-1] if back else part)
+        else:
+            line = (part if back else part[::-1]) + line
+
+
+def crossings(line: list[Point], others: list[list[Point]]) -> list[float]:
+    """How far along the line the others cross it."""
+    out, passed = [], 0.0
+    for a, b in zip(line, line[1:]):
+        rx, ry = b[0] - a[0], b[1] - a[1]
+        for other in others:
+            for c, d in zip(other, other[1:]):
+                sx, sy = d[0] - c[0], d[1] - c[1]
+                turn = rx * sy - ry * sx
+                if turn:
+                    t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / turn
+                    u = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / turn
+                    if 0 <= t <= 1 and 0 <= u <= 1:
+                        out.append(passed + t * math.hypot(rx, ry))
+        passed += math.hypot(rx, ry)
+    return sorted(out)
 
 
 def plain(name: str) -> str:
@@ -80,10 +118,18 @@ def build(data: dict) -> str:
         t["a"], -t["b"] * sign, t["tx"], -t["b"], -t["a"] * sign, -t["ty"]))
     out.append("rivers = {")
     out += [numbers(path(segment), 3) + "," for river in data["rivers"] for segment in river["segments"]]
-    out.append("},\nriver_labels = {")
+    # The names are written along the river, clear of the lines over it.
+    out.append("},\nriver_names = {")
+    places = [plane(data, s["lon"], s["lat"]) for s in data["metro_stations"]]
+    low, high = [[pick(p[axis] for p in places) for axis in (0, 1)] for pick in (min, max)]
+    metro = [path(line["coordinates"]) for line in data["metro_lines"]] + tracks
+    metro += [path(track) for line in data["metro_lines"] for track in line.get("tracks") or []]
     for river in data["rivers"]:
-        x, y = plane(data, *river["label"])
-        out.append(f"{{{x:.1f},{y:.1f},{text(river['name'])}}},")
+        line = joined([path(segment) for segment in river["segments"]])
+        inside = [i for i, p in enumerate(line) if all(low[k] - NAMED_M < p[k] < high[k] + NAMED_M for k in (0, 1))]
+        line = simplify(line[inside[0]: inside[-1] + 1], 3)
+        out.append(f"{{name = {text(river['name'])}, points = {numbers(line, 0)}, "
+                   f"crossings = {{{','.join(f'{at:.0f}' for at in crossings(line, metro))}}}}},")
     out.append("},\nlines = {")
     for line in data["metro_lines"]:
         points = path(line["coordinates"])

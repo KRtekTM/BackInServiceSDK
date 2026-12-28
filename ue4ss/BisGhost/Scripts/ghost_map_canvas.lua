@@ -1,15 +1,17 @@
 local ue = require("ghost_unreal")
 local data = require("ghost_map_data")
+local stream = require("ghost_map_river")
 local canvas = {}
 
 -- The picture of the map. What does not move is drawn once into a picture larger
 -- than the window and only shifted under it; it is drawn again when the window gets
 -- to its edge or the zoom changes. Signals and trains go over it every time.
--- Everything is drawn twice as large and shown reduced, which smooths the edges.
-canvas.SHARP = 2
-local SHARP = canvas.SHARP
-local MARGIN = 1.35
-local SIGNALS_FROM, NUMBERS_FROM = 0.16, 0.7       -- pixels per metre
+-- Everything is drawn up to twice as large and shown reduced, which smooths the
+-- edges; less on a huge screen, where the pictures would take too much memory.
+local SHARPEST, MOST_PIXELS = 2, 6e6
+local SHARP = SHARPEST
+local MARGIN = 1.3
+local SIGNALS_FROM, NUMBERS_FROM = 0.25, 0.7       -- pixels per metre
 -- The map is a little smaller than the game. A gap is left between the cars.
 local CAR_M, CAR_WIDTH_M = 18 * 0.834, 2.7
 local RENDERING = "/Script/Engine.Default__KismetRenderingLibrary"
@@ -58,11 +60,19 @@ local function paint(world, picture, draw)
 end
 
 function canvas.create(world, width, height)
-    local view = target(world, width * SHARP, height * SHARP)
+    SHARP = math.max(1, math.min(SHARPEST, math.sqrt(MOST_PIXELS / (width * height))))
+    local view = target(world, math.floor(width * SHARP), math.floor(height * SHARP))
     local base = view and target(world, math.floor(width * SHARP * MARGIN), math.floor(height * SHARP * MARGIN))
     if not base then return nil end
     return {view = view, base = base, width = width, height = height,
         base_width = math.floor(width * SHARP * MARGIN), base_height = math.floor(height * SHARP * MARGIN)}
+end
+
+-- The game itself would free the memory only after a minute.
+function canvas.release(map)
+    for _, picture in ipairs({map.view, map.base}) do
+        if ue.valid(picture) then ue.call(ue.object(RENDERING), "ReleaseRenderTarget2D", picture) end
+    end
 end
 
 function canvas.valid(map)
@@ -96,7 +106,7 @@ local function draw_base(world, map, x, y, scale)
     local done = paint(world, map.base, function(pen)
         local function visible(px, py) return px > -30 and py > -30 and px < frame.width + 30 and py < frame.height + 30 end
         pen:K2_DrawPolygon(nil, {X = frame.width / 2, Y = frame.height / 2}, {X = frame.width, Y = frame.width}, 4, GROUND)
-        local river = math.max(4, math.min(60, 160 * scale)) * SHARP
+        local river = stream.width(scale) * SHARP
         for _, segment in ipairs(data.rivers) do polyline(pen, segment, frame, river, WATER, true) end
         for _, line in ipairs(data.lines) do
             if line.closed then polyline(pen, line.closed, frame, 4 * SHARP, CLOSED[line.ref], true) end

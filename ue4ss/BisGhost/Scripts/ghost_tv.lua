@@ -426,7 +426,8 @@ local function looks(context, point)
     return along > LOOKING * math.sqrt(x * x + y * y + z * z)
 end
 
-function tv.tick(world, map, context, payload, point, now)
+-- ``busy`` says that the numeric keyboard belongs to the map just now.
+function tv.tick(world, map, context, payload, point, now, busy)
     if map ~= MAP or type(payload.tv_tiles) ~= "string" then
         if state then tv.release() end
         return
@@ -448,7 +449,7 @@ function tv.tick(world, map, context, payload, point, now)
     local near = distance < (set.monitor and MONITOR_CM or NEAR_CM) ^ 2 and ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco"))
         and ue.get(context, "bShowMouseCursor") ~= true
     -- Another player who is just driving is not disturbed.
-    if near and (state.mine or not told or told.busy ~= true or told.level == 0) then drive(context, now) end
+    if near and not busy and (state.mine or not told or told.busy ~= true or told.level == 0) then drive(context, now) end
     advance(now)
     if state.game and not state.on then state.tuned = now end
     state.on = state.game ~= nil
