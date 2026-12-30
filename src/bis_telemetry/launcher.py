@@ -7,6 +7,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from types import SimpleNamespace
 from pathlib import Path
 from tkinter import messagebox, ttk
 
@@ -16,10 +17,13 @@ from . import (
     DEFAULT_MP_HOST,
     DEFAULT_MP_PORT,
     GAME_STEAM_BUILD,
-    PROJECT_NAME,
     __version__,
+    place,
+    extra,
+    upgrade,
 )
 from .firewall import FirewallState, allow_multiplayer, inspect_firewall, remove_multiplayer
+from .i18n import language, text as worded
 from .install import (
     UE4SS_VERSION,
     VC_REDIST_URL,
@@ -29,15 +33,20 @@ from .install import (
     uninstall_ue4ss,
     update_installed_mods,
 )
+from .keepsafe import protect, reveal
 from .live import find_shipping_pid
 from .loadcheck import UNKNOWN, check_loaded
 from .nickname import default_player_name, read_save_nickname
-from .notices import DEFAULT_NOTICES, NOTICE_KINDS, NOTICE_LABELS
-from .preferences import load_launcher_settings, save_launcher_settings
+from .notices import DEFAULT_NOTICES, NOTICE_KINDS
+from .players_window import PlayersWindow
+from .preferences import EXPERT, SIMPLE, first_view, load_launcher_settings, save_launcher_settings
 from .radio import GRAFFITI, LIGHTS
+from .roomrules import MAX_PASSWORD, MAX_PLAYERS, clean_limit
 from .runtime import BridgeRuntime, fetch_json, port_open
+from .sdk_menu import DASHBOARD, FINISH, UPDATE, SdkMenu
+from .single import Calls, call_running
 from .tkkeys import fix_typing
-from .updates import WEBSITE_URL, find_newer_version
+from .updates import WEBSITE_URL, Release, find_newer_release, tell_game
 
 
 def _windows_uses_dark_mode() -> bool | None:
@@ -85,23 +94,114 @@ def parse_http_port(value: str) -> int:
     try:
         port = int(text)
     except ValueError as exc:
-        raise RuntimeError("Port musí být celé číslo.") from exc
+        raise RuntimeError(worded("launcher.port_number")) from exc
     if not 1 <= port <= 65535:
-        raise RuntimeError("Port musí být v rozsahu 1 až 65535.")
+        raise RuntimeError(worded("launcher.port_range"))
     return port
 
 
-def parse_host(value: str, label: str) -> str:
+def parse_host(value: str) -> str:
     host = str(value).strip()
     if not host:
-        raise RuntimeError(f"{label} nesmí být prázdná.")
+        raise RuntimeError(worded("launcher.relay_address_empty"))
     return host
 
 
+def parse_limit(value: str) -> int | None:
+    """The player limit of a room; an empty field means no limit."""
+    text = str(value).strip()
+    limit = clean_limit(text)
+    if text and limit is None:
+        raise RuntimeError(worded("launcher.limit_range", most=MAX_PLAYERS))
+    return limit
+
+
+# Without a window the SDK ends with the game, or when the game does not come.
+GAME_ENDED_S, NO_GAME_S = 5.0, 180.0
+GAME_STARTS_S = 60.0  # then the button offers the game again
+UPDATE_ERRORS = ("download", "damaged", "disk", "write", "start", "back")
+REFUSALS = ("name_taken", "password_needed", "wrong_password", "full", "kicked", "blocked")
+
+
+class ViewSwitch(tk.Frame):
+    """Both views next to each other, the one that is open is filled with color."""
+
+    def __init__(self, parent: tk.Misc, variable: tk.StringVar, command: Callable[[], object]) -> None:
+        super().__init__(parent, background="#8a8a8a", padx=1, pady=1)
+        self._variable = variable
+        self.buttons = {
+            view: tk.Radiobutton(
+                self, text=worded(label), variable=variable, value=view, command=command,
+                indicatoron=False, relief="flat", offrelief="flat", overrelief="flat", borderwidth=0, padx=10, pady=1,
+            )
+            for view, label in ((SIMPLE, "launcher.simple"), (EXPERT, "launcher.expert"))
+        }
+        for button in self.buttons.values():
+            button.pack(side="left")
+        self.paint()
+
+    def paint(self) -> None:
+        dark = _windows_uses_dark_mode()
+        self.configure(background="#4a4a4a" if dark else "#c4c4c4")
+        other = ("#2b2b2b", "#ffffff", "#3d3d3d") if dark else ("#f5f5f5", "#1a1a1a", "#dcebf9")
+        for view, button in self.buttons.items():
+            current = view == self._variable.get()
+            back, text, over = ("#0067c0", "#ffffff", "#0067c0") if current else other
+            button.configure(background=back, selectcolor=back, foreground=text, activebackground=over, activeforeground=text)
+
+
+class OneClick(ttk.Frame):
+    """The simple view: one large button and one line that says what goes on or what to do."""
+
+    FILL, OFF = ("#0067c0", "#ffffff", "#1975c5"), ("#cfcfcf", "#6b6b6b")
+    TONES = {"good": ("#1d7a1d", "#8fd18f"), "warning": ("#9a5b00", "#ffb454"), "plain": ("", "")}
+
+    def __init__(self, parent: tk.Misc, line: tk.StringVar, command: Callable[[], object]) -> None:
+        super().__init__(parent)
+        self._tone = "plain"
+        self.button = tk.Button(
+            self, command=command, font=("Segoe UI", 16, "bold"), relief="flat", overrelief="flat", borderwidth=0,
+            width=24, pady=12, highlightthickness=2,
+        )
+        self.button.bind("<Return>", lambda _event: self.button.invoke())
+        self.button.pack(pady=(34, 10))
+        self.bar = tk.Frame(self, height=4, width=300)
+        self.bar.pack()
+        self.done = tk.Frame(self.bar, background="#4cc2ff")
+        self.line = ttk.Label(self, textvariable=line, wraplength=560, justify="center", font=("Segoe UI", 11))
+        self.line.pack(pady=(10, 34))
+
+    def show(self, text: str, tone: str, *, enabled: bool, progress: float | None) -> None:
+        self._tone = tone
+        self.button.configure(text=text, state="normal" if enabled else "disabled")
+        if progress is None:
+            self.done.place_forget()
+        else:
+            self.done.place(relx=0, rely=0, relheight=1, relwidth=min(1.0, max(0.02, progress)))
+        self.paint()
+
+    def paint(self) -> None:
+        dark = _windows_uses_dark_mode() is True
+        back, front, over = self.FILL
+        off, off_text = ("#3a3a3a", "#aaaaaa") if dark else self.OFF
+        enabled = str(self.button.cget("state")) == "normal"
+        around = "#202020" if dark else "#f0f0f0"
+        self.button.configure(
+            background=back if enabled else off, foreground=front, activebackground=over, activeforeground=front,
+            disabledforeground=off_text, highlightbackground=around, highlightcolor="#ffffff" if dark else "#1a1a1a",
+        )
+        ground = ("#444444" if dark else "#d0d0d0") if self.done.winfo_manager() else around
+        self.bar.configure(background=ground)
+        self.line.configure(foreground=self.TONES[self._tone][dark])
+
+
 class LauncherApp(tk.Tk):
-    def __init__(self) -> None:
+    def __init__(self, *, background: bool = False, after_update: bool = False, calls: Calls | None = None) -> None:
         super().__init__()
-        self.title(PROJECT_NAME)
+        self._background = background  # the game has started it
+        if background:
+            self.withdraw()
+        self.title(worded("dashboard.title"))
         self._icon_path = _application_icon_path()
         if self._icon_path is not None:
             try:
@@ -111,13 +211,29 @@ class LauncherApp(tk.Tk):
                 pass
         self.resizable(True, False)
         self.runtime = BridgeRuntime()
+        self.sdk_menu = self.runtime.sdk_menu = SdkMenu(__version__)
+        self._after_update, self._calls = after_update, calls
+        self._game_seen, self._quiet_since = False, time.monotonic()
+        self._menu_after_id: str | None = None
         self.runtime.show_launcher(True)
         self.busy = False
         self._load_check = UNKNOWN
+        self._newer_version: str | None = None
         self._install_opens_vc = False
+        # The simple view: what its button does now, and what became of the last click.
+        self._facts: SimpleNamespace | None = None
+        self._action: str | None = None
+        self._clicked = False  # the work that runs was started by that button
+        self._play_after_install = self._play_after_update = False
+        self._update_failures = 0
+        self._update_scripts_after_game = False
+        self._problem: str | None = None
+        self._progress = 0.1
+        self._starting_until = 0.0
         self._multiplayer_widget_states: dict[ttk.Widget, bool] = {}
         preferences = load_launcher_settings()
         self._preferences_save_after_id: str | None = None
+        self.view_var = tk.StringVar(value=preferences.get("view") or first_view(preferences))
         self.telemetry_var = tk.BooleanVar(value=preferences.get("telemetry_enabled", True))
         self.ghost_var = tk.BooleanVar(value=preferences.get("ghost_enabled", True))
         self.mp_var = tk.BooleanVar(value=False)
@@ -141,35 +257,82 @@ class LauncherApp(tk.Tk):
         self.relay_port_var = tk.StringVar(value=preferences.get("relay_port", str(DEFAULT_MP_PORT)))
         self.client_host_var = tk.StringVar(value=preferences.get("client_host", DEFAULT_MP_HOST))
         self.client_port_var = tk.StringVar(value=preferences.get("client_port", str(DEFAULT_MP_PORT)))
-        self.status_var = tk.StringVar(value="Načítám stav…")
-        self.game_var = tk.StringVar(value="Hra: …")
-        self.game_folder_var = tk.StringVar(value="Složka hry: …")
+        self.room_name_var = tk.StringVar(value=preferences.get("room_name", ""))
+        self.room_limit_var = tk.StringVar(value=preferences.get("room_limit", ""))
+        self.room_password_var = tk.StringVar(value=reveal(preferences.get("room_password_sealed", "")))
+        self.client_password_var = tk.StringVar(value=reveal(preferences.get("client_password_sealed", "")))
+        self._players_window: PlayersWindow | None = None
+        self.status_var = tk.StringVar(value=worded("launcher.loading"))
+        self.game_var = tk.StringVar(value=worded("launcher.game.loading"))
+        self.game_folder_var = tk.StringVar(value=worded("launcher.folder", folder="…"))
         self.ue4ss_var = tk.StringVar(value="UE4SS: …")
-        self.version_var = tk.StringVar(value=f"Hra build {GAME_STEAM_BUILD} · SDK {__version__}")
-        self.mod_scripts_var = tk.StringVar(value="Kontroluji instalované skripty…")
-        self.nick_var = tk.StringVar(value="Přezdívka: …")
-        self.server_var = tk.StringVar(value="Telemetrický webserver: vypnutý")
-        self.relay_var = tk.StringVar(value="Multiplayer relay: vypnutá")
-        self.client_var = tk.StringVar(value="Multiplayer klient: nepřipojen")
-        self._client_was_refused = False
-        self._newer_version: str | None = None
+        self.version_var = tk.StringVar(value=self._version_text())
+        self.simple_var = tk.StringVar(value=worded("launcher.loading"))
+        self.mod_scripts_var = tk.StringVar(value=worded("launcher.scripts.checking"))
+        self.nick_var = tk.StringVar(value=worded("launcher.nickname.loading"))
+        self.server_var = tk.StringVar(value=worded("launcher.server.off"))
+        self.relay_var = tk.StringVar(value=worded("launcher.relay.off"))
+        self.client_var = tk.StringVar(value=worded("launcher.client.off"))
+        self._refused_note = ""
+        self._old_scripts_loaded = False
+        self._language = language()
         self._build()
         fix_typing(self)
         for variable in self._preference_variables():
             variable.trace_add("write", self._schedule_preferences_save)
         self._sync_controls()
-        self.update_idletasks()
-        width = max(980, self.winfo_reqwidth())
-        height = self.winfo_reqheight()
-        self.minsize(width, height)
-        self.geometry(f"{width}x{height}")
-        for variable in (self.mod_scripts_var, self.status_var):
+        self._show_view()
+        if "view" not in preferences:
+            self._schedule_preferences_save()  # a relay used later must not change it
+        for variable in (self.mod_scripts_var, self.status_var, self.simple_var):
             variable.trace_add("write", lambda *_args: self.after_idle(self._fit_height))
+        self.status_var.trace_add("write", lambda *_args: self._show_simple() if self.busy else None)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(200, self.refresh_status)
+        self._menu_after_id = self.after(200, self._serve_menu)
         threading.Thread(target=self._check_new_version, daemon=True).start()
         if sys.platform == "win32":
             self.after(1000, self._refresh_button_icon_theme)
+
+    def _show_view(self) -> None:
+        """The simple view has one button for everything, the expert one all the rest."""
+        expert = self.view_var.get() == EXPERT
+        for group in (self.status_group, self.install_group, self.server_group, self.relay_group, self.client_group):
+            group.grid() if expert else group.grid_remove()
+        for button in (self.launch_btn, self.update_btn):
+            button.pack_forget()
+        if expert:
+            self.one_click.grid_remove()
+            self.launch_btn.pack(side="right", padx=(12, 0))
+            self.footer_label.pack(side="left")
+        else:
+            self.one_click.grid()
+            self.footer_label.pack_forget()
+        self._offer_new_version()
+        self._show_simple()
+        self.update_idletasks()  # the switch has to know its width
+        self.view_switch.paint()
+        self.footer_label.configure(wraplength=980 - 2 * 14 - 12 - self.view_switch.winfo_reqwidth())
+        self.update_idletasks()
+        width, height = max(980 if expert else 620, self.winfo_reqwidth()), self.winfo_reqheight()
+        self.minsize(width, height)
+        self.geometry(f"{width}x{height}")
+
+    def _follow_language(self) -> None:
+        """The language can be changed in the menu of the game while this window is open."""
+        if language() == self._language:
+            return
+        self._language = language()
+        if self._players_window is not None and self._players_window.winfo_exists():
+            self._players_window.destroy()
+        self._multiplayer_widget_states.clear()
+        self.title(worded("dashboard.title"))
+        self._content.destroy()
+        self._build()
+        fix_typing(self)
+        self.version_var.set(self._version_text())
+        self._sync_controls()
+        self._show_view()
 
     def _fit_height(self) -> None:
         """Make room for a longer message, there is no spare space for it."""
@@ -205,7 +368,7 @@ class LauncherApp(tk.Tk):
         }
         self._button_icons = self._button_icon_variants[self._icon_mode]
         self._icon_buttons: dict[ttk.Button, str] = {}
-        root = ttk.Frame(self)
+        root = self._content = ttk.Frame(self)
         root.pack(fill="both", expand=True)
         root.columnconfigure(0, weight=1)
         root.columnconfigure(1, weight=1)
@@ -217,83 +380,86 @@ class LauncherApp(tk.Tk):
         header.grid(row=0, column=0, columnspan=2, sticky="ew", padx=14, pady=(12, 6))
         titles = ttk.Frame(header)
         titles.pack(side="left", fill="x", expand=True)
-        ttk.Label(titles, text=PROJECT_NAME, font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        ttk.Label(titles, text=worded("dashboard.title"), font=("Segoe UI", 16, "bold")).pack(anchor="w")
         ttk.Label(titles, textvariable=self.version_var).pack(anchor="w")
         self.launch_btn = self._make_icon_button(
             header,
-            "Spustit hru",
+            worded("launcher.launch"),
             "play",
             self._launch_game,
         )
-        self.launch_btn.pack(side="right", padx=(12, 0))
         # Shown by _offer_new_version, only when there is something to download.
         self.update_btn = self._make_icon_button(
             header,
-            "Stáhnout novou verzi",
+            worded("launcher.update_sdk") if self.sdk_menu.updatable else worded("launcher.get_new"),
             "install",
-            self._open_website,
+            self._update_sdk,
         )
 
-        status = ttk.LabelFrame(root, text="Stav")
+        self.one_click = OneClick(root, self.simple_var, self._one_click)
+        self.one_click.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14)
+
+        status = self.status_group = ttk.LabelFrame(root, text=worded("launcher.status"))
         status.grid(row=1, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
         status.columnconfigure(0, weight=1)
         status.columnconfigure(1, weight=1)
-        left_status = (self.game_var, self.ue4ss_var, self.nick_var)
-        right_status = (self.server_var, self.relay_var, self.client_var)
-        for index, variable in enumerate(left_status):
-            ttk.Label(status, textvariable=variable).grid(row=index, column=0, sticky="w", padx=10, pady=2)
-        for index, variable in enumerate(right_status):
-            ttk.Label(status, textvariable=variable).grid(row=index, column=1, sticky="w", padx=10, pady=2)
+        self.status_labels = [
+            ttk.Label(status, textvariable=variable)
+            for variable in (self.game_var, self.ue4ss_var, self.nick_var, self.server_var, self.relay_var, self.client_var)
+        ]
+        for index, label in enumerate(self.status_labels):
+            label.grid(row=index % 3, column=index // 3, sticky="w", padx=10, pady=2)
 
-        install = ttk.LabelFrame(root, text="Instalace do hry")
+        install = self.install_group = ttk.LabelFrame(root, text=worded("launcher.install.group"))
         install.grid(row=2, column=0, sticky="nsew", padx=(14, 7), pady=6)
         install.columnconfigure(0, weight=1)
-        ttk.Label(install, textvariable=self.game_folder_var, wraplength=440).grid(
+        self.install_labels = [ttk.Label(install, textvariable=variable, wraplength=440) for variable in (self.game_folder_var, self.mod_scripts_var)]
+        self.install_labels[0].grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         components = ttk.Frame(install)
         components.grid(row=1, column=0, sticky="w", padx=10, pady=2)
         ttk.Checkbutton(
-            components, text="Telemetrie (čtení ze hry, stream v paměti)", variable=self.telemetry_var
+            components, text=worded("launcher.install.telemetry"), variable=self.telemetry_var
         ).pack(side="left", padx=(0, 16))
-        ttk.Checkbutton(components, text="Multiplayer ghost ve hře", variable=self.ghost_var).pack(side="left")
-        ttk.Label(install, textvariable=self.mod_scripts_var, wraplength=440).grid(
+        ttk.Checkbutton(components, text=worded("launcher.install.ghost"), variable=self.ghost_var).pack(side="left")
+        self.install_labels[1].grid(
             row=3, column=0, sticky="new", padx=10, pady=(4, 2)
         )
         buttons = ttk.Frame(install)
         buttons.grid(row=4, column=0, sticky="ew", padx=10, pady=8)
         self.install_btn = self._make_icon_button(
             buttons,
-            "Nainstalovat UE4SS",
+            worded("launcher.install.install"),
             "install",
             self._install,
         )
         self.install_btn.pack(side="left")
         self.uninstall_btn = self._make_icon_button(
             buttons,
-            "Odinstalovat",
+            worded("launcher.install.uninstall"),
             "uninstall",
             self._uninstall,
         )
-        self.uninstall_btn.pack(side="left", padx=8)
+        self.uninstall_btn.pack(side="left", padx=4)
         self.firewall_btn = self._make_icon_button(
             buttons,
-            "Povolit ve firewallu",
+            worded("launcher.firewall.allow"),
             "firewall",
             self._toggle_firewall,
         )
         self.firewall_btn.pack(side="left")
 
-        server = ttk.LabelFrame(root, text="Telemetrický webserver a dashboard")
+        server = self.server_group = ttk.LabelFrame(root, text=worded("launcher.server.group"))
         server.grid(row=3, column=0, sticky="nsew", padx=(14, 7), pady=6)
         server.columnconfigure(0, weight=1)
         server.rowconfigure(3, weight=1)
-        ttk.Label(server, text="Snímky zůstávají v paměti a jdou do prohlížeče přes HTTP.").grid(
+        ttk.Label(server, text=worded("launcher.server.about")).grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         source_row = ttk.Frame(server)
         source_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
-        ttk.Label(source_row, text="Zdroj dat").pack(side="left")
+        ttk.Label(source_row, text=worded("launcher.server.source")).pack(side="left")
         source = ttk.Combobox(
             source_row,
             textvariable=self.source_var,
@@ -303,7 +469,7 @@ class LauncherApp(tk.Tk):
         )
         source.pack(side="left", padx=8)
         self.source_box = source
-        ttk.Label(source_row, text="Port").pack(side="left", padx=(8, 0))
+        ttk.Label(source_row, text=worded("launcher.port")).pack(side="left", padx=(8, 0))
         self.port_entry = ttk.Entry(source_row, textvariable=self.port_var, width=8)
         self.port_entry.pack(side="left", padx=8)
         ttk.Label(source_row, text="auto = UE4SS / live / mock").pack(side="left")
@@ -311,60 +477,68 @@ class LauncherApp(tk.Tk):
         server_btns.grid(row=3, column=0, sticky="sew", padx=10, pady=8)
         self.server_btn = self._make_icon_button(
             server_btns,
-            "Spustit telemetrický webserver",
+            worded("launcher.server.start"),
             "play",
             self._toggle_server,
         )
         self.server_btn.pack(side="left")
         self.reload_btn = self._make_icon_button(
             server_btns,
-            "Znovu načíst",
+            worded("launcher.server.reload"),
             "refresh",
             self._reload_server,
         )
         self.reload_btn.pack(side="left", padx=8)
         self.open_btn = self._make_icon_button(
             server_btns,
-            "Otevřít dashboard",
+            worded("launcher.server.open"),
             "dashboard",
             self._open_browser,
         )
         self.open_btn.pack(side="left")
 
-        self.relay_group = ttk.LabelFrame(root, text="Multiplayer relay")
+        self.relay_group = ttk.LabelFrame(root, text=worded("launcher.relay.title"))
         self.relay_group.grid(row=2, column=1, rowspan=2, sticky="nsew", padx=(7, 14), pady=6)
         self.relay_group.columnconfigure(0, weight=1)
         self.relay_group.rowconfigure(8, weight=1)
-        ttk.Label(self.relay_group, text="Společná místnost multiplayeru. Klienti se k ní připojí.").grid(
-            row=0, column=0, sticky="w", padx=10, pady=(6, 2)
-        )
         relay_row = ttk.Frame(self.relay_group)
         relay_row.grid(row=1, column=0, sticky="ew", padx=10, pady=4)
-        ttk.Label(relay_row, text="Poslouchá na").pack(side="left")
+        ttk.Label(relay_row, text=worded("launcher.relay.listens")).pack(side="left")
         self.relay_bind_entry = ttk.Entry(relay_row, textvariable=self.relay_bind_var, width=14)
         self.relay_bind_entry.pack(side="left", padx=8)
-        ttk.Label(relay_row, text="Port").pack(side="left")
+        ttk.Label(relay_row, text=worded("launcher.port")).pack(side="left")
         self.relay_port_entry = ttk.Entry(relay_row, textvariable=self.relay_port_var, width=8)
         self.relay_port_entry.pack(side="left", padx=8)
-        ttk.Label(relay_row, text="0.0.0.0 = i z jiného počítače").pack(side="left")
+        ttk.Label(relay_row, text=worded("launcher.relay.everywhere")).pack(side="left")
+        room_row = ttk.Frame(self.relay_group)
+        room_row.grid(row=2, column=0, sticky="ew", padx=10, pady=4)
+        ttk.Label(room_row, text=worded("launcher.relay.name")).pack(side="left")
+        self.room_name_entry = ttk.Entry(room_row, textvariable=self.room_name_var, width=18)
+        self.room_name_entry.pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Label(room_row, text=worded("launcher.password")).pack(side="left")
+        self.room_password_entry = ttk.Entry(room_row, textvariable=self.room_password_var, width=11, show="•")
+        self.room_password_entry.pack(side="left", padx=8)
+        ttk.Label(room_row, text=worded("launcher.relay.limit")).pack(side="left")
+        self.room_limit_box = ttk.Spinbox(room_row, textvariable=self.room_limit_var, from_=1, to=MAX_PLAYERS, width=4)
+        self.room_limit_box.pack(side="left", padx=(8, 0))
         world_row = ttk.Frame(self.relay_group)
         world_row.grid(row=4, column=0, sticky="w", padx=10, pady=2)
         self.disable_ai_check = ttk.Checkbutton(
             world_row,
-            text="Vypnout AI vlaky",
+            text=worded("rule.disable_ai_trains"),
             variable=self.disable_ai_trains_var,
             command=self._offer_shared_passengers,
         )
         self.disable_ai_check.pack(side="left", padx=(0, 16))
         self.train_collisions_check = ttk.Checkbutton(
             world_row,
-            text="Zapnout kolize souprav",
+            text=worded("rule.train_collisions"),
             variable=self.train_collisions_var,
         )
         self.train_collisions_check.pack(side="left", padx=(0, 16))
         self.tunnel_lights_check = ttk.Checkbutton(
             world_row,
-            text="Rozsvítit tunely",
+            text=worded("rule.tunnel_lights"),
             variable=self.tunnel_lights_var,
             command=self._apply_tunnel_lights,
         )
@@ -373,21 +547,21 @@ class LauncherApp(tk.Tk):
         drive_row.grid(row=5, column=0, sticky="w", padx=10, pady=2)
         self.ars_limits_check = ttk.Checkbutton(
             drive_row,
-            text="Limity ARS",
+            text=worded("rule.ars_limits"),
             variable=self.ars_limits_var,
             command=self._apply_ars_limits,
         )
         self.ars_limits_check.pack(side="left", padx=(0, 16))
         self.shared_passengers_check = ttk.Checkbutton(
             drive_row,
-            text="Společní cestující",
+            text=worded("rule.shared_passengers"),
             variable=self.shared_passengers_var,
             command=self._apply_shared_passengers,
         )
         self.shared_passengers_check.pack(side="left", padx=(0, 16))
         self.buy_equipment_check = ttk.Checkbutton(
             drive_row,
-            text="Osobní vybavení z obchodu",
+            text=worded("rule.buy_equipment"),
             variable=self.buy_equipment_var,
             command=self._apply_buy_equipment,
         )
@@ -396,29 +570,29 @@ class LauncherApp(tk.Tk):
         radio_row.grid(row=6, column=0, sticky="w", padx=10, pady=2)
         self.radio_chat_check = ttk.Checkbutton(
             radio_row,
-            text="Chat přes vysílačku",
+            text=worded("rule.radio_chat"),
             variable=self.radio_chat_var,
             command=self._apply_radio_chat,
         )
         self.radio_chat_check.pack(side="left", padx=(0, 16))
         self.radio_actions_check = ttk.Checkbutton(
             radio_row,
-            text="Přímé interakce vysílačkou",
+            text=worded("rule.radio_actions"),
             variable=self.radio_actions_var,
             command=self._apply_radio_actions,
         )
         self.radio_actions_check.pack(side="left", padx=(0, 16))
         self.demo_check = ttk.Checkbutton(
             radio_row,
-            text="Demo vlak",
+            text=worded("launcher.relay.demo"),
             variable=self.demo_var,
         )
         self.demo_check.pack(side="left")
-        notice_group = ttk.LabelFrame(self.relay_group, text="O čem informovat hráče ve hře")
+        notice_group = ttk.LabelFrame(self.relay_group, text=worded("launcher.relay.notices"))
         notice_group.grid(row=7, column=0, sticky="ew", padx=10, pady=(6, 0))
-        last_row = (len(NOTICE_LABELS) - 1) // 2
-        for index, (kind, label) in enumerate(NOTICE_LABELS.items()):
-            ttk.Checkbutton(notice_group, text=label, variable=self.notice_vars[kind], command=self._apply_notices).grid(
+        last_row = (len(NOTICE_KINDS) - 1) // 2
+        for index, kind in enumerate(NOTICE_KINDS):
+            ttk.Checkbutton(notice_group, text=worded(f"notice_kind.{kind}"), variable=self.notice_vars[kind], command=self._apply_notices).grid(
                 # Room below the last row, or its background covers the border.
                 row=index // 2, column=index % 2, sticky="w", padx=8, pady=(0, 6 if index // 2 == last_row else 0)
             )
@@ -426,49 +600,57 @@ class LauncherApp(tk.Tk):
         relay_btns.grid(row=8, column=0, sticky="sew", padx=10, pady=8)
         self.relay_btn = self._make_icon_button(
             relay_btns,
-            "Spustit multiplayer relay",
+            worded("launcher.relay.start"),
             "network",
             self._toggle_relay,
         )
         self.relay_btn.pack(side="left")
-        self.wash_btn = ttk.Button(relay_btns, text="Umýt místnost od graffiti", command=self._wash_graffiti, state="disabled")
+        self.wash_btn = ttk.Button(relay_btns, text=worded("launcher.wash"), command=self._wash_graffiti, state="disabled")
         self.wash_btn.pack(side="left", padx=(8, 0))
+        self.players_btn = ttk.Button(relay_btns, text=worded("launcher.players"), command=self._show_players, state="disabled")
+        self.players_btn.pack(side="left", padx=(8, 0))
 
-        self.client_group = ttk.LabelFrame(root, text="Multiplayer klient")
+        self.client_group = ttk.LabelFrame(root, text=worded("launcher.client.title"))
         self.client_group.grid(row=4, column=0, columnspan=2, sticky="ew", padx=14, pady=6)
         self.client_group.columnconfigure(0, weight=1)
-        ttk.Label(self.client_group, text="Připojí tohoto hráče k relay tady, nebo na jiném počítači.").grid(
+        ttk.Label(self.client_group, text=worded("launcher.client.about")).grid(
             row=0, column=0, sticky="w", padx=10, pady=(6, 2)
         )
         client_row = ttk.Frame(self.client_group)
         client_row.grid(row=1, column=0, sticky="ew", padx=10, pady=(4, 8))
-        ttk.Label(client_row, text="Adresa relay").pack(side="left")
+        ttk.Label(client_row, text=worded("launcher.client.address")).pack(side="left")
         self.client_host_entry = ttk.Entry(client_row, textvariable=self.client_host_var, width=14)
         self.client_host_entry.pack(side="left", fill="x", expand=True, padx=8)
-        ttk.Label(client_row, text="Port").pack(side="left")
+        ttk.Label(client_row, text=worded("launcher.port")).pack(side="left")
         self.client_port_entry = ttk.Entry(client_row, textvariable=self.client_port_var, width=8)
         self.client_port_entry.pack(side="left", padx=8)
-        ttk.Label(client_row, text="Přezdívka").pack(side="left", padx=(8, 0))
+        ttk.Label(client_row, text=worded("launcher.password")).pack(side="left", padx=(8, 0))
+        self.client_password_entry = ttk.Entry(client_row, textvariable=self.client_password_var, width=11, show="•")
+        self.client_password_entry.pack(side="left", padx=8)
+        ttk.Label(client_row, text=worded("launcher.client.nickname")).pack(side="left", padx=(8, 0))
         self.name_entry = ttk.Entry(client_row, textvariable=self.name_var, width=18)
         self.name_entry.pack(side="left", fill="x", expand=True, padx=8)
         self.reload_name_btn = self._make_icon_button(
             client_row,
-            "Načíst ze hry",
+            worded("launcher.client.read_name"),
             "profile",
             self._reload_name,
         )
         self.reload_name_btn.pack(side="left")
         self.client_btn = self._make_icon_button(
             client_row,
-            "Připojit klienta",
+            worded("launcher.client.connect"),
             "connect",
             self._toggle_client,
         )
         self.client_btn.pack(side="left", padx=(8, 0))
 
         footer = ttk.Frame(root)
-        footer.grid(row=5, column=0, columnspan=2, sticky="ew", padx=14, pady=(4, 10))
-        ttk.Label(footer, textvariable=self.status_var, wraplength=940).pack(anchor="w")
+        footer.grid(row=5, column=0, columnspan=2, sticky="ew", padx=14, pady=(2, 6))
+        self.footer_label = ttk.Label(footer, textvariable=self.status_var)
+        self.footer_label.pack(side="left")
+        self.view_switch = ViewSwitch(footer, self.view_var, self._show_view)
+        self.view_switch.pack(side="right", padx=(12, 0))
 
     def _make_icon_button(
         self,
@@ -650,6 +832,8 @@ class LauncherApp(tk.Tk):
                 self._button_icons = self._button_icon_variants[mode]
                 for button, name in tuple(self._icon_buttons.items()):
                     button.configure(image=self._button_icons[name], compound="left")
+                self.view_switch.paint()
+                self.one_click.paint()
         if sys.platform == "win32":
             self.after(1000, self._refresh_button_icon_theme)
 
@@ -661,6 +845,7 @@ class LauncherApp(tk.Tk):
 
     def _preference_variables(self) -> tuple[tk.Variable, ...]:
         return (
+            self.view_var,
             self.telemetry_var,
             self.ghost_var,
             self.demo_var,
@@ -680,6 +865,10 @@ class LauncherApp(tk.Tk):
             self.relay_port_var,
             self.client_host_var,
             self.client_port_var,
+            self.room_name_var,
+            self.room_limit_var,
+            self.room_password_var,
+            self.client_password_var,
         )
 
     def _schedule_preferences_save(self, *_args) -> None:
@@ -713,6 +902,7 @@ class LauncherApp(tk.Tk):
                     "radio_actions_enabled": self.radio_actions_var.get(),
                     "buy_equipment_enabled": self.buy_equipment_var.get(),
                     **{f"notice_{kind}_enabled": var.get() for kind, var in self.notice_vars.items()},
+                    "view": self.view_var.get(),
                     "source": self.source_var.get(),
                     "player_name": self.name_var.get(),
                     "http_port": self.port_var.get(),
@@ -720,10 +910,14 @@ class LauncherApp(tk.Tk):
                     "relay_port": self.relay_port_var.get(),
                     "client_host": self.client_host_var.get(),
                     "client_port": self.client_port_var.get(),
+                    "room_name": self.room_name_var.get(),
+                    "room_limit": self.room_limit_var.get(),
+                    "room_password_sealed": protect(self.room_password_var.get()),
+                    "client_password_sealed": protect(self.client_password_var.get()),
                 }
             )
         except OSError as exc:
-            self.status_var.set(f"Nastavení launcheru se nepodařilo uložit: {exc}")
+            self.status_var.set(worded("launcher.not_saved", error=exc))
 
     def _sync_controls(self, status=None) -> None:
         if status is None:
@@ -738,6 +932,10 @@ class LauncherApp(tk.Tk):
         ghost_installed = bool(status and getattr(status, "ghost_mod", False))
         stale_telemetry = telemetry_installed and getattr(status, "telemetry_mod_outdated", None) is True
         stale_ghost = ghost_installed and getattr(status, "ghost_mod_outdated", None) is True
+        stale = stale_telemetry or stale_ghost
+        # New files do not help a game that has already loaded the old ones.
+        self._old_scripts_loaded = game_running and (stale or self._old_scripts_loaded)
+        tell_game(version=self._newer_version, scripts="old" if stale else "restart" if self._old_scripts_loaded else None)
         # A game with the SDK loaded proves that nothing is missing.
         missing_vc = bool(getattr(status, "missing_libraries", ())) and not self._load_check.loaded
         self._sync_mod_script_status(
@@ -766,42 +964,42 @@ class LauncherApp(tk.Tk):
             and getattr(status, "ghost_mod_outdated", None) is None
         )
         if not installed:
-            install_button_text = "Nainstalovat UE4SS"
+            install_button_text = worded("launcher.install.install")
             install_button_icon = "install"
             install_action_available = telemetry_selected or ghost_selected
         elif stale_telemetry or stale_ghost:
-            install_button_text = "Aktualizovat: " + self._mod_names(stale_telemetry, stale_ghost)
+            install_button_text = worded("launcher.install.update", parts=self._mod_names(stale_telemetry, stale_ghost))
             install_button_icon = "refresh"
             install_action_available = True
         elif not telemetry_selected and not ghost_selected:
-            install_button_text = "Vyber skript k instalaci"
+            install_button_text = worded("launcher.install.pick")
             install_button_icon = "select"
             install_action_available = False
         elif missing_selected and removal_selected:
-            install_button_text = "Upravit výběr skriptů"
+            install_button_text = worded("launcher.install.change")
             install_button_icon = "select"
             install_action_available = True
         elif missing_selected:
-            install_button_text = "Doinstalovat: " + self._mod_names(
+            install_button_text = worded("launcher.install.add", parts=self._mod_names(
                 telemetry_selected and not telemetry_installed,
                 ghost_selected and not ghost_installed,
-            )
+            ))
             install_button_icon = "install"
             install_action_available = True
         elif removal_selected:
-            install_button_text = "Upravit výběr skriptů"
+            install_button_text = worded("launcher.install.change")
             install_button_icon = "select"
             install_action_available = True
         elif getattr(status, "ue4ss_current", None) is False:
-            install_button_text = "Přeinstalovat UE4SS"
+            install_button_text = worded("launcher.install.reinstall")
             install_button_icon = "refresh"
             install_action_available = True
         elif unknown_selected:
-            install_button_text = "Přeinstalovat vybrané skripty"
+            install_button_text = worded("launcher.install.reinstall_scripts")
             install_button_icon = "refresh"
             install_action_available = True
         else:
-            install_button_text = "Vybrané skripty jsou aktuální"
+            install_button_text = worded("launcher.install.current")
             install_button_icon = "check"
             install_action_available = False
         # Never in place of the installation: the check of the libraries may be
@@ -809,19 +1007,27 @@ class LauncherApp(tk.Tk):
         nothing_else = installed and not (stale_telemetry or stale_ghost or missing_selected or removal_selected)
         self._install_opens_vc = missing_vc and (nothing_else or self._load_check.loaded is False)
         if self._install_opens_vc:
-            install_button_text = "Stáhnout Visual C++"
+            install_button_text = worded("launcher.install.vc")
             install_button_icon = "install"
         if missing_vc and self._load_check.loaded is not False:
             self.mod_scripts_var.set(
-                "UE4SS chybí knihovna z Microsoft Visual C++. Stáhni ho, nainstaluj a spusť hru."
+                worded("launcher.install.vc_missing")
                 if self._install_opens_vc
-                else f"{self.mod_scripts_var.get()} Chybí i Microsoft Visual C++, launcher ti ho nabídne potom."
+                else worded("launcher.install.vc_later", text=self.mod_scripts_var.get())
             )
         self.install_btn.configure(text=install_button_text)
         self._set_button_icon(self.install_btn, install_button_icon)
         self._set_multiplayer_groups_enabled(ghost_installed and not self.busy)
         self._lock_running_settings(multiplayer_enabled=ghost_installed and not self.busy)
         self._sync_firewall_button()
+        neither = not telemetry_selected and not ghost_selected
+        self._facts = SimpleNamespace(
+            found=bool(status and status.game_found), running=game_running, ue4ss=installed, stale=stale, missing_vc=missing_vc,
+            # What to have in the game. Nothing is taken away here, and with nothing chosen it is both.
+            telemetry=telemetry_selected or telemetry_installed or neither, ghost=ghost_selected or ghost_installed or neither,
+            telemetry_installed=telemetry_installed, ghost_installed=ghost_installed,
+        )
+        self._show_simple()
         if self.busy:
             for button in (
                 self.install_btn,
@@ -844,24 +1050,25 @@ class LauncherApp(tk.Tk):
         self.uninstall_btn.configure(state="normal" if game_ready and installed else "disabled")
         self.reload_btn.configure(state="normal" if self.runtime.running else "disabled")
         self.server_btn.configure(
-            text="Vypnout telemetrický webserver" if self.runtime.running else "Spustit telemetrický webserver"
+            text=worded("launcher.server.stop") if self.runtime.running else worded("launcher.server.start")
         )
         self._set_button_icon(self.server_btn, "stop" if self.runtime.running else "play")
         self.relay_btn.configure(
-            text="Vypnout multiplayer relay" if self.runtime.relay_running else "Spustit multiplayer relay"
+            text=worded("launcher.relay.stop") if self.runtime.relay_running else worded("launcher.relay.start")
         )
         self._set_button_icon(self.relay_btn, "stop" if self.runtime.relay_running else "network")
         self.wash_btn.configure(state="normal" if self.runtime.relay_running else "disabled")
-        self.client_btn.configure(text="Odpojit klienta" if self.mp_var.get() else "Připojit klienta")
+        self.players_btn.configure(state="normal" if self.runtime.room_role() is not None else "disabled")
+        self.client_btn.configure(text=worded("launcher.client.disconnect") if self.mp_var.get() else worded("launcher.client.connect"))
         self._set_button_icon(self.client_btn, "disconnect" if self.mp_var.get() else "connect")
 
     @staticmethod
     def _mod_names(telemetry: bool, ghost: bool) -> str:
         names = []
         if telemetry:
-            names.append("telemetrie")
+            names.append(worded("launcher.part.telemetry"))
         if ghost:
-            names.append("multiplayer")
+            names.append(worded("launcher.part.multiplayer"))
         return " + ".join(names)
 
     def _sync_mod_script_status(
@@ -874,10 +1081,10 @@ class LauncherApp(tk.Tk):
         stale_ghost: bool,
     ) -> None:
         if not status or not getattr(status, "game_found", False):
-            self.mod_scripts_var.set("Stav instalovaných skriptů nelze zjistit bez nalezené hry.")
+            self.mod_scripts_var.set(worded("launcher.scripts.no_game"))
             return
         if not getattr(status, "ue4ss_installed", False):
-            self.mod_scripts_var.set("UE4SS není nainstalované; výběr určí, které skripty se přidají.")
+            self.mod_scripts_var.set(worded("launcher.scripts.no_ue4ss"))
             return
 
         stale = self._mod_names(stale_telemetry, stale_ghost)
@@ -891,23 +1098,23 @@ class LauncherApp(tk.Tk):
             self.mod_scripts_var.set(self._load_check.reason)
             return
         if stale:
-            messages.append(f"Zastaralé skripty: {stale}.")
+            messages.append(worded("launcher.scripts.old", parts=stale))
             if not getattr(status, "game_running", False):
-                messages.append("Tlačítko aktualizuje pouze uvedené části.")
+                messages.append(worded("launcher.scripts.only_these"))
         if missing:
-            messages.append(f"Chybí: {missing}.")
+            messages.append(worded("launcher.scripts.missing", parts=missing))
         if unknown:
-            messages.append(f"Aktuálnost nelze ověřit: {unknown}.")
+            messages.append(worded("launcher.scripts.unknown", parts=unknown))
         if getattr(status, "ue4ss_current", None) is False:
             version = getattr(status, "ue4ss_version", None)
             messages.append(
-                f"Ve hře je {f'UE4SS {version}' if version else 'jiná verze UE4SS'}, SDK potřebuje {UE4SS_VERSION}. "
-                "Když ve hře SDK nevidíš, přeinstaluj ho."
+                worded("launcher.scripts.which_ue4ss", version=version, needed=UE4SS_VERSION) if version
+                else worded("launcher.scripts.other_ue4ss", needed=UE4SS_VERSION)
             )
         if not messages:
-            messages.append("Skripty telemetrie i multiplayeru jsou aktuální.")
+            messages.append(worded("launcher.scripts.current"))
         if getattr(status, "game_running", False):
-            messages.append("Pro změny zavři hru.")
+            messages.append(worded("launcher.scripts.close_game"))
         self.mod_scripts_var.set(" ".join(messages))
 
     def _set_multiplayer_groups_enabled(self, enabled: bool) -> None:
@@ -950,6 +1157,9 @@ class LauncherApp(tk.Tk):
             self.runtime.relay_running,
             self.relay_bind_entry,
             self.relay_port_entry,
+            self.room_name_entry,
+            self.room_password_entry,
+            self.room_limit_box,
             self.disable_ai_check,
             self.train_collisions_check,
         )
@@ -960,6 +1170,7 @@ class LauncherApp(tk.Tk):
             self.mp_var.get(),
             self.client_host_entry,
             self.client_port_entry,
+            self.client_password_entry,
             self.name_entry,
             self.reload_name_btn,
         )
@@ -977,6 +1188,7 @@ class LauncherApp(tk.Tk):
         return f"http://{DEFAULT_HTTP_HOST}:{port}/"
 
     def refresh_status(self) -> None:
+        self._follow_language()
         self._offer_new_version()
         try:
             install_status = inspect_install()
@@ -985,16 +1197,18 @@ class LauncherApp(tk.Tk):
             if install_status.game_found:
                 if self._load_check.loaded is False:
                     self.game_var.set(self._load_check.headline)
+                elif self._load_check.loaded and self.runtime.offers_rooms:
+                    self.game_var.set(worded("launcher.game.rooms"))
                 elif self._load_check.loaded and not (self.runtime.running or self.runtime.relay_running):
-                    self.game_var.set("Hra: běží, SDK načtené. Zapni webserver nebo multiplayer.")
+                    self.game_var.set(worded("launcher.game.nothing_on"))
                 elif self._load_check.loaded:
-                    self.game_var.set("Hra: běží, SDK je v ní načtené")
+                    self.game_var.set(worded("launcher.game.loaded"))
                 else:
-                    self.game_var.set("Hra: běží" if running else "Hra: nalezena, teď neběží")
-                self.game_folder_var.set(f"Složka hry: {install_status.game_root}")
+                    self.game_var.set(worded("launcher.game.runs") if running else worded("launcher.game.found"))
+                self.game_folder_var.set(worded("launcher.folder", folder=install_status.game_root))
             else:
-                self.game_folder_var.set("Složka hry: nenašla se. Spusť hru přes Steam a SDK ji pozná.")
-                self.game_var.set("Hra: složka Back in Service se nenašla")
+                self.game_folder_var.set(worded("launcher.folder_missing"))
+                self.game_var.set(worded("launcher.game.missing"))
             self.ue4ss_var.set(install_status.summary())
             try:
                 watch_port = self.runtime.port if self.runtime.running else self._selected_port()
@@ -1009,40 +1223,45 @@ class LauncherApp(tk.Tk):
                     live_name = payload.get("player_name")
             save_name = read_save_nickname()
             nickname = live_name or save_name or self.name_var.get() or "—"
+            found = bool(live_name or save_name)
             if live_name:
-                source = "telemetrie"
+                source = worded("launcher.nickname.telemetry")
             elif save_name:
-                source = "uložená hra"
+                source = worded("launcher.nickname.save")
             else:
-                source = "nenalezena"
-            if self.mp_var.get() and self.runtime.session is not None:
+                source = worded("launcher.nickname.unknown")
+            if self.runtime.session is not None and (self.mp_var.get() or self.runtime.in_steam_room):
                 used = self.runtime.session.name
-                if used != nickname:
-                    source = "vlastní" if source == "nenalezena" else f"vlastní, ve hře {nickname}"
+                if self.runtime.in_steam_room:
+                    source, nickname = worded("launcher.nickname.steam"), used
+                elif used != nickname:
+                    source = worded("launcher.nickname.own_differs", name=nickname) if found else worded("launcher.nickname.own")
                     nickname = used
-            self.nick_var.set(f"Přezdívka: {nickname} ({source})")
+            self.nick_var.set(worded("launcher.nickname.line", name=nickname, source=source))
             if self.runtime.running:
                 self.server_var.set(
-                    f"Telemetrický webserver: běží na {self.runtime.dashboard_url}  zdroj {self.runtime.source_name}"
+                    worded("launcher.server.on", address=self.runtime.dashboard_url, source=self.runtime.source_name)
                 )
             elif port_open(DEFAULT_HTTP_HOST, watch_port):
-                self.server_var.set(f"Telemetrický webserver: port {watch_port} už používá jiný proces")
+                self.server_var.set(worded("launcher.server.port_taken", port=watch_port))
             else:
-                self.server_var.set("Telemetrický webserver: vypnutý")
+                self.server_var.set(worded("launcher.server.off"))
             if self.runtime.relay_running and self.runtime.relay is not None:
                 self.relay_var.set(
-                    f"Multiplayer relay: běží na {self.runtime.relay.host}:{self.runtime.relay.port}"
+                    worded("launcher.relay.on", address=f"{self.runtime.relay.host}:{self.runtime.relay.port}")
                 )
             else:
-                self.relay_var.set("Multiplayer relay: vypnutá")
+                self.relay_var.set(worded("launcher.relay.off"))
             refused = self.runtime.session.refused if self.runtime.session is not None else None
             if refused and self.mp_var.get():
-                self._client_refused(refused)
-            if self.runtime.session is not None:
+                self._client_refused(refused, self.runtime.session.refused_reason)
+            if self.runtime.in_steam_room:
+                self.client_var.set(self._steam_room_text())
+            elif self.runtime.session is not None:
                 payload = self.runtime.session.mp_payload()
                 if payload.get("relay_connected"):
                     self.client_var.set(
-                        f"Multiplayer klient: připojen k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}"
+                        worded("launcher.client.on", address=self._relay_address())
                     )
                 elif self.mp_var.get():
                     relay_error = next(
@@ -1053,40 +1272,320 @@ class LauncherApp(tk.Tk):
                         ),
                         None,
                     )
-                    client_status = "Multiplayer klient: čeká na relay"
+                    client_status = worded("launcher.client.waiting")
                     if relay_error:
                         relay_error = relay_error.replace("\r", " ").replace("\n", " ")[:160]
                         client_status = f"{client_status} — {relay_error}"
                     self.client_var.set(client_status)
                 elif self.demo_var.get():
-                    self.client_var.set("Multiplayer klient: jen demo připojený vzdálený vlak")
+                    self.client_var.set(worded("launcher.client.demo"))
                 else:
-                    self.client_var.set("Multiplayer klient: nepřipojen")
+                    self.client_var.set(worded("launcher.client.off"))
             else:
                 self.client_var.set(
-                    "Multiplayer klient: nepřipojen" + (" — přezdívka je obsazená" if self._client_was_refused else "")
+                    worded("launcher.client.off") + self._refused_note
                 )
             self._sync_controls(install_status)
             self._show_requests()
             if not self.busy:
-                self.status_var.set("Připraveno.")
+                self.status_var.set(self._update_text() or worded("launcher.ready"))
+            if self._after_update:
+                self._after_update = False
+                upgrade.report_started()
+            if not self.runtime.running and self.sdk_menu.state()["dashboard"]:
+                self.sdk_menu.show_dashboard("")
+            if self._follow_game(running):
+                return
         except Exception as exc:  # noqa: BLE001
             self.status_var.set(str(exc))
         self.after(1000, self.refresh_status)
 
+    def _steam_room_text(self) -> str:
+        payload = self.runtime.mp_payload()
+        room = payload.get("room") or {}
+        count = len(payload["players"])
+        name = room.get("name") or worded("launcher.steam_joining")
+        if room.get("max_players"):
+            return worded("launcher.steam_room_of", name=name, players=count, most=room["max_players"])
+        return worded("launcher.steam_room", name=name, players=count)
+
+    def _relay_address(self) -> str:
+        return f"{self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}"
+
+    def _version_text(self) -> str:
+        text = worded("launcher.version", build=GAME_STEAM_BUILD, version=__version__)
+        return text if self._newer_version is None else text + worded("launcher.newer", version=self._newer_version)
+
     def _check_new_version(self) -> None:
         """Runs in its own thread, so it leaves the window to refresh_status."""
-        self._newer_version = find_newer_version()
+        self._found_release(find_newer_release())
+
+    def _found_release(self, release: Release | None) -> None:
+        if release is not None:
+            self.sdk_menu.offer(release)
+            self._newer_version = release.version
 
     def _offer_new_version(self) -> None:
         if self._newer_version is None or self.update_btn.winfo_manager():
             return
-        self.version_var.set(f"{self.version_var.get()} · vyšla nová verze {self._newer_version}")
-        self.update_btn.pack(side="right", padx=(12, 0))
+        self.version_var.set(self._version_text())
+        if self.view_var.get() == EXPERT:
+            self.update_btn.pack(side="right", padx=(12, 0))
 
     def _open_website(self) -> None:
         webbrowser.open(WEBSITE_URL)
-        self.status_var.set(f"Otevírám {WEBSITE_URL}")
+        self.status_var.set(worded("launcher.opening", address=WEBSITE_URL))
+
+    # The update of the SDK and the item "SDK" in the menu of the game
+
+    def _update_sdk(self) -> None:
+        if self.sdk_menu.state()["status"] == "website":
+            self._open_website()
+        else:
+            self.sdk_menu.download()
+
+    def _update_text(self) -> str | None:
+        state = self.sdk_menu.state()
+        if state["status"] in ("downloading", "ready"):
+            return worded(f"launcher.progress.{state['status']}", version=state["new"], percent=state["percent"])
+        if state["error"] in UPDATE_ERRORS:
+            return worded(f"launcher.update.{state['error']}")
+        return None
+
+    def _serve_menu(self) -> None:
+        for action in self.sdk_menu.asked():
+            if action == DASHBOARD:
+                self._serve_dashboard()
+            elif action == UPDATE:
+                self.sdk_menu.download()
+            elif action == FINISH:
+                self.sdk_menu.restart()
+        if self._calls is not None and self._calls.called():
+            self._show_window()
+        self._menu_after_id = self.after(150, self._serve_menu)
+
+    def _serve_dashboard(self) -> None:
+        """For the game, which opens the browser itself and has no use for a message in a window."""
+        try:
+            if not self.runtime.running and not port_open(DEFAULT_HTTP_HOST, self._selected_port()):
+                kwargs = self._server_kwargs()
+                if self.runtime.in_steam_room:
+                    kwargs.update(multiplayer=False, demo=False)
+                self.runtime.start(**kwargs)
+            url = self.runtime.dashboard_url if self.runtime.running else self._dashboard_url()
+        except Exception as exc:  # noqa: BLE001
+            self.status_var.set(str(exc))
+            self.sdk_menu.show_dashboard("", failed=True)
+            return
+        self.sdk_menu.show_dashboard(url)
+
+    def _show_window(self) -> None:
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.after(300, lambda: self.attributes("-topmost", False))
+        self.focus_force()
+
+    def _follow_game(self, running: bool) -> bool:
+        """What waits for the end of the game. True when this launcher ends with it."""
+        if running:
+            self._game_seen, self._quiet_since = True, time.monotonic()
+            self._starting_until, self._play_after_update = 0.0, False
+            self._problem = None
+            self._update_scripts_after_game = self._facts is not None and self._facts.stale
+            return False
+        if self.busy:
+            self._quiet_since = time.monotonic()
+            return False
+        if self._update_scripts_after_game:
+            self._update_scripts_after_game = False
+            if self.view_var.get() == SIMPLE and self.state() != "withdrawn" and self._facts.stale:
+                self._install_simply(play=False)
+                return False
+        if self._play_after_update and not self.sdk_menu.downloading:
+            if self.sdk_menu.ready is not None:
+                self.sdk_menu.restart()
+            else:
+                self._update_failed()
+        if self.sdk_menu.ready is not None and not self.runtime.relay_running and self.runtime.session is None:
+            self._switch_sdk()
+            return False
+        if not self._background or self.state() != "withdrawn" or self.sdk_menu.downloading:
+            return False
+        if time.monotonic() - self._quiet_since < (GAME_ENDED_S if self._game_seen else NO_GAME_S):
+            return False
+        if self.runtime.relay_running:
+            self._show_window()  # others may play there, so the player decides
+            return False
+        self._end()
+        return True
+
+    def _switch_sdk(self) -> None:
+        """Hands over to the downloaded version, see upgrade.py."""
+        self._save_preferences()
+        start_game = self.sdk_menu.restarting
+        arguments = [place.BACKGROUND] if self.state() == "withdrawn" else []
+        self.set_busy(True, worded("launcher.updating"))
+        if self.runtime.running:
+            self.runtime.stop()
+        self.runtime.show_launcher(False)
+
+        def worker() -> None:
+            try:
+                upgrade.switch(arguments)
+            except Exception as exc:  # noqa: BLE001
+                code = exc.code if isinstance(exc, upgrade.UpgradeError) else "write"
+                self.after(0, lambda: self._switched(start_game, code))
+                return
+            self.after(0, lambda: self._switched(start_game, None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _switched(self, start_game: bool, problem: str | None) -> None:
+        if problem is not None:
+            self.runtime.show_launcher(True)
+            self.sdk_menu.failed(problem)
+            self._quiet_since, self._game_seen = time.monotonic(), False
+            self.set_busy(False)
+            self.status_var.set(worded(f"launcher.update.{problem if problem in UPDATE_ERRORS else 'write'}"))
+            if self._play_after_update:
+                self._update_failed()
+                return
+        if start_game:
+            try:
+                launch_game()
+            except Exception as exc:  # noqa: BLE001
+                self.status_var.set(str(exc))
+        if problem is None:
+            self.destroy()
+
+    def _tell_step(self, step: str) -> None:
+        """What the installation is just doing; it runs outside the window."""
+        text = worded({"save": "launcher.step.save", "download": "launcher.step.download"}.get(step, "launcher.step.game"))
+
+        def show() -> None:
+            self._progress = {"save": 0.15, "download": 0.45}.get(step, 0.8)
+            self.status_var.set(text)
+
+        self.after(0, show)
+
+    def _placed(self, work: Callable[[], object]) -> Callable[[], object]:
+        """The installation into the game, together with the lasting place of the SDK."""
+        def both() -> object:
+            if place.is_release():
+                self._tell_step("save")
+                place.install_self()
+            elif place.is_home():
+                place.register()
+            self._tell_step("game")
+            return work()
+
+        return both
+
+    # The simple view
+
+    def _simple_look(self) -> tuple[str | None, str, str, str, float | None]:
+        """What the button does, what is written on it and under it, the color of that, and how far the work is."""
+        facts, menu = self._facts, self.sdk_menu.state()
+        if self.busy:
+            return None, worded("launcher.working"), self.status_var.get(), "plain", self._progress
+        if facts.running:
+            if not facts.ue4ss or facts.telemetry > facts.telemetry_installed or facts.ghost > facts.ghost_installed:
+                line, tone = worded("install.close_game"), "warning"
+            elif facts.stale:
+                line, tone = worded("launcher.one.close"), "warning"
+            elif self._old_scripts_loaded:
+                line, tone = worded("launcher.one.restart"), "warning"
+            elif self._load_check.loaded is False:
+                line, tone = self._load_check.reason, "warning"
+            elif menu["status"] in ("downloading", "ready"):
+                line, tone = self._update_text(), "plain"
+            else:
+                line, tone = worded("launcher.one.multiplayer"), "good"
+            return None, worded("launcher.one.runs"), line, tone, None
+        idle = not self.runtime.relay_running and self.runtime.session is None  # others may play here
+        if menu["status"] == "downloading" or menu["status"] == "ready" and idle:
+            return None, worded("launcher.working"), self._update_text(), "plain", menu["percent"] / 100
+        if time.monotonic() < self._starting_until:
+            return None, worded("launcher.working"), worded("launcher.one.starting"), "plain", 1.0
+        if self._problem is not None:
+            return "retry", worded("launcher.one.retry"), self._problem, "warning", None
+        if not facts.found:
+            return "retry", worded("launcher.one.retry"), worded("launcher.one.no_game"), "warning", None
+        if not facts.ue4ss:
+            return "install", worded("launcher.one.install"), worded("launcher.one.install_line"), "plain", None
+        if facts.telemetry > facts.telemetry_installed or facts.ghost > facts.ghost_installed:
+            return "install", worded("launcher.one.install"), worded("launcher.one.scripts_line"), "plain", None
+        # An update that has failed twice, or did not start the last time, does not stand in the way of the game.
+        offered = menu["status"] == "offer" and idle
+        if offered and not (self._update_failures > 1 or not self._update_failures and upgrade.failed_version() == self._newer_version):
+            return "update", worded("launcher.one.update"), worded("launcher.one.update_line"), "plain", None
+        if facts.stale:
+            return "install", worded("launcher.one.update"), worded("launcher.one.scripts_line"), "plain", None
+        if facts.missing_vc:
+            return "vc", worded("launcher.install.vc"), worded("launcher.one.vc_line"), "warning", None
+        if offered and menu["error"] in UPDATE_ERRORS:
+            return "play", worded("launcher.one.play"), self._update_text(), "warning", None
+        return "play", worded("launcher.one.play"), worded("launcher.one.ready"), "good", None
+
+    def _show_simple(self) -> None:
+        if self._facts is None:
+            return
+        self._action, text, line, tone, progress = self._simple_look()
+        self.one_click.show(text, tone, enabled=self._action is not None, progress=progress)
+        if self.simple_var.get() != line:
+            self.simple_var.set(line)
+
+    def _one_click(self) -> None:
+        """Does all that is needed for playing, up to the running game."""
+        if self._action == "retry":
+            self._problem = None
+            self._sync_controls()
+        if self._action == "install":
+            self._install_simply(play=True)
+        elif self._action == "update":
+            self._play_after_update = True
+            self.sdk_menu.download()
+        elif self._action == "vc":
+            webbrowser.open(VC_REDIST_URL)
+        elif self._action == "play":
+            self._play()
+        self._show_simple()
+
+    def _install_simply(self, *, play: bool) -> None:
+        facts = self._facts
+        complete = facts.ue4ss and facts.telemetry == facts.telemetry_installed and facts.ghost == facts.ghost_installed
+        if complete and not play:
+            status = inspect_install()
+            old = {"telemetry": status.telemetry_mod_outdated is True, "ghost": status.ghost_mod_outdated is True}
+            if not any(old.values()):
+                return
+            work = lambda: update_installed_mods(**old)  # noqa: E731
+        else:
+            work = lambda: install_ue4ss(telemetry=facts.telemetry, ghost=facts.ghost, tell=self._tell_step)  # noqa: E731
+        self._clicked, self._play_after_install, self._progress = True, play, 0.1
+        self._run_bg(self._placed(work), worded("launcher.installed"))
+
+    def _play(self) -> None:
+        try:
+            launch_game()
+        except Exception as exc:  # noqa: BLE001
+            self._problem = self._reason(exc)
+        else:
+            self._starting_until = time.monotonic() + GAME_STARTS_S
+        self._show_simple()
+
+    def _update_failed(self) -> None:
+        self._play_after_update = False
+        self._update_failures += 1
+        if self._update_failures < 2:
+            self._problem = self._update_text() or worded("launcher.update.write")
+        self._show_simple()
+
+    @staticmethod
+    def _reason(exc: Exception) -> str:
+        """Our own errors are written for the player, those of the system are not."""
+        return str(exc) if type(exc) in (RuntimeError, FileNotFoundError) and str(exc) and not getattr(exc, "errno", None) else worded("launcher.one.write")
 
     def _reload_name(self) -> None:
         nickname = None
@@ -1095,41 +1594,52 @@ class LauncherApp(tk.Tk):
         nickname = nickname or read_save_nickname()
         if nickname:
             self.name_var.set(nickname)
-            self.status_var.set(f"Přezdívka načtena: {nickname}")
+            self.status_var.set(worded("launcher.nickname.loaded", name=nickname))
         else:
-            self.status_var.set("Přezdívka se ve hře ani v uložené pozici nenašla.")
+            self.status_var.set(worded("launcher.nickname.nowhere"))
 
     def _run_bg(self, work, done_message: str) -> None:
         if self.busy:
             return
-        self.set_busy(True, "Pracuji…")
+        self.set_busy(True, worded("launcher.working"))
 
         def worker() -> None:
             try:
                 result = work()
             except Exception as exc:  # noqa: BLE001
-                self.after(0, lambda: self._bg_fail(exc))
+                problem = exc  # Python forgets ``exc`` before the window gets to it
+                self.after(0, lambda: self._bg_fail(problem))
                 return
             self.after(0, lambda: self._bg_done(done_message, result))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _bg_done(self, message: str, result) -> None:
+        clicked, self._clicked = self._clicked, False
         self.set_busy(False)
+        if clicked and self._play_after_install and not self._facts.missing_vc:
+            self._play()
         extra = ""
         if hasattr(result, "summary"):
             extra = " " + result.summary()
         self.status_var.set(message + extra)
+        if place.is_release() and place.hand_over([upgrade.AFTER_UPDATE]):
+            self._end()  # goes on from the lasting folder
 
     def _bg_fail(self, exc: Exception) -> None:
+        clicked, self._clicked = self._clicked, False
+        if clicked:
+            self._problem = self._reason(exc)
         self.set_busy(False)
         self.status_var.set(str(exc))
-        messagebox.showerror(PROJECT_NAME, str(exc), parent=self)
+        if clicked:
+            return
+        messagebox.showerror(worded("dashboard.title"), str(exc), parent=self)
 
     def _install(self) -> None:
         if self._install_opens_vc:
             webbrowser.open(VC_REDIST_URL)
-            self.status_var.set(f"Otevírám {VC_REDIST_URL}")
+            self.status_var.set(worded("launcher.opening", address=VC_REDIST_URL))
             return
         status = inspect_install()
         stale_telemetry = bool(
@@ -1138,8 +1648,8 @@ class LauncherApp(tk.Tk):
         stale_ghost = bool(status.ghost_mod and status.ghost_mod_outdated is True)
         if status.ue4ss_installed and (stale_telemetry or stale_ghost):
             self._run_bg(
-                lambda: update_installed_mods(telemetry=stale_telemetry, ghost=stale_ghost),
-                "Aktualizace skriptů hotová.",
+                self._placed(lambda: update_installed_mods(telemetry=stale_telemetry, ghost=stale_ghost)),
+                worded("launcher.scripts.updated"),
             )
             return
         telemetry = self.telemetry_var.get()
@@ -1147,26 +1657,29 @@ class LauncherApp(tk.Tk):
         scripts_match = status.telemetry_mod == telemetry and status.ghost_mod == ghost
         if status.ue4ss_installed and status.ue4ss_current is False and scripts_match:
             if messagebox.askokcancel(
-                "Přeinstalovat UE4SS",
-                f"Nahradit UE4SS ve hře verzí {UE4SS_VERSION}, se kterou je SDK odzkoušené?\n\n"
-                "Původní UE4SS zůstane vedle ve složce ue4ss-puvodni s datem. "
-                "Tvoje ostatní Lua mody se převezmou, mody s DLL zůstanou jen v té složce.",
+                worded("launcher.install.reinstall"),
+                worded("launcher.reinstall_ask", version=UE4SS_VERSION),
                 parent=self,
             ):
                 self._run_bg(
-                    lambda: install_ue4ss(telemetry=telemetry, ghost=ghost, replace_ue4ss=True),
-                    "UE4SS je přeinstalované.",
+                    self._placed(lambda: install_ue4ss(telemetry=telemetry, ghost=ghost, replace_ue4ss=True, tell=self._tell_step)),
+                    worded("launcher.reinstalled"),
                 )
             return
         self._run_bg(
-            lambda: install_ue4ss(telemetry=telemetry, ghost=ghost),
-            "Instalace nebo změna výběru skriptů hotová.",
+            self._placed(lambda: install_ue4ss(telemetry=telemetry, ghost=ghost, tell=self._tell_step)),
+            worded("launcher.installed"),
         )
 
     def _uninstall(self) -> None:
-        if not messagebox.askyesno("Odinstalovat", "Odebrat UE4SS a naše módy ze složky hry?", parent=self):
+        if not messagebox.askyesno(worded("launcher.install.uninstall"), worded("launcher.uninstall_ask"), parent=self):
             return
-        self._run_bg(lambda: uninstall_ue4ss(), "Odinstalace hotová.")
+        def work() -> object:
+            if place.is_home():
+                place.unregister()
+            return uninstall_ue4ss()
+
+        self._run_bg(work, worded("launcher.uninstalled"))
 
     def _firewall_state(self) -> FirewallState:
         return inspect_firewall(
@@ -1179,12 +1692,12 @@ class LauncherApp(tk.Tk):
             rules = self._firewall_state().rules
         except RuntimeError:  # a port being typed
             return
-        text, icon = {
-            "missing": ("Povolit ve firewallu", "firewall"),
-            "outdated": ("Upravit firewall", "refresh"),
-            "ready": ("Odebrat z firewallu", "uninstall"),
+        key, icon = {
+            "missing": ("launcher.firewall.allow", "firewall"),
+            "outdated": ("launcher.firewall.change", "refresh"),
+            "ready": ("launcher.firewall.remove", "uninstall"),
         }[rules]
-        self.firewall_btn.configure(text=text)
+        self.firewall_btn.configure(text=worded(key))
         self._set_button_icon(self.firewall_btn, icon)
 
     def _toggle_firewall(self) -> None:
@@ -1200,18 +1713,14 @@ class LauncherApp(tk.Tk):
         if state.rules == "ready":
             if messagebox.askokcancel(
                 "Windows Firewall",
-                "Odebrat pravidla SDK pro multiplayer relay a klienta? Windows si řekne o práva správce.",
+                worded("launcher.firewall.remove_ask"),
                 parent=self,
             ):
-                self._run_bg(lambda: remove_multiplayer(window=window), "Hotovo.")
+                self._run_bg(lambda: remove_multiplayer(window=window), worded("launcher.done"))
             return
         if not messagebox.askokcancel(
             "Windows Firewall",
-            "Vytvořit pravidla pro Python, ve kterém SDK běží?\n\n"
-            f"• Relay: příchozí spojení, TCP port {relay_port}\n"
-            f"• Klient: odchozí spojení, TCP port {client_port}\n\n"
-            "Platí v soukromé i veřejné síti. Dashboard pravidlo nepotřebuje, běží jen na tomhle počítači. "
-            "Windows si řekne o práva správce.",
+            worded("launcher.firewall.allow_ask", relay=relay_port, client=client_port),
             parent=self,
         ):
             return
@@ -1219,9 +1728,7 @@ class LauncherApp(tk.Tk):
         if state.blocking:
             answer = messagebox.askyesnocancel(
                 "Windows Firewall",
-                "Windows teď příchozí spojení pro Python blokuje jiným pravidlem a to má přednost. "
-                "Ostatní hráči se k tvojí relay nemusí připojit.\n\n"
-                "Vypnout i tohle blokování? Ostatní porty Pythonu tím SDK nepovolí.",
+                worded("launcher.firewall.unblock_ask"),
                 parent=self,
             )
             if answer is None:
@@ -1230,21 +1737,21 @@ class LauncherApp(tk.Tk):
                 unblock = state.blocking
         self._run_bg(
             lambda: allow_multiplayer(relay_port, client_port, unblock=unblock, window=window),
-            "Hotovo.",
+            worded("launcher.done"),
         )
 
     def _launch_game(self) -> None:
         if find_shipping_pid() is not None:
             self.launch_btn.configure(state="disabled")
-            self.status_var.set("Hra už běží.")
+            self.status_var.set(worded("launcher.game.already"))
             return
         try:
             target = launch_game()
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Hra", str(exc), parent=self)
+            messagebox.showerror(worded("launcher.game.title"), str(exc), parent=self)
             self.status_var.set(str(exc))
             return
-        self.status_var.set(f"Spouštím hru: {target}")
+        self.status_var.set(worded("launcher.game.starting", program=target))
 
     def _server_kwargs(self) -> dict:
         return {
@@ -1254,8 +1761,9 @@ class LauncherApp(tk.Tk):
             "demo": self.demo_var.get(),
             "name": self.name_var.get(),
             "start_relay": False,
-            "relay_host": parse_host(self.client_host_var.get(), "Adresa relay"),
+            "relay_host": parse_host(self.client_host_var.get()),
             "relay_port": parse_http_port(self.client_port_var.get()),
+            "relay_password": self.client_password_var.get()[:MAX_PASSWORD],
         }
 
     def _toggle_relay(self) -> None:
@@ -1311,19 +1819,25 @@ class LauncherApp(tk.Tk):
 
         def text(label: str, request: str, room: int) -> str:
             name = asked.get(request)
-            return f"{label} (prosí {name if len(name) <= room else name[:room - 1] + '…'})" if name else label
+            return worded("launcher.asked", label=label, name=name if len(name) <= room else name[:room - 1] + "…") if name else label
 
-        self.tunnel_lights_check.configure(text=text("Rozsvítit tunely", LIGHTS, 9))
-        self.wash_btn.configure(text=text("Umýt graffiti", GRAFFITI, 16) if GRAFFITI in asked else "Umýt místnost od graffiti")
+        self.tunnel_lights_check.configure(text=text(worded("rule.tunnel_lights"), LIGHTS, 9))
+        self.wash_btn.configure(text=text(worded("launcher.wash_short"), GRAFFITI, 16) if GRAFFITI in asked else worded("launcher.wash"))
+
+    def _show_players(self) -> None:
+        if self._players_window is not None and self._players_window.winfo_exists():
+            self._players_window.lift()
+            return
+        self._players_window = PlayersWindow(self, self.runtime)
 
     def _wash_graffiti(self) -> None:
         if self.runtime.relay_running and self.runtime.relay is not None:
             count = self.runtime.relay.wash_graffiti()
-            self.status_var.set(f"Místnost je umytá, zmizelo graffiti: {count}." if count else "V místnosti žádné graffiti není.")
+            self.status_var.set(worded("launcher.washed", number=count) if count else worded("launcher.nothing_to_wash"))
 
     def _start_relay(self) -> None:
         try:
-            host = parse_host(self.relay_bind_var.get(), "Adresa relay")
+            host = parse_host(self.relay_bind_var.get())
             port = parse_http_port(self.relay_port_var.get())
             self.runtime.start_relay(
                 host,
@@ -1337,19 +1851,22 @@ class LauncherApp(tk.Tk):
                 radio_actions=self.radio_actions_var.get(),
                 buy_equipment=self.buy_equipment_var.get(),
                 notices=self._selected_notices(),
+                room_name=self.room_name_var.get(),
+                room_password=self.room_password_var.get()[:MAX_PASSWORD],
+                max_players=parse_limit(self.room_limit_var.get()),
             )
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Multiplayer relay", str(exc), parent=self)
+            messagebox.showerror(worded("launcher.relay.title"), str(exc), parent=self)
             self.status_var.set(str(exc))
             return
-        self.status_var.set(f"Multiplayer relay běží na {host}:{port}.")
+        self.status_var.set(worded("launcher.relay.runs", address=f"{host}:{port}"))
 
     def _stop_relay(self) -> None:
         if not self.runtime.relay_running:
-            self.status_var.set("Multiplayer relay tohoto okna neběží.")
+            self.status_var.set(worded("launcher.relay.not_here"))
             return
         self.runtime.stop_relay()
-        self.status_var.set("Multiplayer relay je vypnutá.")
+        self.status_var.set(worded("launcher.relay.stopped"))
 
     def _toggle_client(self) -> None:
         if self.mp_var.get():
@@ -1358,35 +1875,35 @@ class LauncherApp(tk.Tk):
             self._connect_client()
         self._sync_controls()
 
-    def _client_refused(self, reason: str) -> None:
+    def _client_refused(self, reason: str, code: str | None = None) -> None:
         """Opens the fields for a correction, the webserver goes on alone."""
         self._disconnect_client()
-        self._client_was_refused = True
+        self._refused_note = worded(f"launcher.refused.{code if code in REFUSALS else 'other'}")
         # Not from here: the window would wait for the answer.
-        self.after(0, lambda: messagebox.showerror("Multiplayer klient", reason, parent=self))
+        self.after(0, lambda: messagebox.showerror(worded("launcher.client.title"), reason, parent=self))
 
     def _connect_client(self) -> None:
-        self._client_was_refused = False
+        self._refused_note = ""
         self.mp_var.set(True)
         started = self._reload_server() if self.runtime.running else self._start_server()
         if not started:
             self.mp_var.set(False)  # leaves the address open for a correction
             return
         self.status_var.set(
-            f"Klient se připojuje k {self.client_host_var.get().strip()}:{self.client_port_var.get().strip()}."
+            worded("launcher.client.connecting", address=self._relay_address())
         )
 
     def _disconnect_client(self) -> None:
         if not self.mp_var.get():
-            self.status_var.set("Klient tohoto okna není připojený.")
+            self.status_var.set(worded("launcher.client.not_here"))
             return
         self.mp_var.set(False)
         if self.runtime.running:
             self._reload_server()
             if self.runtime.running:
-                self.status_var.set("Klient je odpojený.")
+                self.status_var.set(worded("launcher.client.disconnected"))
             return
-        self.status_var.set("Klient je odpojený.")
+        self.status_var.set(worded("launcher.client.disconnected"))
 
     def _toggle_server(self) -> None:
         if self.runtime.running:
@@ -1399,19 +1916,23 @@ class LauncherApp(tk.Tk):
         try:
             kind = self.runtime.start(**self._server_kwargs())
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
+            messagebox.showerror(worded("launcher.server.title"), str(exc), parent=self)
             self.status_var.set(str(exc))
             return False
-        self.status_var.set(f"Telemetrický webserver běží na {self.runtime.dashboard_url}, zdroj {kind}.")
+        self.status_var.set(worded("launcher.server.started", address=self.runtime.dashboard_url, source=kind))
         return True
 
     def _reload_server(self) -> bool:
         try:
             kwargs = self._server_kwargs()
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
+            messagebox.showerror(worded("launcher.server.title"), str(exc), parent=self)
             self.status_var.set(str(exc))
             return False
+        if self.runtime.in_steam_room and (kwargs["multiplayer"] or kwargs["demo"]):
+            messagebox.showerror("Multiplayer", worded("runtime.in_room"), parent=self)
+            self.status_var.set(worded("runtime.in_room"))
+            return False  # the webserver goes on
         if self.runtime.running:
             self.runtime.stop()
             time.sleep(0.15)
@@ -1420,31 +1941,31 @@ class LauncherApp(tk.Tk):
             try:
                 kind = self.runtime.start(**kwargs)
                 self.status_var.set(
-                    f"Telemetrický webserver znovu načten na {self.runtime.dashboard_url}, zdroj {kind}."
+                    worded("launcher.server.reloaded", address=self.runtime.dashboard_url, source=kind)
                 )
                 return True
             except Exception as exc:  # noqa: BLE001
                 last_error = exc
                 time.sleep(0.1)
-        messagebox.showerror("Telemetrický webserver", str(last_error), parent=self)
+        messagebox.showerror(worded("launcher.server.title"), str(last_error), parent=self)
         self.status_var.set(str(last_error))
         self.mp_var.set(False)  # the client ran inside the webserver
         return False
 
     def _stop_server(self) -> None:
         if not self.runtime.running:
-            self.status_var.set("Telemetrický webserver tohoto okna neběží.")
+            self.status_var.set(worded("launcher.server.not_here"))
             return
         self.runtime.stop()
         self.mp_var.set(False)
-        self.status_var.set("Telemetrický webserver je vypnutý.")
+        self.status_var.set(worded("launcher.server.stopped"))
 
     def _open_browser(self) -> None:
         url = self._dashboard_url()
         try:
             port = self.runtime.port if self.runtime.running else self._selected_port()
         except RuntimeError as exc:
-            messagebox.showerror("Telemetrický webserver", str(exc), parent=self)
+            messagebox.showerror(worded("launcher.server.title"), str(exc), parent=self)
             self.status_var.set(str(exc))
             return
         if not self.runtime.running and not port_open(DEFAULT_HTTP_HOST, port):
@@ -1454,9 +1975,15 @@ class LauncherApp(tk.Tk):
                 return
             url = self.runtime.dashboard_url
         webbrowser.open(url)
-        self.status_var.set(f"Otevírám {url}")
+        self.status_var.set(worded("launcher.opening", address=url))
 
     def _on_close(self) -> None:
+        if self._background and find_shipping_pid() is not None:
+            self.withdraw()  # its menu needs the SDK
+            return
+        self._end()
+
+    def _end(self) -> None:
         self._save_preferences()
         if self.runtime.running:
             self.runtime.stop()
@@ -1465,13 +1992,44 @@ class LauncherApp(tk.Tk):
         self.destroy()
 
     def destroy(self) -> None:
+        if self._menu_after_id is not None:
+            self.after_cancel(self._menu_after_id)
+            self._menu_after_id = None
         self.runtime.show_launcher(False)
+        self.sdk_menu.close()
         super().destroy()
 
 
-def run_launcher() -> int:
-    app = LauncherApp()
-    app.mainloop()
+def _open_installed(arguments: list[str]) -> bool:
+    """An unpacked release only installs: what is installed already goes on from its own folder."""
+    try:
+        if place.is_release() and place.read_current().get("version") is not None:
+            if not place.hand_over(arguments):
+                place.install_self()
+                return place.hand_over(arguments)
+            return True
+    except Exception as exc:  # noqa: BLE001
+        print(f"Installed SDK was not used: {exc}", file=sys.stderr)
+    return False
+
+
+def run_launcher(arguments: list[str] | None = None) -> int:
+    arguments = list(arguments or [])
+    background, after_update = place.BACKGROUND in arguments, upgrade.AFTER_UPDATE in arguments
+    if _open_installed(arguments) or not after_update and call_running(show=not background):
+        return 0
+    try:
+        place.adopt_store_settings()
+    except OSError:
+        pass  # the player fills them in again
+    calls = Calls()
+    try:
+        app = LauncherApp(background=background, after_update=after_update, calls=calls)
+        if place.is_home():
+            threading.Thread(target=lambda: (place.rename_shortcut(), place.clean_up(), extra.clean_up()), daemon=True).start()
+        app.mainloop()
+    finally:
+        calls.close()
     return 0
 
 

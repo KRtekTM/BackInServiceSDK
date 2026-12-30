@@ -11,6 +11,9 @@ local INTERVAL_MS = 1000
 local CLOSED_SPEED = 1600       -- trains pass a closed station at this speed
 local REBUILD_DISTANCE_CM = 30000
 local next_check, closing, rebuilding, station_ids
+-- What the room plays with, and on which map. It outlives a change of the world:
+-- who becomes the administrator while loading must not bring events of their own.
+local room_list, room_level
 
 function events.reset()
     next_check, closing, rebuilding, station_ids = 0, {}, {}, {}
@@ -49,6 +52,17 @@ end
 local function game_instance(world)
     return ue.result(ue.object("/Script/Engine.Default__GameplayStatics"), "GetGameInstance", world)
 end
+
+-- Until this player chooses for the room themselves, its events stay in force.
+function events.follow(state)
+    if type(state) ~= "table" or type(state.world_id) ~= "string" then return end
+    room_list, room_level = type(state.events) == "table" and state.events or nil, state.world_id
+end
+
+function events.choose() room_list, room_level = nil, nil end
+
+-- For an administrator: the events of the room they took over on this map.
+function events.inherited(level) return room_level == level and room_list and {events = room_list} or nil end
 
 function events.read(world)
     return names(ue.get(game_instance(world), PROPERTY))

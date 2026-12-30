@@ -2,7 +2,9 @@
 
 The game shows the prepared messages this module words and reports what its
 player sent. The relay passes it on to everybody in the room, on foot too. What
-a player asks for is confirmed by the dispatcher and then done. Where the room
+a player asks for is confirmed by the dispatcher and then done. A prepared message goes
+by its mark, which is also the name of its recording, and everybody reads it in their own
+language; the Czech sentence goes along for older versions. The recordings are Czech. Where the room
 does not allow that, its administrator is asked in the game first, and whoever
 runs the relay sees the request in the launcher.
 """
@@ -14,8 +16,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from .brno import in_brno
+from .i18n import LANGUAGES, SOURCE, language, text as worded
 from .model import TelemetrySnapshot
-from .notices import STATION_CM, clean_text, station_at
+from .notices import MAX_SHOWN, STOPPED_KMH, clean_text, in_game, station_at, stations, wording
 from .sounds import recording
 
 LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
@@ -23,73 +27,87 @@ LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 # The game itself makes the player wait a little longer.
 SEND_GAP_S = 2.0
 REQUEST_S = 600.0
-SENT = 4
+SENT = 5
 HANDSET_DIR = Path(__file__).with_name("static") / "handset"
 VOICES_DIR = Path(__file__).with_name("static") / "radio"
+# The dispatcher and the answer of the driver. They say the Czech texts "game.depot.missed" and "game.depot.reply".
+DEPOT_VOICES = {"voice": "missed.wav", "reply": "reply.wav"}
+DEPOT_DIR = Path(__file__).with_name("static") / "depot"
 
 
-def handset_pictures() -> dict[str, str]:
-    """What the game dresses the hand-held radio in."""
+def handset_pictures(brno: bool = False) -> dict[str, str]:
+    """What the game dresses the hand-held radio in; Brno has a channel of its own."""
     return {key: (HANDSET_DIR / name).resolve().as_posix() for key, name in (
-        ("base", "handset.png"), ("normal", "handset_normal.png"), ("orm", "handset_orm.png"), ("screen", "screen.png"))}
+        ("base", "handset.png"), ("normal", "handset_normal.png"), ("orm", "handset_orm.png"), ("screen", "screen_brno.png" if brno else "screen.png"))}
 
 
-# Every prepared message and its recording in static/radio. The recordings say
-# exactly this, so a changed text needs a new one.
-MESSAGES = {
-    "lights_on": "Prosím o rozsvícení světel v tunelech.",
-    "lights_off": "Prosím o zhasnutí světel v tunelech.",
-    "graffiti": "Prosím o umytí graffiti.",
-    "fireworks": "Přijďte na ohňostroj do depa Hostivař!",
-    "ride": "Kdo se chce svézt, ať nastoupí, za chvíli odjíždím.",
-    "ahead": "Stojím na trati, jeďte za mnou opatrně.",
-    "clear": "Uvolněte prosím kolej, potřebuju projet.",
-    "thanks": "Díky a šťastnou cestu!",
-}
-# What the dispatcher answers before the thing is done.
-DISPATCHER = "Dispečerka"
-ANSWERS = {
-    "lights_on": "Dispečink, rozumím, provedu. Rozsvěcuji světla v tunelech.",
-    "lights_off": "Dispečink, rozumím, provedu. Zhasínám světla v tunelech.",
-    "graffiti": "Dispečink, rozumím, provedu. Posílám do tunelů úklidovou četu.",
-}
-REFUSAL = "Dispečink, rozumím, ale teď to bohužel nejde. Žádost zamítám."
-# What the administrator of the room is asked, in the words after "Hráč Eva prosí o".
-ASKS = {
-    "lights_on": "rozsvícení světel v tunelech",
-    "lights_off": "zhasnutí světel v tunelech",
-    "graffiti": "umytí graffiti",
-}
+# The marks of the prepared messages. The recordings in static/radio say exactly the
+# Czech texts under "radio." in the locales, so a changed text needs a new one.
+_NAMES = ("lights_on", "lights_off", "graffiti", "fireworks", "ride", "ahead", "clear", "thanks")
+# The hand-held radio does not reach from Brno to Prague and back. Who is there hears
+# only the others there, no dispatcher, and has these messages instead.
+_BRNO_NAMES = ("brno_here", "brno_dispatcher", "brno_metro", "brno_horse", "brno_clock", "brno_tram", "brno_thirst", "brno_thanks")
+# What the players can ask the dispatcher for. She answers before the thing is done.
+ORDERS = ("lights_on", "lights_off", "graffiti")
 ASK_S = 60.0  # no answer is a refusal
 # How long after a request she answers and after the answer it is done, on top of
 # the time both take to say. Every game starts to play them a little later.
 ANSWER_GAP_S, ACT_GAP_S = 0.7, 0.5
 SPOKEN_S = 3.0  # when the recording is missing
-STATIONS = {
-    "Skalka": "skalka", "Strašnická": "strasnicka", "Želivského": "zelivskeho", "Flora": "flora",
-    "Jiřího z Poděbrad": "jiriho_z_podebrad", "Náměstí Míru": "namesti_miru", "Muzeum": "muzeum", "Můstek": "mustek",
-    "Staroměstská": "staromestska", "Malostranská": "malostranska", "Hradčanská": "hradcanska", "Dejvická": "dejvicka",
-}
 
 
-def _waiting_at(station: str) -> str:
-    return f"Čekám ve stanici {station}."
+@lru_cache(maxsize=1)
+def marks() -> frozenset[str]:
+    """Every mark that may come from the network."""
+    return frozenset((*_NAMES, *_BRNO_NAMES, "answer_no", *(f"answer_{order}" for order in ORDERS),
+                      *(f"station_{name}" for name in stations().values())))
 
 
-def presets(lit: bool, station: str | None) -> list[str]:
-    """The prepared messages in the order of their numbers; "" cannot be sent now."""
-    names = ["lights_off" if lit else "lights_on", "graffiti", "fireworks", None, "ride", "ahead", "clear", "thanks"]
-    return [MESSAGES[name] if name else _waiting_at(station) if station else "" for name in names]
+def message_text(mark: str, lang: str) -> str:
+    """A prepared message in this language."""
+    if mark.startswith("station_"):
+        name = next(name for name, own in stations().items() if own == mark.removeprefix("station_"))
+        return wording("radio.waiting", lang, {"station": name})
+    return worded(f"radio.{mark}", lang)
+
+
+@lru_cache(maxsize=None)
+def _marks_by_text(lang: str) -> dict[str, str]:
+    return {message_text(mark, lang): mark for mark in marks()}
+
+
+def mark_of(message: dict[str, Any], languages: tuple[str, ...] = (SOURCE,)) -> str | None:
+    """The mark of a prepared message; an older version sends only its Czech text."""
+    mark, text = message.get("mark"), clean_text(message.get("text"))
+    if isinstance(mark, str) and mark in marks():
+        return mark
+    return next((found for lang in languages if (found := _marks_by_text(lang).get(text))), None)
+
+
+MESSAGES = {name: message_text(name, SOURCE) for name in _NAMES}
+ANSWERS = {order: message_text(f"answer_{order}", SOURCE) for order in ORDERS}
+REFUSAL = message_text("answer_no", SOURCE)
+DISPATCHER = worded("radio.dispatcher", SOURCE)
+
+
+def offers(lit: bool, station: str | None, brno: bool = False) -> list[str]:
+    """The marks of the prepared messages in the order of their numbers; "" cannot be sent now."""
+    if brno:
+        return list(_BRNO_NAMES)
+    waiting = f"station_{stations()[station]}" if station in stations() else ""
+    return ["lights_off" if lit else "lights_on", "graffiti", "fireworks", waiting, "ride", "ahead", "clear", "thanks"]
+
+
+def presets(lit: bool, station: str | None, brno: bool = False, lang: str = SOURCE) -> list[str]:
+    """The same messages as the player reads them."""
+    return [message_text(mark, lang) if mark else "" for mark in offers(lit, station, brno)]
 
 
 @lru_cache(maxsize=1)
 def voices() -> dict[str, dict[str, object]]:
-    """The recordings by the text they say. The game knows a sound by its length."""
-    files = {text: name for name, text in MESSAGES.items()}
-    files.update({text: f"answer_{name}" for name, text in ANSWERS.items()} | {REFUSAL: "answer_no"})
-    files.update({_waiting_at(station): f"station_{name}" for station, name in STATIONS.items()})
-    found = ((text, recording(VOICES_DIR / f"{name}.wav")) for text, name in files.items())
-    return {text: spec for text, spec in found if spec}
+    """The recordings by the mark of what they say. The game knows a sound by its length."""
+    found = ((mark, recording(VOICES_DIR / f"{mark}.wav")) for mark in sorted(marks()))
+    return {mark: spec for mark, spec in found if spec}
 
 
 def beep() -> dict[str, object] | None:
@@ -97,20 +115,37 @@ def beep() -> dict[str, object] | None:
     return recording(VOICES_DIR / "beep.wav")
 
 
+def tones() -> dict[str, dict[str, object]]:
+    """The beeps when somebody starts to speak and when they let the key go."""
+    return {name: spec for name in ("start", "finish") if (spec := recording(VOICES_DIR / f"key_{name}.wav"))}
+
+
+def depot_call() -> dict[str, object]:
+    """What the dispatcher tells the one driver who missed the time to leave the depot, and the answer.
+
+    They have no mark, so nobody can send them to the room. See ghost_depot.lua.
+    """
+    return {"tones": tones(), **{key: spec for key, name in DEPOT_VOICES.items() if (spec := recording(DEPOT_DIR / name))}}
+
+
 def _request(order: str) -> str:
     return GRAFFITI if order == "graffiti" else LIGHTS
 
 
-def _spoken_s(text: str) -> float:
-    return float(voices().get(text, {}).get("seconds", SPOKEN_S))
+def _spoken_s(mark: str | None) -> float:
+    return float(voices().get(mark, {}).get("seconds", SPOKEN_S))
 
 
 # Which of them the administrator of the relay can fulfil, by number.
 REQUESTS = {1: LIGHTS, 2: GRAFFITI}
 
 
+# From the middle of a station: a platform is 100 m long, and on foot there is a hall behind it.
+PLATFORM_CM, HALL_CM = 6000, 9000
+
+
 def station_of(snapshot: TelemetrySnapshot) -> str | None:
-    """The station the player walks in, or the one the driven train is in."""
+    """The station the player walks in, or the one the driven train stands in."""
     avatar = snapshot.player_avatar
     on_foot = avatar is not None and avatar.mode == "onfoot"
     point = avatar.position if on_foot else snapshot.train.render_position
@@ -119,7 +154,15 @@ def station_of(snapshot: TelemetrySnapshot) -> str | None:
     if point.x is None or point.y is None:
         return None
     nearest = station_at(point.x, point.y)
-    return nearest[0] if nearest and nearest[1] <= STATION_CM else None
+    speed = snapshot.train.speed
+    if not on_foot and (speed is None or abs(speed) >= STOPPED_KMH):
+        return None
+    return nearest[0] if nearest and nearest[1] <= (HALL_CM if on_foot else PLATFORM_CM) else None
+
+
+def is_in_brno(snapshot: TelemetrySnapshot) -> bool:
+    avatar = snapshot.player_avatar
+    return avatar is not None and avatar.mode == "onfoot" and in_brno(avatar.position.x, avatar.position.y)
 
 
 class RadioWatcher:
@@ -133,39 +176,62 @@ class RadioWatcher:
             return []
         said = [item for item in snapshot.radio if type(item.get("id")) is int]
         known = self._last
+        if known is None and not said and not in_game(snapshot):
+            return []  # the main menu tells nothing, also about what was said before
         self._last = max([item["id"] for item in said] + [known or 0])
         if known is None:
             return []  # said before this session began
         return [{"ask": item["ask"], "yes": item.get("yes")} if "ask" in item
-                else {"text": item.get("text"), "preset": item.get("preset")} for item in said if item["id"] > known]
+                else self._said(item) for item in said if item["id"] > known]
+
+    @staticmethod
+    def _said(item: dict[str, Any]) -> dict[str, Any]:
+        """The player reads a prepared message in the language of the game, the room gets it in Czech."""
+        said = {"text": item.get("text"), "preset": item.get("preset")}
+        # Scripts of an older version know no marks, only the number of the message.
+        mark = mark_of(item, LANGUAGES) if item.get("mark") or type(item.get("preset")) is int else None
+        return {**said, "text": message_text(mark, SOURCE), "mark": mark} if mark else said
 
 
 def ask_text(ask: object) -> dict[str, Any] | None:
     """The question for the game of the administrator."""
-    if not isinstance(ask, dict) or type(ask.get("id")) is not int or ask.get("order") not in ASKS:
+    if not isinstance(ask, dict) or type(ask.get("id")) is not int or ask.get("order") not in ORDERS:
         return None
     name = clean_text(ask.get("name"))
-    return {"id": ask["id"], "text": f"Hráč {name} prosí vysílačkou o {ASKS[ask['order']]}."} if name else None
+    return {"id": ask["id"], "text": clean_text(worded(f"radio.ask.{ask['order']}", language(), name=name), MAX_SHOWN)} if name else None
+
+
+BRNO = "B"  # the channel; a message from Prague has none
 
 
 class RadioLog:
     """The latest messages, numbered for the game, which shows each one once."""
 
     def __init__(self) -> None:
-        self._items: deque[dict[str, Any]] = deque(maxlen=SENT)
+        self._items: dict[bool, deque[dict[str, Any]]] = {brno: deque(maxlen=SENT) for brno in (False, True)}
         self._last_id = 0
 
     def add(self, message: dict[str, Any], own_id: str | None, wall_ms: int) -> None:
-        text, name = clean_text(message.get("text")), clean_text(message.get("name"))
+        mark, name = mark_of(message), clean_text(message.get("name"))
+        text = message_text(mark, SOURCE) if mark else clean_text(message.get("text"))
         if text and name:
             self._last_id = max(self._last_id + 1, wall_ms)
-            item = {"id": self._last_id, "name": name, "text": text, "own": message.get("player_id") == own_id}
-            if voice := voices().get(text):
+            item = {"id": self._last_id, "name": name, "text": text, "own": message.get("player_id") == own_id,
+                    "mark": mark, "dispatcher": message.get("player_id") == "" and mark is not None and mark.startswith("answer_")}
+            # When it was said by the clock of the room; an older SDK does not tell.
+            clock = message.get("game_time_sec")
+            if type(clock) in (int, float) and 0 <= clock < 86400:
+                item["time"] = f"{int(clock) // 3600}:{int(clock) // 60 % 60:02d}"
+            if voice := voices().get(mark):
                 item["voice"] = voice
-            self._items.append(item)
+            self._items[message.get("channel") == BRNO].append(item)
 
-    def latest(self) -> list[dict[str, Any]]:
-        return list(self._items)
+    def latest(self, brno: bool = False) -> list[dict[str, Any]]:
+        """Those of the channel the player is on: Brno and Prague never mix, not even among the older ones."""
+        lang = language()
+        return [{**{key: value for key, value in item.items() if key not in ("mark", "dispatcher")},
+                 **({"text": message_text(item["mark"], lang)} if item["mark"] else {}),
+                 **({"name": worded("radio.dispatcher", lang)} if item["dispatcher"] else {})} for item in self._items[brno]]
 
 
 class RadioDesk:
@@ -179,29 +245,31 @@ class RadioDesk:
         self._last_ask = 0
 
     def say(self, player_id: str, name: str, message: dict[str, Any], now: float,
-            chat: bool = True, actions: bool = False) -> dict[str, Any] | None:
+            chat: bool = True, actions: bool = False, brno: bool = False) -> dict[str, Any] | None:
         """What everybody hears, or nothing. Without the chat only the requests go through.
 
-        ``actions`` says that this player needs no permission.
+        ``actions`` says that this player needs no permission, ``brno`` that no dispatcher hears them.
         """
-        text = clean_text(message.get("text"))
-        order = next((key for key in ANSWERS if MESSAGES[key] == text), None)
+        mark = mark_of(message)
+        # What the mark says counts, whatever sentence came with it.
+        text = message_text(mark, SOURCE) if mark else clean_text(message.get("text"))
+        order = mark if mark in ORDERS and not brno else None
         if not text or not (chat or order and actions) or now - self._sent.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
             return None
         self._sent[player_id] = now
         if order and actions:
-            self._answer(order, name, now + _spoken_s(text))
+            self._answer(order, name, now + _spoken_s(mark))
         elif order:
             self._requests[_request(order)] = (name, now)
             if not any(order == item["order"] and item.get("yes", True) for item in [*self._asks, *self._orders]):
                 self._last_ask += 1
-                asked_at = now + _spoken_s(text)
+                asked_at = now + _spoken_s(mark)
                 self._asks.append({"id": self._last_ask, "order": order, "player_id": player_id, "name": name,
                                    "from": asked_at, "until": asked_at + ASK_S})
-        elif type(preset := message.get("preset")) is int and preset in REQUESTS:
+        elif not brno and type(preset := message.get("preset")) is int and preset in REQUESTS:
             # Another version of the SDK words it differently: only the launcher shows it.
             self._requests[REQUESTS[preset]] = (name, now)
-        return {"player_id": player_id, "name": name, "text": text}
+        return {"player_id": player_id, "name": name, "text": text, **({"mark": mark} if mark else {})}
 
     def _answer(self, order: str, name: str, after: float, yes: bool = True) -> None:
         # The same thing asked for twice is done once.
@@ -209,9 +277,9 @@ class RadioDesk:
             return
         # She speaks to one player after another.
         start = max([after, *(item["act_at"] for item in self._orders)]) + ANSWER_GAP_S
-        text = ANSWERS[order] if yes else REFUSAL
-        self._orders.append({"order": order, "name": name, "yes": yes, "text": text, "answer_at": start,
-                             "answered": False, "act_at": start + _spoken_s(text) + ACT_GAP_S})
+        mark = f"answer_{order}" if yes else "answer_no"
+        self._orders.append({"order": order, "name": name, "yes": yes, "mark": mark, "answer_at": start,
+                             "answered": False, "act_at": start + _spoken_s(mark) + ACT_GAP_S})
 
     def ask(self, now: float) -> dict[str, Any] | None:
         """What the administrator of the room is asked now."""
@@ -236,7 +304,7 @@ class RadioDesk:
         for item in self._orders:
             if not item["answered"] and now >= item["answer_at"]:
                 item["answered"] = True
-                answers.append({"player_id": "", "name": DISPATCHER, "text": item["text"]})
+                answers.append({"player_id": "", "name": DISPATCHER, "text": message_text(item["mark"], SOURCE), "mark": item["mark"]})
         while self._orders and now >= self._orders[0]["act_at"]:
             item = self._orders.popleft()
             if item["yes"]:

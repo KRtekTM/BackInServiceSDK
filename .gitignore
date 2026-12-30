@@ -6,6 +6,8 @@ venv/
 dist/
 build/
 release/
+release-data/
+release-podepsat/
 *.egg-info/
 _analysis/classes/
 telemetry.json

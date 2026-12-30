@@ -1,4 +1,5 @@
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local widget = require("ghost_widget")
 local shop = {}
 
@@ -11,15 +12,11 @@ local shop = {}
 local CLERK, DIALOG = "BP_UE5_clerk_C", "BP_Dialog_V2_C"
 -- The torch costs 500.
 shop.GOODS = {
-    marker = {id = "BisMarker", price = 80, name = "Fix", ask = "Vezmu si fix.", owned = "Jeden fix už přece máte, a ten hned tak nevypíšete.",
-        sold = "Tady je. A po zdech mi s ním nečmárejte!"},
-    can = {id = "BisSpray", price = 200, name = "Sprej", ask = "Vezmu si sprej.", owned = "Sprej už ode mě máte. Kolik toho chcete natírat?",
-        sold = "Prosím. Před použitím důkladně protřepat."},
-    radio = {id = "BisRadio", price = 500, name = "Ruční vysílačka", ask = "Vezmu si vysílačku.", owned = "Vysílačku už máte. S kým byste mluvil tou druhou?",
-        sold = "Tady je, i s baterkami. Ať vás je dobře slyšet."},
+    marker = {id = "BisMarker", price = 80, ask = "game.shop.marker.ask", offer = "game.shop.marker.offer", owned = "game.shop.marker.owned", sold = "game.shop.marker.sold"},
+    can = {id = "BisSpray", price = 200, ask = "game.shop.can.ask", offer = "game.shop.can.offer", owned = "game.shop.can.owned", sold = "game.shop.can.sold"},
+    radio = {id = "BisRadio", price = 500, ask = "game.shop.radio.ask", offer = "game.shop.radio.offer", owned = "game.shop.radio.owned", sold = "game.shop.radio.sold"},
 }
 local ORDER = {"marker", "can", "radio"}
-local WHERE = "Fix, sprej a ruční vysílačku si můžeš koupit v obchodě ve vestibulu stanice Dejvická."
 local TELL_MS, ASK_MS, FIND_MS = 6000, 1000, 2000
 local LANGUAGES = 6
 -- The names of the fields of the game's structures.
@@ -55,27 +52,28 @@ function shop.missing(now) tell_until = now + TELL_MS end
 
 -- What the shop assistant says and what the player can answer: at most three things.
 function shop.branches()
-    local bye = {"Nic, nashledanou."}
+    local bye = {lang.text("game.shop.bye")}
     local offer = {}
-    for index, what in ipairs(ORDER) do offer[index] = {shop.GOODS[what].ask, "Bis" .. index} end
-    local list = {{MENU, string.format("Něco by se našlo. Fix je za %d Kč, sprej za %d Kč a ruční vysílačka za %d Kč.",
-        shop.GOODS.marker.price, shop.GOODS.can.price, shop.GOODS.radio.price), offer}}
+    for index, what in ipairs(ORDER) do offer[index] = {lang.text(shop.GOODS[what].ask), "Bis" .. index} end
+    local list = {{MENU, lang.text("game.shop.menu", 
+        {marker = shop.GOODS.marker.price, can = shop.GOODS.can.price, radio = shop.GOODS.radio.price}), offer}}
     for index, what in ipairs(ORDER) do
         local goods, branch = shop.GOODS[what], "Bis" .. index
         local function add(suffix, text, answers, command) list[#list + 1] = {branch .. suffix, text, answers, command} end
         add("", "if", {{"true", branch .. "Owned"}, {"false", branch .. "Offer"}}, "ItemCheck " .. goods.id .. " 1")
-        add("Owned", goods.owned, {{"Tak něco jiného.", MENU}, bye})
-        add("Offer", goods.name .. " bude za " .. goods.price .. " Kč.", {{"Dobře, beru.", branch .. "Pay"}, {"Radši něco jiného.", MENU}, bye})
+        add("Owned", lang.text(goods.owned), {{lang.text("game.shop.other"), MENU}, bye})
+        add("Offer", lang.text(goods.offer, {price = goods.price}), {{lang.text("game.shop.take"), branch .. "Pay"}, {lang.text("game.shop.rather_other"), MENU}, bye})
         add("Pay", "if", {{"true", branch .. "Sold"}, {"false", branch .. "Poor"}}, "MoneyCheck " .. goods.price)
-        add("Sold", goods.sold, {{"Vezmu si ještě něco.", MENU}, {"Díky, nashledanou."}}, "ItemAdd " .. goods.id .. " 1;MoneyRemove " .. goods.price)
-        add("Poor", "Tak kde jsou ty peníze?", {{"Tak něco levnějšího.", MENU}, {"Aha, já vlastně ani tolik nemám, tak nic."}})
+        add("Sold", lang.text(goods.sold), {{lang.text("game.shop.more"), MENU}, {lang.text("game.shop.thanks")}}, "ItemAdd " .. goods.id .. " 1;MoneyRemove " .. goods.price)
+        add("Poor", lang.text("game.shop.poor"), {{lang.text("game.shop.cheaper"), MENU}, {lang.text("game.shop.cannot")}})
     end
     return list
 end
 
 local function word(value) return ue.result(value, "ToString") end
 
--- Every language of the game gets the Czech text, as everywhere in the SDK.
+-- The conversation is made anew each time, so every place for a language gets the one
+-- that is played now.
 local function put(option, text, command, call)
     for index = 1, LANGUAGES do option[TEXT][index] = text end
     option[COMMAND] = FName(command or "None")
@@ -104,7 +102,7 @@ local function extend(dialog)
         end
     end
     dialogs[first][PLAYER][answers + 1] = {}
-    put(dialogs[first][PLAYER][answers + 1], "Nemáte fix, sprej nebo vysílačku?", nil, MENU)
+    put(dialogs[first][PLAYER][answers + 1], lang.text("game.shop.question"), nil, MENU)
     return true
 end
 
@@ -139,7 +137,7 @@ function shop.tick(world, context, payload, now)
     if selling and ue.valid(pawn) then serve(pawn, now) end
     if selling and now < tell_until then
         if not widget.valid(message) then
-            message = widget.create(world, WHERE, {size = 20, order = 100, front = true, centered = true, anchor = {X = 0.5, Y = 0.7}, alignment = {X = 0.5, Y = 0.5}})
+            message = widget.create(world, lang.text("game.shop.where"), {size = 20, order = 100, front = true, centered = true, anchor = {X = 0.5, Y = 0.7}, alignment = {X = 0.5, Y = 0.5}})
         end
     elseif message then
         widget.remove(message)

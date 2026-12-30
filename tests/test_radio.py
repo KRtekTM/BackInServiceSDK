@@ -3,10 +3,11 @@ from pathlib import Path
 
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, Vec3
-from bis_telemetry.mp import MpClient, MpRelay
+from bis_telemetry.mp import MpClient, MpRelay, extract_local_state
 from bis_telemetry.notices import load_map
-from bis_telemetry.radio import ACT_GAP_S, ANSWER_GAP_S, ANSWERS, ASK_S, DISPATCHER, MESSAGES, REFUSAL, VOICES_DIR, RadioDesk, RadioLog, RadioWatcher, ask_text, beep, handset_pictures, presets, station_of, voices
+from bis_telemetry.radio import ACT_GAP_S, ANSWER_GAP_S, ANSWERS, ASK_S, DISPATCHER, MESSAGES, REFUSAL, VOICES_DIR, RadioDesk, tones, RadioLog, RadioWatcher, ask_text, beep, handset_pictures, message_text, offers, presets, station_of, voices
 from bis_telemetry.sounds import recording
+from bis_telemetry.wire import StatePacker, expand_state
 
 
 def _wait_for(condition) -> bool:
@@ -26,7 +27,13 @@ def test_prepared_messages_follow_the_room_and_the_station() -> None:
     snapshot = mock_snapshot()
     snapshot.player_avatar.mode = "driving"
     snapshot.train.render_position = Vec3(x=-209300.0, y=431000.0, z=12444.0)
+    snapshot.train.speed = 0.0
     assert station_of(snapshot) == "Flora"
+    # Only a train that stands there waits in the station, not one in the tunnel in front of it.
+    snapshot.train.speed = 30.0
+    assert station_of(snapshot) is None
+    snapshot.train.speed, snapshot.train.render_position = 0.0, Vec3(x=-209300.0, y=424000.0, z=12444.0)
+    assert station_of(snapshot) is None
     snapshot.train.render_position = Vec3(x=9e7, y=9e7, z=0.0)
     assert station_of(snapshot) is None
     snapshot.player_avatar.mode, snapshot.player_avatar.position = "onfoot", Vec3(x=-209300.0, y=431000.0, z=12444.0)
@@ -37,6 +44,9 @@ def test_pictures_of_the_handset_are_part_of_the_package() -> None:
     pictures = handset_pictures()
     assert sorted(pictures) == ["base", "normal", "orm", "screen"]
     assert all(Path(path).is_absolute() and Path(path).read_bytes().startswith(b"\x89PNG") for path in pictures.values())
+    brno = handset_pictures(True)
+    assert brno["screen"] != pictures["screen"] and Path(brno["screen"]).read_bytes().startswith(b"\x89PNG")
+    assert {**brno, "screen": pictures["screen"]} == pictures
 
 
 def test_watcher_passes_on_only_what_is_said_during_the_session() -> None:
@@ -47,6 +57,21 @@ def test_watcher_passes_on_only_what_is_said_during_the_session() -> None:
     snapshot.radio = [old, new]
     assert watcher.update(snapshot) == [{"text": "teď", "preset": 2}]
     assert watcher.update(snapshot) == []
+
+
+def test_watcher_does_not_repeat_old_messages_after_the_main_menu() -> None:
+    """In the main menu the game reports nothing at all: that says nothing about what was said before."""
+    watcher = RadioWatcher()
+    old, new = {"id": 7, "text": "dřív"}, {"id": 8, "text": "teď"}
+    for world_id in ("StartMenu", None):
+        assert watcher.update(TelemetrySnapshot.from_dict({"connected": True, "world_id": world_id})) == []
+    game = {"connected": True, "world_id": "Metromap_03_23"}
+    assert watcher.update(TelemetrySnapshot.from_dict({**game, "radio": [old]})) == []
+    assert watcher.update(TelemetrySnapshot.from_dict({**game, "radio": [old, new]})) == [{"text": "teď", "preset": None}]
+    # Whoever has said nothing yet is heard from the first word.
+    silent = RadioWatcher()
+    assert silent.update(TelemetrySnapshot.from_dict(game)) == []
+    assert silent.update(TelemetrySnapshot.from_dict({**game, "radio": [new]})) == [{"text": "teď", "preset": None}]
 
 
 def test_desk_holds_back_a_flood_and_remembers_requests() -> None:
@@ -67,11 +92,11 @@ def test_dispatcher_answers_first_and_then_it_is_done() -> None:
     lights, wash = MESSAGES["lights_on"], MESSAGES["graffiti"]
     assert ask("eva", lights, 0)["text"] == lights and ask("karel", lights, 0.5) and ask("karel", wash, 3)
     assert desk.requests(3) == {}, "nothing is left for the administrator"
-    said = voices()[lights]["seconds"]
+    said = voices()["lights_on"]["seconds"]
     assert desk.due(said) == ([], []), "the player speaks first"
     answers, done = desk.due(said + ANSWER_GAP_S)
     assert [item["text"] for item in answers] == [ANSWERS["lights_on"]] and answers[0]["name"] == DISPATCHER and not done
-    second = said + ANSWER_GAP_S + voices()[ANSWERS["lights_on"]]["seconds"] + ACT_GAP_S
+    second = said + ANSWER_GAP_S + voices()["answer_lights_on"]["seconds"] + ACT_GAP_S
     assert desk.due(second - 0.1) == ([], [])
     assert desk.due(second) == ([], [("lights_on", "Eva")]), "once, although two asked"
     assert [item["text"] for item in desk.due(second + ANSWER_GAP_S)[0]] == [ANSWERS["graffiti"]]
@@ -166,20 +191,65 @@ def test_room_does_what_is_asked_for_by_radio(monkeypatch) -> None:
         relay.stop()
 
 
+def test_everybody_reads_the_radio_in_their_own_language(monkeypatch) -> None:
+    desk, log = RadioDesk(), RadioLog()
+    said = desk.say("a", "Eva", {"text": "Bitte!", "mark": "graffiti", "preset": 2}, 0, actions=True)
+    assert said == {"player_id": "a", "name": "Eva", "text": MESSAGES["graffiti"], "mark": "graffiti"}, "the mark counts, an older version reads Czech"
+    log.add(said, "b", 1000)
+    # An older relay passes on only the Czech sentence, and an older player asks with it.
+    log.add({"player_id": "a", "name": "Eva", "text": "Čekám ve stanici Hradčanská."}, "b", 1000)
+    log.add(desk.due(1000)[0][0], "b", 1000)
+    log.add({"player_id": "c", "name": "Dispečerka", "text": "Ahoj", "mark": "../x"}, "b", 1000)
+    monkeypatch.setenv("BIS_LANGUAGE", "de")
+    items = log.latest()
+    assert [item["text"] for item in items] == ["Bitte die Graffiti entfernen.", "Ich warte an der Station Hradčanská.",
+                                                message_text("answer_graffiti", "de"), "Ahoj"]
+    assert [item["name"] for item in items] == ["Eva", "Eva", "Disponentin", "Dispečerka"]
+    assert [item.get("voice") for item in items] == [voices()["graffiti"], voices()["station_hradcanska"], voices()["answer_graffiti"], None]
+    assert ask_text({"id": 1, "name": "{name}", "order": "graffiti"})["text"].startswith("Spieler {name} bittet")
+    monkeypatch.setenv("BIS_LANGUAGE", "ru")
+    assert log.latest()[1]["text"] == "Жду на станции Градчанска (Hradčanská)."
+    for mark in (["graffiti"], {}, 5, "waiting", "ask.graffiti", "dispatcher", "station_", "x" * 5000):
+        assert desk.say(f"p{mark}", "Eva", {"text": "Ahoj", "mark": mark}, 0) == {"player_id": f"p{mark}", "name": "Eva", "text": "Ahoj"}
+
+
+def test_prepared_message_leaves_the_game_with_its_mark() -> None:
+    watcher = RadioWatcher()
+    snapshot = TelemetrySnapshot.from_dict({"connected": True, "world_id": "Metro", "radio": []})
+    assert watcher.update(snapshot) == []
+    snapshot.radio = [{"id": 1, "text": "Bitte die Graffiti entfernen.", "preset": 2, "mark": "graffiti"},
+                      {"id": 2, "text": "Bitte die Graffiti entfernen.", "preset": 2},   # scripts of an older version
+                      {"id": 3, "text": "Danke und gute Fahrt!"}]                       # written by the player
+    asked = {"text": MESSAGES["graffiti"], "preset": 2, "mark": "graffiti"}
+    assert watcher.update(snapshot) == [asked, asked, {"text": "Danke und gute Fahrt!", "preset": None}]
+
+
 def test_log_numbers_messages_and_knows_the_own_ones() -> None:
     log = RadioLog()
-    for number in range(6):
-        log.add({"player_id": "a", "name": "Eva", "text": str(number)}, "a" if number == 5 else "b", 1000)
+    for number in range(7):
+        log.add({"player_id": "a", "name": "Eva", "text": str(number)}, "a" if number == 6 else "b", 1000)
     items = log.latest()
-    assert [item["text"] for item in items] == ["2", "3", "4", "5"]
+    assert [item["text"] for item in items] == ["2", "3", "4", "5", "6"]
     assert items[-1]["own"] is True and items[0]["own"] is False
-    assert len({item["id"] for item in items}) == 4
+    assert len({item["id"] for item in items}) == 5
+
+
+def test_message_has_the_time_of_the_room_when_it_was_sent() -> None:
+    log = RadioLog()
+    for clock in (45365.5, 300, None, "12:36", True, 86400, float("nan")):
+        log.add({"player_id": "a", "name": "Eva", "text": "Ahoj", "game_time_sec": clock}, "b", 1000)
+    assert [item.get("time") for item in log.latest()] == [None] * 5
+    log.add({"player_id": "a", "name": "Eva", "text": "Ahoj", "game_time_sec": 45365.5}, "b", 1000)
+    log.add({"player_id": "a", "name": "Eva", "text": "Ahoj", "game_time_sec": 300}, "b", 1000)
+    assert [item.get("time") for item in log.latest()][-2:] == ["12:36", "0:05"]
 
 
 def test_every_prepared_message_has_its_recording() -> None:
     stations = {str(station["name"]) for station in load_map()["game_stations"]}
-    said = {text for lit in (False, True) for station in stations for text in presets(lit, station)}
-    assert said | set(ANSWERS.values()) | {REFUSAL} == set(voices()) and len(voices()) + 1 == len(list(VOICES_DIR.glob("*.wav"))) == 25
+    said = {mark for lit in (False, True) for station in stations for mark in offers(lit, station)}
+    spoken = set(voices()) - set(offers(False, None, True))  # those of Brno may have none yet
+    assert said | {f"answer_{order}" for order in ANSWERS} | {"answer_no"} == spoken and len(voices()) + 3 == len(list(VOICES_DIR.glob("*.wav"))) >= 27
+    assert set(tones()) == {"start", "finish"} and all(spec["seconds"] < 0.4 for spec in tones().values())
     assert all(1 < spec["seconds"] < 7 for spec in voices().values()) and 0 < beep()["seconds"] < 1
     # The game tells the sounds apart only by their length.
     package = VOICES_DIR.parent
@@ -190,7 +260,7 @@ def test_every_prepared_message_has_its_recording() -> None:
     log.add({"player_id": "a", "name": "Eva", "text": "Díky a šťastnou cestu!"}, "b", 1000)
     log.add({"player_id": "a", "name": "Eva", "text": "Díky!"}, "b", 1000)
     spoken, written = log.latest()
-    assert spoken["voice"] == voices()["Díky a šťastnou cestu!"] and "voice" not in written
+    assert spoken["voice"] == voices()["thanks"] and "voice" not in written
 
 
 def test_room_hears_the_radio_until_it_is_switched_off() -> None:
@@ -206,6 +276,8 @@ def test_room_hears_the_radio_until_it_is_switched_off() -> None:
         assert _wait_for(lambda: eva.radio() and karel.radio())
         assert [(item["name"], item["text"], item["own"]) for item in karel.radio()] == [("Eva", "Prosím o umytí graffiti.", False)]
         assert eva.radio()[0]["own"] is True
+        assert "time" not in eva.radio()[0]  # nobody has told the time of the room yet
+        assert eva.room_key() == karel.room_key() != ""
         assert relay.radio_requests() == {"graffiti": "Eva"}
         relay.wash_graffiti()
         assert relay.radio_requests() == {}
@@ -218,4 +290,44 @@ def test_room_hears_the_radio_until_it_is_switched_off() -> None:
     finally:
         eva.stop()
         karel.stop()
+        relay.stop()
+
+
+def test_brno_has_its_own_messages_and_no_dispatcher() -> None:
+    there = presets(True, "Flora", True)
+    assert len(there) == 8 == len(set(there)) and not set(there) & set(presets(True, "Flora"))
+    # Nothing there tells the way back.
+    assert not any(word in text.lower() for text in there for word in ("prah", "hříb", "zpátky", "zpět", "hóstib"))
+    desk = RadioDesk()
+    assert desk.say("a", "Eva", {"text": MESSAGES["graffiti"], "preset": 2}, 0, actions=True, brno=True)
+    assert desk.requests(1) == {} and desk.due(100) == ([], [])
+
+
+def test_radio_does_not_reach_from_brno_to_prague() -> None:
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    players = [MpClient("127.0.0.1", relay.port, name.lower(), name) for name in ("Eva", "Karel", "Petr")]
+    try:
+        for player in players:
+            player.start()
+        assert _wait_for(lambda: all(player.connected for player in players))
+        eva, karel, petr = players
+        with relay._lock:
+            for info in relay._clients.values():
+                x = 120000.0 if info.get("player_id") == "karel" else 948100.0
+                snapshot = mock_snapshot()
+                snapshot.player_avatar.mode = "onfoot"
+                snapshot.player_avatar.position = Vec3(x=x, y=-949400.0 if x > 900000 else -150000.0, z=0.0)
+                info["state"] = expand_state(StatePacker().pack(extract_local_state(snapshot, info["player_id"], info["name"])))
+        eva.publish_radio({"text": "Jste tu někdo?"})
+        assert _wait_for(lambda: eva.radio(True) and petr.radio(True))
+        karel.publish_radio({"text": "Prosím o umytí graffiti.", "preset": 2})
+        assert _wait_for(lambda: karel.radio())
+        time.sleep(0.3)
+        assert [item["text"] for item in karel.radio()] == ["Prosím o umytí graffiti."]
+        assert [item["text"] for item in petr.radio(True)] == ["Jste tu někdo?"] and len(eva.radio(True)) == 1
+        assert eva.radio() == petr.radio() == karel.radio(True) == [], "nor among the older messages after a trip"
+    finally:
+        for player in players:
+            player.stop()
         relay.stop()

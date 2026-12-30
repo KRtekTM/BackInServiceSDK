@@ -95,7 +95,8 @@ local function keys(context, pawn, velocity, now)
 end
 
 local function hold(world, camera, look, now, dt)
-    if item and not ue.valid(item.actor) then put_away() end
+    -- In Brno the radio shows another channel, so it is taken out again there.
+    if item and (not ue.valid(item.actor) or item.screen ~= look.screen) then put_away() end
     if not item then
         if not out or now < wait or now < retry then return end
         retry = now + 1000
@@ -107,7 +108,7 @@ local function hold(world, camera, look, now, dt)
             ue.destroy(actor)
             return
         end
-        item, raised, retry = {actor = actor, component = component}, 0, 0
+        item, raised, retry = {actor = actor, component = component, screen = look.screen}, 0, 0
     end
     local before = raised
     raised = math.max(0, math.min(1, raised + (out and dt or -dt) / RAISE_MS))

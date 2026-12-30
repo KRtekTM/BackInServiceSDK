@@ -19,6 +19,8 @@ from bis_telemetry.mp import (
     merge_peer_state,
     state_static_signature,
 )
+from bis_telemetry import brno
+from bis_telemetry.brno import square
 from bis_telemetry.mushroom import PICTURES, RoomTime, Transformation, pictures, voices
 
 
@@ -48,7 +50,6 @@ def test_every_recorded_line_is_a_line_he_says(tmp_path: Path) -> None:
     talk = (Path(__file__).resolve().parents[1] / "ue4ss/BisGhost/Scripts/ghost_forager_talk.lua").read_text(encoding="utf-8")
     lines = {f"{kind}{number + 1}" for kind, body in re.findall(r"(\w+) = \{(.*?)\n    \}", talk, re.S)
              for number in range(body.count('",'))}
-    assert len(lines) == 10
     assert set(voices()) <= lines
     # The game knows a sound by its length, exact to a millisecond (SAME_S in ghost_forager_voice.lua).
     lengths = sorted(voice["seconds"] for voice in voices().values())
@@ -98,6 +99,8 @@ def test_transformation_lasts_until_the_player_joins_again() -> None:
     session = Transformation()
     assert not session.update(None)
     assert session.update(17) and session.active
+    # The second mushroom leads to Brno and turns him back, the third one is like the first.
+    assert not session.update(None) and session.update(19)
     # The game still tells about the meal of the session before.
     again = Transformation()
     assert not again.update(None, heard=False), "the game has not said anything yet"
@@ -120,6 +123,13 @@ def test_mushroom_is_kept_between_full_states() -> None:
     assert is_dynamic_state(dynamic) and "mushroom" not in dynamic["player_avatar"]
     merged = merge_peer_state(state, dynamic)
     assert merged is not None and merged["player_avatar"]["mushroom"] is True
+    # Turned back in Brno: a whole state goes out, and an older one that comes late changes nothing.
+    late = {**merged, "seq": 7}
+    back = extract_local_state(mock_snapshot(now=1_700_000_001.0), "aaa", "Hřib")
+    assert state_static_signature(back) == plain and "mushroom" not in back["player_avatar"]
+    figure = merge_peer_state(late, {**back, "seq": 9})
+    assert figure is not None and "mushroom" not in figure["player_avatar"]
+    assert merge_peer_state(figure, {**late, "seq": 8}) is None
 
 
 def test_feed_tells_the_game_about_mushrooms(tmp_path: Path) -> None:
@@ -131,11 +141,24 @@ def test_feed_tells_the_game_about_mushrooms(tmp_path: Path) -> None:
     feed.publish([peer], room={"admin": True}, clock_offset_ms=250)
     data = json.loads(path.read_text(encoding="utf-8"))
     assert data["peers"][0]["player_avatar"]["mushroom"] is True
-    assert data["forager"] == {"clock_offset_ms": 250, **pictures(), "voices": voices()}
+    assert data["forager"] == {"clock_offset_ms": 250, **pictures(), "voices": voices(), "brno": square()}
     # Alone in the game nobody walks around the depot.
     alone = tmp_path / "alone.json"
     GhostFeed(alone).publish([])
     assert "forager" not in json.loads(alone.read_text(encoding="utf-8"))
+
+
+def test_player_without_further_data_meets_others_from_there(tmp_path: Path, monkeypatch) -> None:
+    """The others may have the data or another version of them; here only what needs them is left out."""
+    monkeypatch.setattr(brno, "SQUARE_DIR", tmp_path / "nothing")
+    path = tmp_path / "feed.json"
+    peer = extract_local_state(mock_snapshot(now=time.time()), "bbb", "Hřib")
+    peer.update(received_ms=int(time.time() * 1000), connected=True)
+    peer["player_avatar"]["position"] = {"x": brno.ORIGIN_CM[0], "y": brno.ORIGIN_CM[1], "z": 0.0}
+    GhostFeed(path).publish([peer], room={"admin": True}, clock_offset_ms=0, note={"text": "x"}, organ={"player": "bbb"})
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert [seen["player_id"] for seen in data["peers"]] == ["bbb"]
+    assert "voices" in data["forager"] and "brno" not in data["forager"]
 
 
 def test_others_see_the_mushroom_until_reconnecting(tmp_path: Path) -> None:

@@ -1,8 +1,22 @@
+import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+
+# The texts of the page as it gets them from the server, for the parts of its script that show some.
+TEXTS = r'''
+const page = language => {
+  const all = JSON.parse(fs.readFileSync(`src/bis_telemetry/locales/${language}.json`, "utf8"));
+  return { language, texts: Object.fromEntries(Object.entries(all).filter(([key]) => key.startsWith("dashboard."))) };
+};
+const speak = (context, language) => vm.runInContext(
+  script.slice(script.indexOf("    let language = "), script.indexOf("    function useTexts(")) +
+  `texts = ${JSON.stringify(page(language).texts)};`, context);
+'''
 
 
 def _run_dashboard_probe(source: str) -> None:
@@ -11,11 +25,12 @@ def _run_dashboard_probe(source: str) -> None:
         pytest.skip("Node.js is unavailable; skipping dashboard JavaScript checks.")
     root = Path(__file__).resolve().parents[1]
     subprocess.run(
-        [node, "-e", source],
+        [node, "-e", source.replace("//TEXTS", TEXTS)],
         cwd=root,
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=10,
     )
 
@@ -76,12 +91,18 @@ const end = script.indexOf("    function renderMp(mp) {", start);
 assert(start >= 0 && end > start, "dashboard relay label helper was not found");
 const context = {};
 vm.createContext(context);
+//TEXTS
+speak(context, "cs");
 vm.runInContext(script.slice(start, end), context);
 assert.strictEqual(
   context.relayServerLabel({ relay_connected: true, relay_running: false, relay_host: "192.168.1.23", relay_port: 27110 }),
   "vzdálený (192.168.1.23:27110)",
 );
 assert.strictEqual(context.relayServerLabel({ relay_connected: false, relay_running: true }), "běží");
+assert.strictEqual(
+  context.relayServerLabel({ transport: "steam", relay_connected: true, relay_running: false, relay_host: "", relay_port: 0 }),
+  "není potřeba, místnost jde přes Steam",
+);
 assert.strictEqual(context.relayServerLabel({ relay_connected: false, relay_running: false }), "vypnutý");
 assert.strictEqual(context.relayServerLabel({ relay_connected: true, relay_running: false }), "vzdálený (adresa neznámá)");
 assert.strictEqual(context.relayServerLabel({
@@ -442,3 +463,152 @@ assert(result.extrapolated > result.atSecond);
 '''
     )
 
+
+def test_every_text_the_page_asks_for_exists() -> None:
+    root = Path(__file__).resolve().parents[1]
+    html = (root / "src" / "bis_telemetry" / "dashboard.html").read_text(encoding="utf-8")
+    known = {key for key in json.loads((root / "src/bis_telemetry/locales/cs.json").read_text(encoding="utf-8")) if key.startswith("dashboard.")}
+    asked = set(re.findall(r'"(dashboard\.[a-z0-9_.]+[a-z0-9_])"', html))
+    asked |= {f"dashboard.{key}" for call in re.findall(r"\b(?:t|showStatus)\(([^{}\n]*)", html) for key in re.findall(r'"([a-z0-9_]+(?:\.[a-z0-9_]+)*)"', call)}
+    asked |= {f"dashboard.{key}" for key in re.findall(r'"((?:signal|group|panel|room)\.[a-z0-9_]+)"', html)}
+    asked |= {"dashboard.room.kick_ask", "dashboard.room.block_ask"}
+    asked -= {"dashboard._ask", "dashboard.wagon", "dashboard.relay"}  # parts of the code, not texts
+    assert asked == known
+    data = json.loads((root / "data" / "prague_metro.json").read_text(encoding="utf-8"))
+    assert data["attribution"] == json.loads((root / "src/bis_telemetry/locales/cs.json").read_text(encoding="utf-8"))["dashboard.map.data"], "new data have to be told in every language"
+
+
+def test_names_from_others_stay_text_on_the_page() -> None:
+    _run_dashboard_probe(
+        r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+const cut = (from, to) => script.slice(script.indexOf(from), script.indexOf(to, script.indexOf(from)));
+const context = { mapData: null, element: {} };
+context.document = { getElementById: () => context.element };
+vm.createContext(context);
+//TEXTS
+for (const language of ["cs", "en", "de", "ru", "uk"]) {
+  context.element = {};
+  const fresh = vm.createContext({ ...context, document: { getElementById: () => context.element } });
+  speak(fresh, language);
+  const evil = `<img src=x onerror="alert('1')">{name}&`;
+  vm.runInContext(cut("    function formatValue(", "    function consistType(") + cut("    function stationLabel(", "    function themeColors(") +
+    cut("    function tooltipHtml(", "    function findTrainAt(") + cut("    function signalTooltipHtml(", "    // A line of the real") +
+    cut("    function carSlice(", "    function readJson("), fresh);
+  fresh.evil = evil;
+  vm.runInContext(`globalThis.shown = [
+    tooltipHtml({ remote: true, player_name: evil, name: evil, evc: evil, sequence_number: evil, destination: evil, station_id: evil,
+      speed: evil, speed_limit: evil, next_speed_limit: evil, passengers: evil }),
+    signalTooltipHtml({ signal: { id: evil }, aspect: null })];
+    renderConsist({ consist: [{ role: evil, train_type: evil }], train: {} });`, fresh);
+  for (const text of [...fresh.shown, context.element.innerHTML]) {
+    assert(!text.includes("<img") && text.includes("&#60;img src=x onerror=&#34;alert(&#39;1&#39;)&#34;&#62;{name}&#38;"), text);
+  }
+  assert(!/undefined|(train|consist|signal)\.[a-z]/.test(fresh.shown.join()), fresh.shown.join());
+}
+'''
+    )
+
+
+def test_open_page_changes_its_language_with_the_game() -> None:
+    """The whole script of the page over a document that only remembers what was put into it."""
+    _run_dashboard_probe(
+        r'''
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+const html = fs.readFileSync("src/bis_telemetry/dashboard.html", "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+//TEXTS
+const made = [];
+class Element {
+  constructor() {
+    this.dataset = {}; this.children = []; this.parts = {}; this.attributes = {}; this.clientWidth = 800; this.clientHeight = 600;
+    this.style = { setProperty() {} };
+    const names = new Set();
+    this.classList = { add: name => names.add(name), remove: name => names.delete(name), contains: name => names.has(name) || String(this.className || "").split(" ").includes(name),
+      toggle: (name, on = !names.has(name)) => { on ? names.add(name) : names.delete(name); } };
+    made.push(this);
+  }
+  append(...items) { items.forEach(item => { if (item instanceof Element) { item.parentElement = this; this.children.push(item); } }); }
+  appendChild(item) { this.append(item); }
+  insertBefore(item) { if (!this.children.includes(item)) this.append(item); }
+  replaceChildren(...items) { this.children = []; this.append(...items); }
+  get lastElementChild() { return this.children[this.children.length - 1]; }
+  get parentElement_() { return this.parentElement; }
+  remove() { const list = this.parentElement.children; list.splice(list.indexOf(this), 1); }
+  querySelector(name) { return this.parts[name] ||= new Element(); }
+  querySelectorAll() { return []; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  addEventListener() {} contains() { return false; } closest() { return null; }
+  getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; }
+  getContext() { return new Proxy({}, { get: (own, name) => name in own ? own[name] : () => ({ width: 10 }), set: (own, name, value) => { own[name] = value; return true; } }); }
+}
+const byId = {};
+const root = new Element();
+for (const [, tag, id] of html.matchAll(/<([a-z0-9]+)[^>]*? id="([^"]+)"/g)) byId[id] = new Element();
+for (const [, key] of html.split("<script>")[0].matchAll(/data-text="([^"]+)"/g)) new Element().dataset.text = key;
+for (const [, key] of html.matchAll(/data-title="([^"]+)"/g)) new Element().dataset.title = key;
+const fixed = made.filter(item => item.dataset.text || item.dataset.title);
+byId.texts.textContent = JSON.stringify(page("cs"));
+let spoken = "cs";
+const train = { possessed: true, left_door_open: true, right_door_open: false, station_id: 1 };
+const answers = {
+  "/telemetry": () => ({ connected: true, train, trains: [train], consist: [{ role: "wagon" }], clock: {}, hud: {} }),
+  "/mp": () => ({ connected: true, name: "Eva", role: "host", blocked: [{ id: "2", name: "Jan" }], room: { max_players: 8 },
+    players: [{ player_id: "1", name: "Petr", rights: ["kick", "block"], has_state: true, seen_ms: Date.now(), stats: { level: 5, experience: 12000, money: 3 } }] }),
+  "/health": () => ({ language: spoken, game_steam_build: 1, sdk_version: "2" }),
+  "/texts": () => page(spoken),
+  "/map": () => ({ attribution: "" }),
+};
+const failures = [];
+const context = {
+  document: { documentElement: root, body: new Element(), getElementById: id => byId[id], createElement: () => new Element(), createTextNode: () => null,
+    querySelectorAll: name => name === "[data-text]" ? made.filter(item => item.dataset.text) : name === "[data-title]" ? made.filter(item => item.dataset.title) : [] },
+  window: { addEventListener() {}, devicePixelRatio: 1 }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  getComputedStyle: () => ({ getPropertyValue: () => "1" }), ResizeObserver: class { observe() {} }, performance, AbortController,
+  requestAnimationFrame: () => 0, cancelAnimationFrame() {}, console: { warn: (...parts) => failures.push(parts.join(" ")) },
+  setTimeout: (task, ms) => setTimeout(task, Math.min(ms, 20)).unref(), clearTimeout,
+  fetch: async path => ({ ok: true, json: async () => answers[path]() }),
+};
+context.window.devicePixelRatio = 1;
+vm.createContext(context);
+vm.runInContext(script, context);
+const wait = () => new Promise(done => setTimeout(done, 200));
+const seen = () => made.filter(item => item.textContent !== undefined).map(item => item.textContent);
+(async () => {
+  await wait();
+  assert.strictEqual(byId.status.textContent, "Připojeno");
+  assert(byId.consist.innerHTML.includes("1. vůz"));
+  assert.strictEqual(byId.editLayout.textContent, "Upravit rozložení");
+  for (const language of ["de", "ru"]) {
+    spoken = language;
+    await wait();
+    const own = page(language).texts;
+    const say = (key, values = {}) => own["dashboard." + key].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+    assert.strictEqual(root.lang, language);
+    assert.strictEqual(context.document.title, say("page_title", { game: 1, sdk: "2" }));
+    assert.strictEqual(byId.status.textContent, say("status.connected"));
+    assert.strictEqual(byId.themeToggle.textContent, say("light"));
+    assert.strictEqual(byId.editLayout.textContent, say("layout.edit"));
+    assert(byId.consist.innerHTML.includes(say("consist.wagon", { number: 1 })));
+    assert(byId.mpCards.innerHTML.includes(say("mp.mode")));
+    const card = byId.peers.children[0];
+    assert.strictEqual(card.title, say("peer.select"));
+    assert.deepStrictEqual(card.querySelector(".peer-actions").children.map(item => item.textContent), [say("room.kick"), say("room.block")]);
+    assert.strictEqual(byId.blocked.children[0].textContent, say("room.blocked"));
+    for (const item of fixed) {
+      if (item.dataset.text) assert.strictEqual(item.textContent, own[item.dataset.text]);
+      if (item.dataset.title) assert.strictEqual(item.title, own[item.dataset.title]);
+    }
+  }
+  assert.deepStrictEqual(failures, []);
+  process.exit(0);
+})().catch(error => { console.error(error); process.exit(1); });
+'''
+    )

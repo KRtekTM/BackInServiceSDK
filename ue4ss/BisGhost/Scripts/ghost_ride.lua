@@ -13,6 +13,7 @@ local unit = {x = 1, y = 1, z = 1}
 -- his own feet.
 local FLOOR_CM, STAND_CM = 105, 84
 local DEPTH_CM = 150        -- how far below the car he can stand on the track
+local CAB_WALL_CM = 817     -- the wall behind the driver, from the middle of the car
 local JUMP_CM = 300         -- farther in one frame the engine does not carry him
 local CARRY_FRAMES, CARRY_MS = 5, 5000
 local current
@@ -25,6 +26,12 @@ end
 
 -- The player in whose train he rides now.
 function ride.host() return current and current.id end
+
+-- The same, but only when he stands with that player in the cab they drive from.
+function ride.cab_host(ghosts)
+    local ghost = current and ghosts[current.id]
+    return ghost and ghost.in_cab and ghost.cab_slot == current.slot and current.place.point.x > CAB_WALL_CM and current.id or nil
+end
 
 -- That player is gone and his train with him.
 function ride.left(id)
@@ -45,6 +52,18 @@ end
 
 local function inside(p)
     return math.abs(p.x) < HALF_LENGTH_CM and math.abs(p.y) < HALF_WIDTH_CM and p.z < HEIGHT_CM
+end
+
+-- Whether a player stands in one of the cars of a real train.
+function ride.inside(cars, pawn)
+    local point = motion.point(ue.result(pawn, "K2_GetActorLocation"))
+    local pose = point and {point = point, rotation = {pitch = 0, yaw = 0, roll = 0}}
+    for _, car in ipairs(pose and cars or {}) do
+        local at = own.pose(car)
+        local place = at and motion.distance_squared(at.point, point) < 1200 ^ 2 and ue.pose_in_frame(pose, at)
+        if place and inside(place.point) and place.point.z > 0 then return true end
+    end
+    return false
 end
 
 -- A car is complete when all its parts for this distance are there.

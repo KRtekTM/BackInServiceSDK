@@ -2,7 +2,9 @@ local decode = require("ghost_json")
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local train = require("ghost_train")
+local train_sound = require("ghost_train_sound")
 local world_sync = require("ghost_world")
+local lang = require("ghost_lang")
 local overlay = require("ghost_overlay")
 local widget = require("ghost_widget")
 local menu = require("ghost_menu")
@@ -15,27 +17,42 @@ local torches = require("ghost_torch")
 local can = require("ghost_can")
 local crash = require("ghost_crash")
 local ride = require("ghost_ride")
+local vanish = require("ghost_vanish")
+local daylight = require("ghost_daylight")
 local own = require("ghost_own")
 local passengers = require("ghost_passengers")
 local crowd = require("ghost_crowd")
 local notices = require("ghost_notices")
 local radio = require("ghost_radio")
+local dispatcher = require("ghost_dispatcher")
+local depot = require("ghost_depot")
 local graffiti = require("ghost_graffiti")
 local spray = require("ghost_spray")
 local handset = require("ghost_handset")
 local shop = require("ghost_shop")
+local inventory = require("ghost_inventory")
 local hiss = require("ghost_hiss")
 local crouch = require("ghost_crouch")
 local jump = require("ghost_jump")
+local tidy = require("ghost_tidy")
 local mushroom = require("ghost_mushroom")
 local forager = require("ghost_forager")
+local chore_kit = require("brno_chore_kit")
+local square = require("ghost_brno_square")
+local brno = require("ghost_brno")
+brno.use(square)
+local curtain = require("ghost_curtain")
+local landing = require("ghost_landing")
+local veil = require("ghost_veil")
 local tv = require("ghost_tv")
 local fireworks = require("ghost_fireworks")
+local birds = require("ghost_birds")
 local live_map = require("ghost_map")
+local postcard = require("ghost_postcard")
+local start_sdk = require("ghost_start")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
-local RIDE_GRACE_MS = 30000
 local SLOT_GRACE_MS = 1000
 local MAX_SPAWNS_PER_FRAME = 4
 local BASE_PARTS = 7
@@ -71,6 +88,7 @@ end
 local pipe = env("BIS_MP_REMOTE_PIPE")
 local path = feed_path()
 graffiti.setup(path)
+if not pipe then start_sdk.setup(path) end
 
 local function known(value)
     return value ~= 1e9 and value or nil
@@ -101,7 +119,8 @@ local function decode_peer(row)
     local text, list = row:match('^(.*),"motion":%[([^%]]*)%]}$')
     if not text then return decode(row) end
     -- The passengers of a train are plain numbers too.
-    local walkers, riders, people, torch, can, phone
+    local walkers, riders, people, torch, can, phone, noise
+    text, noise = split_list(text, "sound")
     text, phone = split_list(text, "handset")
     text, can = split_list(text, "spray")
     text, torch = split_list(text, "torch")
@@ -111,11 +130,11 @@ local function decode_peer(row)
     local head = peer_heads[text] or decode(text .. "}")
     local n, count = {}, 0
     for value in list:gmatch("[^,]+") do count = count + 1; n[count] = tonumber(value) end
-    return {head = head, head_text = text, player_id = head.player_id, name = head.name, world_id = head.world_id, train = head.train,
+    return {head = head, head_text = text, player_id = head.player_id, name = head.name, sdk = head.sdk, world_id = head.world_id, train = head.train,
         consist = head.consist, player_avatar = head.player_avatar, motion = n,
         passengers = head.passengers, riders = numbers_of(head, "riders", riders), walkers = numbers_of(head, "walkers", walkers),
         crowd = head.crowd, people = numbers_of(head, "people", people),
-        torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), handset = numbers_of(head, "handset", phone), paint = head.paint,
+        torch = numbers_of(head, "torch", torch), spray = numbers_of(head, "spray", can), handset = numbers_of(head, "handset", phone), sound = numbers_of(head, "sound", noise), paint = head.paint,
         seq = known(n[1]), timestamp_ms = known(n[2]), avatar_timestamp_ms = known(n[3]), received_ms = known(n[4])}
 end
 
@@ -200,35 +219,46 @@ local function reset_world()
     spray.reset()
     handset.reset()
     shop.reset()
+    inventory.reset()
     crouch.reset()
     jump.reset()
     tv.reset()
     train_collisions = false
     train.reset()
+    train_sound.reset()
     world_sync.reset()
     overlay.reset()
     notices.reset()
     radio.reset()
+    dispatcher.reset()
     forager.reset()
+    chore_kit.reset()
     fireworks.reset()
+    birds.reset()
     live_map.reset()
     menu.reset()
+    postcard.reset()
     ai.reset()
     tunnel.reset()
     ars.reset()
     arrivals.reset()
     crash.reset()
     ride.reset()
+    vanish.reset()
+    daylight.reset()
     own.reset()
+    depot.reset()
     passengers.reset()
     crowd.reset()
+    landing.reset()
+    veil.reset()
 end
 
 local function get_world()
     if ue.valid(world) then return world end
     local now = os.clock()
     if now < next_lookup then return nil end
-    next_lookup = now + 0.5
+    next_lookup = now + veil.seek(0.5)
     context = ue.find_first("playerController_C") or ue.find_first("BP_FirstPersonCharacter_C")
         or ue.find_first("BP_Train_Master_TM_NewOVRDRW_V2_C") or ue.find_first("BP_Train_8171_C")
         or ue.find_first("BP_Train_8172_C") or ue.find_first("BP_train_master_BASE_C")
@@ -240,6 +270,7 @@ local function get_world()
 end
 
 local function retire(slot)
+    train_sound.drop(slot)
     -- The scene root can hide its attached mesh, sign and light components in
     -- one call. Destroy actors in batches so disconnects don't stall a frame.
     ue.call(ue.get(slot.actor, "RootComponent"), "SetHiddenInGame", true, true)
@@ -250,6 +281,7 @@ end
 
 local function drop_figure(ghost)
     if not ghost.avatar then return end
+    chore_kit.undress(ghost.id)     -- a destroyed figure stays valid for a while, so sweep() would come late
     torches.drop(ghost.avatar)
     ue.destroy(ghost.avatar.actor)
     ghost.avatar = nil
@@ -258,6 +290,7 @@ end
 local function remove_player(ghost)
     widget.remove(ghost.label)
     ghost.label = nil
+    chore_kit.undress(ghost.id)
     if ghost.avatar then
         torches.drop(ghost.avatar)
         ue.call(ghost.avatar.actor, "SetActorHiddenInGame", true)
@@ -273,11 +306,13 @@ local function remember(ghost, peer, payload, now)
         ghost.motion, ghost.walk = {}, {} -- a peer reconnected with a new sequence
     end
     ghost.seq, ghost.stamp, ghost.received_ms = tonumber(peer.seq), peer.timestamp_ms, peer.received_ms
+    ghost.sdk = type(peer.sdk) == "string" and peer.sdk or nil
     ghost.name = type(peer.name) == "string" and peer.name or ghost.id
     local age = math.max(0, math.min(500, payload.generated_ms - (tonumber(peer.received_ms) or payload.generated_ms)))
     local arrival = now - age
     local poses, metadata = motion.consist(peer)
     motion.push(ghost.motion, poses, peer.timestamp_ms, arrival, 5500)
+    motion.note_doors(ghost, metadata, arrival)
     ghost.metadata = metadata
     passengers.read(ghost, peer)
     local told = type(peer.train) == "table" and peer.train.crash
@@ -290,11 +325,14 @@ local function remember(ghost, peer, payload, now)
     end
     ghost.in_cab = avatar.mode == "cab"
     ghost.mushroom = avatar.mushroom == true
+    ghost.chore = (avatar.chore == 1 or avatar.chore == 2) and avatar.chore or nil
     ghost.sitting, ghost.in_train, ghost.crouching = avatar.is_sitting == true, avatar.is_in_train == true, avatar.is_crouching == true
     local seat = avatar.mode == "onfoot" and ride.read(avatar.ride) or nil
     local before = ghost.ride
     if (seat and seat.with .. "/" .. seat.car) ~= (before and before.with .. "/" .. before.car) then ghost.walk = {} end
     ghost.ride, ghost.world_place = seat, avatar_pos and {point = avatar_pos, rotation = avatar_rotation}
+    train_sound.read(ghost, peer.sound, now)
+    train_sound.hear(ghost, type(peer.train) == "table" and peer.train.announcement, now)
     local torch, can, phone
     torch, ghost.light = torches.read(peer.torch or avatar.torch)
     ghost.paint = nil
@@ -406,10 +444,15 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
     if ghost.avatar then
         (ghost.mushroom and mushroom or avatars).animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now, pose and ghost.crouching)
         -- A mushroom has no hands.
-        if not ghost.mushroom then budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = walk and walk.can,
+        local can, can_state, look = walk and walk.can, ghost.can_state, nil
+        if walk and ghost.chore then
+            can_state, can, look = 0, chore_kit.arm(ghost.id, ghost.chore, now)
+        else look = can_look(ghost.paint, ghost.can_state) end
+        if not ghost.mushroom then budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = can,
             phone = walk and walk.phone, phone_state = ghost.phone_state, phone_look = phone_look(),
-            can_state = ghost.can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = can_look(ghost.paint, ghost.can_state)}, motion.distance_squared(point, avatar_point), now, dt, budget) end
+            can_state = can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = look}, motion.distance_squared(point, avatar_point), now, dt, budget) end
     end
+    chore_kit.dress(world, ghost.id, not ghost.mushroom and ghost.avatar or nil, walk and ghost.chore or nil, avatar_point, motion.distance_squared(point, avatar_point), now)
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120 - 50 * (ghost.avatar and ghost.avatar.low or 0)) or 395)}, now)
     return budget
@@ -424,6 +467,7 @@ local function candidate_cars(point, now)
         -- Most of a full room is far away: no need to interpolate its cars.
         local poses = not (newest and motion.distance_squared(point, newest) > FAR_DISTANCE_CM ^ 2)
             and motion.at(ghost.motion, now)
+        motion.move_doors(ghost, now)
         for id, pose in pairs(poses or {}) do
             local details = ghost.metadata[id]
             if details then
@@ -535,15 +579,32 @@ local function tick()
     if last_tick and now <= last_tick then return end
     local dt = last_tick and math.min(100, now - last_tick) or 0
     last_tick = now
+    lang.tick(now)
+    if veil.armed() and not last_payload then read_feed(os.time() * 1000) end
+    local fine, problem = pcall(veil.tick, current_world, context, level_name, last_payload and last_payload.loading == false, now)
+    if not fine then
+        print("[BisGhost] loading screen: " .. tostring(problem))
+        veil.fail()
+    end
+    curtain.tick(now)
+    landing.tick(context, brno.safe(), brno.waiting() or vanish.waiting(), now, veil.up())
     local wall = os.time() * 1000
     local payload = last_payload
     if now >= next_read then
         next_read = now + SAMPLE_INTERVAL_MS
         payload = read_feed(wall)
     end
+    -- After a long stop of the game itself (another resolution, a slow disk) what was read before it is old,
+    -- but the client went on: read again first, or a player in Brno would be sent back to Prague.
+    if payload and wall - payload.generated_ms > 2500 then payload = read_feed(wall) end
     if not payload or wall - payload.generated_ms > 2500 then payload = {} end
+    lang.hear(payload.language)
+    start_sdk.tick(payload)
     ars.tick(context, payload.config, now)
     local collisions = type(payload.config) == "table" and payload.config.train_collisions == true
+    -- When the room ends, its rule must not take the floor away from under who still rides.
+    if not collisions and train_collisions and (type(payload.config) ~= "table" or payload.config.train_collisions == nil)
+        and (ride.host() or vanish.waiting()) then collisions = true end
     train_collisions = collisions
     local point = get_camera()
     world_sync.tick(current_world, payload, now, wall, context, point)
@@ -560,6 +621,7 @@ local function tick()
                 ghosts[id] = ghost
             end
             ghost.seen, ghost.elsewhere = now, nil
+            vanish.back(id)
             if ghost.peer ~= peer then
                 remember(ghost, peer, payload, now)
                 ghost.peer = peer
@@ -567,34 +629,48 @@ local function tick()
         end
     end
     ride.tick(context, ghosts, train_collisions)
+    daylight.tick(level_name, point, ride.host() ~= nil, brno.here() or brno.waiting(), now)
+    local moved = brno.waiting() or veil.up()
+    vanish.tick(current_world, context, payload, ghosts, now, moved)
+    local news = vanish.news()
+    if news then notices.say(news) end
     for id, ghost in pairs(ghosts) do
-        -- A train does not vanish from under its passenger when its driver is
-        -- only away for a while.
-        local grace = ride.host() == id and not ghost.elsewhere and RIDE_GRACE_MS or PEER_GRACE_MS
-        if now - ghost.seen > grace then
+        -- A train does not vanish from under its passenger: he is taken to a station first.
+        local unseen = now - ghost.seen
+        if unseen > (vanish.told(id) and 0 or PEER_GRACE_MS) and not vanish.holds(id, ghost, payload, unseen, ghost.elsewhere, now, moved) then
             remove_player(ghost)
             ghosts[id] = nil
             ride.left(id)
         end
     end
+    chore_kit.sweep()
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
     overlay.tick(current_world, payload, now)
-    notices.tick(current_world, context, payload, now, radio.writing(), level_name)
+    notices.tick(current_world, context, payload, now, radio.writing(), level_name, overlay.below(), live_map.opened() or forager.talking())
     radio.tick(current_world, context, payload, now, ghosts, point, forager.offering())
-    menu.tick(level_name, payload, now)
+    dispatcher.tick(current_world, context, now)
+    depot.tick(current_world, context, payload, level_name, ghosts, point, world_sync.signal_at, now)
+    menu.tick(level_name, payload, now, current_world)
+    postcard.tick(current_world, level_name, payload, now)
     ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
-    tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now)
+    local look = ue.result(camera, "GetCameraRotation")
+    tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now, look and tonumber(look.Yaw))
     crouch.tick(current_world, context, dt)
     jump.tick(current_world, context, now)
     hiss.tick(current_world, payload.spray_can, now)
     spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
     handset.tick(current_world, context, payload, spray.passed(), radio.writing(), now, dt)
     shop.tick(current_world, context, payload, now)
+    inventory.tick(context, now)
     tv.tick(current_world, level_name, context, payload, point, now, live_map.opened())
     graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
     forager.tick(current_world, context, camera, payload, level_name, point, now, dt)
+    -- An empty message says to everything in Brno that the next one is late, and it goes on with what it knows.
+    square.tick(current_world, context, point, radio.writing() or forager.talking(), forager.late() and {} or payload, now)
     fireworks.tick(current_world, context, payload, level_name, point, now)
-    live_map.tick(current_world, level_name, context, ghosts, world_sync.signals(), radio.writing(), now)
+    local launch, since, over = fireworks.shots()
+    birds.tick(current_world, level_name, point, launch, since, over, now)
+    live_map.tick(current_world, level_name, context, ghosts, world_sync.signals(), radio.writing(), now, payload.room, payload.player_id)
     if next(ghosts) == nil then
         passengers.release()
         return
@@ -602,6 +678,7 @@ local function tick()
     train.build_template(now)
     local cars = candidate_cars(point, now)
     local budget = draw_cars(cars, now, dt, MAX_SPAWNS_PER_FRAME)
+    train_sound.tick(current_world, cars, now, point)
     ride.follow(context, ghosts, now)
     crash.tick(context, cars, ghosts, payload.player_id, train_collisions, now)
     for _, ghost in pairs(ghosts) do
@@ -611,35 +688,55 @@ local function tick()
 end
 
 reset_world()
-if RegisterLoadMapPreHook then RegisterLoadMapPreHook(reset_world) end
+if RegisterLoadMapPreHook then RegisterLoadMapPreHook(function()
+    reset_world()
+    veil.arm()
+end) end
 if ModRef then ModRef.OnUnload = function()
     passengers.release()
     crowd.release(world)
     for _, ghost in pairs(ghosts) do remove_player(ghost) end
     for _, actor in ipairs(retired) do ue.destroy(actor) end
     menu.release()
+    postcard.release()
     ai.release()
     tunnel.release()
     ars.release()
     radio.release()
+    dispatcher.release()
+    depot.release()
     spray.release()
     handset.release()
     shop.release()
     hiss.release()
     crouch.release()
     jump.release()
+    tidy.release()
     tv.release()
     graffiti.release()
     forager.release()
+    chore_kit.release()
+    square.release()
+    if veil.up() then curtain.close() end
+    vanish.release()
+    landing.release()
     fireworks.release()
+    birds.release()
     live_map.release()
     close_feed()
     reset_world()
 end end
+-- The clean-up comes first, so that it also runs in the menu and after an error.
+local function frame()
+    veil.guard()
+    tidy.tick()
+    tick()
+end
+tidy.start()
 if EngineTickAvailable and LoopInGameThreadAfterFrames then
-    LoopInGameThreadAfterFrames(1, tick)
+    LoopInGameThreadAfterFrames(1, frame)
 else
-    LoopInGameThreadWithDelay(8, tick)
+    LoopInGameThreadWithDelay(8, frame)
 end
 -- Last on purpose: the launcher takes this line as proof that the mod started.
 print("[BisGhost] rendering multiplayer from " .. path)

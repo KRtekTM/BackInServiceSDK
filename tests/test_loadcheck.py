@@ -6,7 +6,8 @@ import pytest
 from bis_telemetry import loadcheck
 from bis_telemetry.install import InstallStatus
 from bis_telemetry.live import process_info
-from bis_telemetry.loadcheck import NOT_LOADED, NOT_READING, check_loaded
+from bis_telemetry.i18n import text
+from bis_telemetry.loadcheck import check_loaded
 
 STARTED = 1_800_000_000.0
 STAMP = "[2026-12-27 00:27:29.2961694] "
@@ -69,7 +70,7 @@ def test_nothing_is_claimed_too_early_or_without_a_game(game) -> None:
 def test_ue4ss_that_did_not_start_leaves_the_log_of_the_last_game(game) -> None:
     game.log(HEAD + TELEMETRY + game.ghost(), written=STARTED - 3600)
     check = game.check()
-    assert (check.loaded, check.headline) == (False, NOT_LOADED)
+    assert (check.loaded, check.headline) == (False, text("loadcheck.not_loaded"))
     assert "vůbec nespustilo" in check.reason
     assert "Přeinstalovat UE4SS" in game.check(ue4ss_current=False).reason
 
@@ -112,7 +113,7 @@ def test_game_from_another_folder(game, tmp_path) -> None:
 def test_game_reading_another_feed(game, tmp_path) -> None:
     game.log(HEAD + TELEMETRY + game.ghost(tmp_path / "old" / "mp_remote.json"))
     check = game.check()
-    assert (check.loaded, check.headline) == (False, NOT_READING)
+    assert (check.loaded, check.headline) == (False, text("loadcheck.not_reading"))
     assert "Steam" in check.reason
     assert "tlačítko Aktualizovat" in game.check(ghost_mod_outdated=True).reason
 

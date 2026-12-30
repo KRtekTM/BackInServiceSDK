@@ -1,20 +1,26 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import GAME_STEAM_APP_ID
+from .i18n import text as worded
 from .live import find_shipping_pid, process_info
 from .paths import sdk_home
+from .updates import tls_context
 
 UE4SS_VERSION = "4.0.0"
 UE4SS_ZIP_NAME = f"UE4SS_v{UE4SS_VERSION}.zip"
@@ -59,31 +65,31 @@ class InstallStatus:
 
     def summary(self) -> str:
         if not self.game_found:
-            return "Hra se nenašla."
+            return worded("install.no_game")
         if not self.ue4ss_installed:
-            parts = ["UE4SS není nainstalované"]
+            parts = [worded("install.missing")]
         elif self.ue4ss_current is False:
-            parts = ["UE4SS je v jiné verzi" + (f" ({self.ue4ss_version})" if self.ue4ss_version else "")]
+            parts = [worded("install.other_known", version=self.ue4ss_version) if self.ue4ss_version else worded("install.other")]
         else:
-            parts = ["UE4SS je nainstalované"]
+            parts = [worded("install.present")]
         mods = []
         if self.telemetry_mod:
-            mods.append("telemetrie")
+            mods.append(worded("launcher.part.telemetry"))
         if self.ghost_mod:
-            mods.append("multiplayer")
+            mods.append(worded("launcher.part.multiplayer"))
         if mods:
-            parts.append("mody: " + " + ".join(mods))
+            parts.append(worded("install.mods", parts=" + ".join(mods)))
         elif self.ue4ss_installed:
-            parts.append("bez našich modů")
+            parts.append(worded("install.no_mods"))
         outdated = []
         if self.telemetry_mod and self.telemetry_mod_outdated is True:
-            outdated.append("telemetrie")
+            outdated.append(worded("launcher.part.telemetry"))
         if self.ghost_mod and self.ghost_mod_outdated is True:
-            outdated.append("multiplayer")
+            outdated.append(worded("launcher.part.multiplayer"))
         if outdated:
-            parts.append("zastaralé skripty: " + " + ".join(outdated))
+            parts.append(worded("install.old", parts=" + ".join(outdated)))
         if self.game_running:
-            parts.append("hra běží")
+            parts.append(worded("install.runs"))
         return ", ".join(parts) + "."
 
 
@@ -109,7 +115,7 @@ def bundled_mods_dir() -> Path:
         candidate = root / "ue4ss"
         if (candidate / TELEMETRY_MOD / "Scripts" / "main.lua").is_file():
             return candidate
-    raise FileNotFoundError("Složka ue4ss s mody BisTelemetry a BisGhost se nenašla.")
+    raise FileNotFoundError(worded("install.no_source"))
 
 
 def _steam_install_dirs() -> list[Path]:
@@ -339,7 +345,7 @@ def inspect_install(game_win64: Path | None = None) -> InstallStatus:
 
 def _require_game_closed() -> None:
     if find_shipping_pid() is not None:
-        raise RuntimeError("Nejdřív ukonči hru. Instalace i odinstalace potřebují zavřenou hru.")
+        raise RuntimeError(worded("install.close_game"))
 
 
 def _sha256(path: Path) -> str:
@@ -350,23 +356,28 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def ensure_ue4ss_zip(zip_path: Path | None = None, download: bool = True) -> Path:
+def ensure_ue4ss_zip(zip_path: Path | None = None, download: bool = True, tell: Callable[[str], object] = lambda _step: None) -> Path:
     target = zip_path or cached_zip_path()
     if target.is_file():
         if zip_path is not None or _sha256(target) == UE4SS_ZIP_SHA256:
             return target
         target.unlink()
     if not download:
-        raise FileNotFoundError(f"Chybí archiv UE4SS: {target}")
+        raise FileNotFoundError(worded("install.no_archive", path=target))
+    tell("download")
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(".zip.part")
     request = urllib.request.Request(UE4SS_ZIP_URL, headers={"User-Agent": "BackInServiceSDK"})
-    with urllib.request.urlopen(request, timeout=60) as response, tmp.open("wb") as handle:
-        shutil.copyfileobj(response, handle)
+    try:
+        with urllib.request.urlopen(request, timeout=60, context=tls_context()) as response, tmp.open("wb") as handle:
+            shutil.copyfileobj(response, handle)
+    except (urllib.error.URLError, http.client.HTTPException, ssl.SSLError, ConnectionError, TimeoutError) as exc:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(worded("install.no_download")) from exc
     digest = _sha256(tmp)
     if digest != UE4SS_ZIP_SHA256:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError("Stažený archiv UE4SS nemá očekávaný kontrolní součet.")
+        raise RuntimeError(worded("install.wrong_sum"))
     tmp.replace(target)
     return target
 
@@ -374,7 +385,7 @@ def ensure_ue4ss_zip(zip_path: Path | None = None, download: bool = True) -> Pat
 def _copy_mod(mods_root: Path, name: str, source_root: Path) -> None:
     source = source_root / name
     if not (source / "Scripts" / "main.lua").is_file():
-        raise FileNotFoundError(f"Mod {name} v SDK chybí.")
+        raise FileNotFoundError(worded("install.no_mod", name=name))
     destination = mods_root / name
     if destination.exists():
         shutil.rmtree(destination)
@@ -384,7 +395,7 @@ def _copy_mod(mods_root: Path, name: str, source_root: Path) -> None:
 def _copy_mod_scripts(mods_root: Path, name: str, source_root: Path) -> None:
     source = source_root / name
     if not (source / "Scripts" / "main.lua").is_file():
-        raise FileNotFoundError(f"Mod {name} v SDK chybí.")
+        raise FileNotFoundError(worded("install.no_mod", name=name))
     destination = mods_root / name
     destination.mkdir(parents=True, exist_ok=True)
     source_scripts = [
@@ -438,7 +449,7 @@ def _extract_ue4ss(zip_path: Path, win64: Path) -> None:
                 nested = extract_root
                 dll = extract_root / "dwmapi.dll"
             else:
-                raise RuntimeError("Archiv UE4SS nemá očekávané rozložení dwmapi.dll + ue4ss/.")
+                raise RuntimeError(worded("install.wrong_layout"))
         destination = win64 / "ue4ss"
         backup, moved = _set_aside(win64)
         try:
@@ -535,18 +546,21 @@ def install_ue4ss(
     mods_dir: Path | None = None,
     require_closed: bool = True,
     replace_ue4ss: bool = False,
+    tell: Callable[[str], object] = lambda _step: None,
 ) -> InstallStatus:
+    """``tell`` hears what is just being done: "download" or "game"."""
     if not telemetry and not ghost:
-        raise RuntimeError("Vyber telemetrii, multiplayer, nebo obojí.")
+        raise RuntimeError(worded("install.nothing_chosen"))
     if require_closed:
         _require_game_closed()
     win64 = game_win64 or game_win64_dir()
     if win64 is None:
-        raise RuntimeError("Složka hry Back in Service se nenašla.")
+        raise RuntimeError(worded("install.no_folder"))
     source_mods = mods_dir or bundled_mods_dir()
     status = inspect_install(win64)
     if not status.ue4ss_installed or replace_ue4ss:
-        archive = ensure_ue4ss_zip(zip_path=zip_path, download=download)
+        archive = ensure_ue4ss_zip(zip_path=zip_path, download=download, tell=tell)
+        tell("game")
         _extract_ue4ss(archive, win64)
     mods_root = _mods_dir(win64)
     mods_root.mkdir(parents=True, exist_ok=True)
@@ -584,15 +598,15 @@ def update_installed_mods(
     require_closed: bool = True,
 ) -> InstallStatus:
     if not telemetry and not ghost:
-        raise RuntimeError("Není vybraný žádný zastaralý skript k aktualizaci.")
+        raise RuntimeError(worded("install.nothing_old"))
     if require_closed:
         _require_game_closed()
     win64 = game_win64 or game_win64_dir()
     if win64 is None:
-        raise RuntimeError("Složka hry Back in Service se nenašla.")
+        raise RuntimeError(worded("install.no_folder"))
     status = inspect_install(win64)
     if not status.ue4ss_installed:
-        raise RuntimeError("UE4SS není nainstalované; použij běžnou instalaci.")
+        raise RuntimeError(worded("install.use_install"))
     source_mods = mods_dir or bundled_mods_dir()
     mods_root = _mods_dir(win64)
     requested = (
@@ -604,18 +618,27 @@ def update_installed_mods(
         if not enabled:
             continue
         if not installed:
-            raise RuntimeError(f"Mod {name} není nainstalovaný; použij běžnou instalaci.")
+            raise RuntimeError(worded("install.mod_not_installed", name=name))
         outdated = _mod_scripts_outdated(mods_root / name, source_mods / name)
         if outdated is None:
-            raise RuntimeError(f"Aktuálnost skriptů {name} nelze ověřit; aktualizace byla zrušena.")
+            raise RuntimeError(worded("install.mod_unknown", name=name))
         if not outdated:
-            raise RuntimeError(f"Skripty {name} už odpovídají verzi tohoto SDK.")
+            raise RuntimeError(worded("install.mod_current", name=name))
         selected.append(name)
     for name in selected:
         _copy_mod_scripts(mods_root, name, source_mods)
     # Deliberately leave Mods/mods.txt untouched: updating script bytes must not
     # silently enable or disable a mod the player had configured.
     return inspect_install(win64)
+
+
+def match_mod_scripts(source_mods: Path, win64: Path) -> None:
+    """Gives the installed mods the scripts of another SDK version. The game must be closed."""
+    _require_game_closed()
+    mods_root = _mods_dir(win64)
+    for name in OUR_MODS:
+        if (mods_root / name / "Scripts" / "main.lua").is_file() and _mod_scripts_outdated(mods_root / name, source_mods / name) is not False:
+            _copy_mod_scripts(mods_root, name, source_mods)
 
 
 def uninstall_ue4ss(
@@ -628,7 +651,7 @@ def uninstall_ue4ss(
         _require_game_closed()
     win64 = game_win64 or game_win64_dir()
     if win64 is None:
-        raise RuntimeError("Složka hry Back in Service se nenašla.")
+        raise RuntimeError(worded("install.no_folder"))
     status = inspect_install(win64)
     mods_root = _mods_dir(win64)
     mods_txt = mods_root / "mods.txt"
@@ -659,23 +682,38 @@ def uninstall_ue4ss(
     return inspect_install(win64)
 
 
+def steam_counts_game_as_running() -> bool:
+    """True also for a moment after the rooms over Steam have closed. Steam then refuses to start the game."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            return winreg.QueryValueEx(key, "RunningAppID")[0] == GAME_STEAM_APP_ID
+    except OSError:
+        return False
+
+
 def launch_game() -> str:
     if find_shipping_pid() is not None:
-        raise RuntimeError("Hra už běží.")
-    steam_url = f"steam://rungameid/{GAME_STEAM_APP_ID}"
-    try:
-        os.startfile(steam_url)
-        return steam_url
-    except OSError:
-        pass
+        raise RuntimeError(worded("install.game_runs"))
+    around_steam = steam_counts_game_as_running()
+    if not around_steam:
+        steam_url = f"steam://rungameid/{GAME_STEAM_APP_ID}"
+        try:
+            os.startfile(steam_url)
+            return steam_url
+        except OSError:
+            pass
     root = find_game_root()
     if root is None:
-        raise RuntimeError("Složka hry Back in Service se nenašla.")
+        raise RuntimeError(worded("install.no_folder"))
     wrapper = root / "BackInService.exe"
     win64 = game_win64_dir(root)
     shipping = None if win64 is None else win64 / "BackInService-Win64-Shipping.exe"
     exe = wrapper if wrapper.is_file() else shipping
     if exe is None or not exe.is_file():
-        raise RuntimeError("Spouštěcí soubor hry se nenašel.")
-    subprocess.Popen([str(exe)], cwd=str(exe.parent))
+        raise RuntimeError(worded("install.no_program"))
+    # With the number the game does not ask Steam to start it once more.
+    environment = os.environ | {"SteamAppId": str(GAME_STEAM_APP_ID), "SteamGameId": str(GAME_STEAM_APP_ID)}
+    subprocess.Popen([str(exe), "-DX11"], cwd=str(exe.parent), env=environment if around_steam else None)
     return str(exe)

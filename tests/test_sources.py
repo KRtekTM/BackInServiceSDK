@@ -61,7 +61,7 @@ def test_file_source_marks_stale(tmp_path: Path) -> None:
     )
     snapshot = FileSource(path, stale_after_s=0.1).read()
     assert snapshot.connected is False
-    assert any("stale" in note for note in snapshot.notes)
+    assert any("zastaralý" in note for note in snapshot.notes)
 
 
 def test_sanitize_ue4ss_drops_userdata_and_origin_map() -> None:
@@ -150,3 +150,16 @@ def test_fallback_consist_from_wagon_count() -> None:
     fallback_consist(snapshot)
     assert [car.role for car in snapshot.consist] == ["cab", "wagon", "wagon", "cab"]
     assert snapshot.consist[0].train_type == "Ečs"
+
+
+def test_the_horn_gets_from_the_memory_to_the_other_players() -> None:
+    """With the mod running, the driver's data come from the mod and from the memory at once."""
+    from bis_telemetry.mp import StatePacker, expand_state, extract_local_state
+
+    mod = TelemetrySnapshot("bis.telemetry.v1", "test", 1, True, train=TrainTelemetry(class_name="BP_Train_8171_C", speed_cm_s=900.0))
+    live = TelemetrySnapshot("bis.telemetry.v1", "test", 1, True, train=TrainTelemetry(class_name="BP_Train_8171_C", speed_cm_s=1000.0,
+                                                                  sound=[0.5, -12.5, 0.0, 1, 2.0]))
+    merged = merge_live_snapshot(mod, live)
+    assert merged.train.sound == [0.5, -12.5, 0.0, 1, 2.0] and merged.train.speed_cm_s == 1000.0
+    sent = expand_state(json.loads(json.dumps(StatePacker().pack(extract_local_state(merged, "p", "P")))))
+    assert sent["train"]["sound"][3:] == [1, 2.0]

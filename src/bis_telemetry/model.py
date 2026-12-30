@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from .i18n import known
+
 
 SPEED_CM_S_TO_KM_H = 0.036
 
@@ -145,6 +147,11 @@ class TrainTelemetry:
     wheel_distance_back: float | None = None
     render_position: Vec3 = field(default_factory=Vec3)
     render_rotation: Vec3 = field(default_factory=Vec3)
+    # What it sounds like outside: volume of the motors, braking, turning, horn (1 or 0),
+    # hiss of the air (its pitch, or 0).
+    sound: list[float] | None = None
+    # What was announced in it last: name of the recording in the game and when it began.
+    announcement: list[Any] | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "TrainTelemetry":
@@ -200,6 +207,10 @@ class TrainTelemetry:
         for item in fields(cls):
             if item.name in {"position", "rotation", "world_position", "render_position", "render_rotation"}:
                 setattr(train, item.name, Vec3.from_dict(raw.get(item.name)))
+            elif item.name == "sound":
+                train.sound = _numbers(raw.get("sound"), 6)
+            elif item.name == "announcement":
+                train.announcement = announcement(raw.get("announcement"))
             elif item.name in bool_fields:
                 setattr(train, item.name, _as_bool(raw.get(item.name)))
             elif item.name in int_fields:
@@ -278,7 +289,18 @@ class ConsistVehicle:
 
 
 def _held(raw: Any) -> list[float] | None:
-    if not isinstance(raw, list) or len(raw) != 3:
+    return _numbers(raw, 3)
+
+
+def announcement(raw: Any) -> list[Any] | None:
+    if (not isinstance(raw, list) or len(raw) != 2 or not isinstance(raw[0], str) or not 0 < len(raw[0]) <= 64
+            or type(raw[1]) is not int or not 0 < raw[1] < 2 ** 53):
+        return None
+    return raw
+
+
+def _numbers(raw: Any, count: int) -> list[float] | None:
+    if not isinstance(raw, list) or len(raw) != count:
         return None
     values = [_as_float(value) for value in raw]
     return None if None in values else values  # type: ignore[return-value]
@@ -436,8 +458,16 @@ class TelemetrySnapshot:
     mushroom: int | None = None
     # The game this player plays on the television: level, run and moves.
     tv: dict[str, Any] | None = None
+    brno_note: dict[str, Any] | None = None
+    # The painting this player is washing off in Brno: id and the part that is left. Then
+    # the vest and the bucket: 1 worn, 2 while scrubbing.
+    scrub: dict[str, Any] | None = None
+    chore: int | None = None
+    brno_organ: dict[str, Any] | None = None
     # When this player started the fireworks, in the time of the room.
     fireworks: int | None = None
+    # The language of the game.
+    language: str | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
     # What this player has said into the radio of the cab, with own numbers.
     radio: list[dict[str, Any]] = field(default_factory=list)
@@ -449,7 +479,13 @@ class TelemetrySnapshot:
     sections: dict[str, int] = field(default_factory=dict)
     # Signal the front of the own train has passed while its end has not.
     head: int | None = None
+    # The way back to the depot opened for the own train, see ghost_depot.lua.
+    depot: dict[str, Any] | None = None
     routing: list[str] = field(default_factory=list)
+    # The layouts this player needs for a route, see routes.py. ``None`` from an older SDK.
+    claims: list[str] | None = None
+    # Which train the own one is, so that no other is ever taken away instead; see vanish.py.
+    train_key: str | None = None
     gates: dict[str, bool] = field(default_factory=dict)
     gate_changes: dict[str, list[int | bool]] = field(default_factory=dict)
 
@@ -489,7 +525,12 @@ class TelemetrySnapshot:
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,
             tv=dict(payload["tv"]) if isinstance(payload.get("tv"), dict) else None,
+            scrub=dict(payload["scrub"]) if isinstance(payload.get("scrub"), dict) else None,
+            chore=payload["chore"] if payload.get("chore") in (1, 2) and type(payload["chore"]) is int else None,
+            brno_note=dict(payload["brno_note"]) if isinstance(payload.get("brno_note"), dict) else None,
+            brno_organ=dict(payload["brno_organ"]) if isinstance(payload.get("brno_organ"), dict) else None,
             fireworks=payload["fireworks"] if type(payload.get("fireworks")) is int else None,
+            language=known(payload.get("language")),
             messages=[item for item in payload["messages"] if isinstance(item, dict)][:16]
             if isinstance(payload.get("messages"), list) else [],
             radio=[item for item in payload["radio"] if isinstance(item, dict)][:16]
@@ -497,8 +538,11 @@ class TelemetrySnapshot:
             signals=dict(payload["signals"]) if isinstance(payload.get("signals"), dict) else {},
             signal_changes=dict(payload["signal_changes"]) if isinstance(payload.get("signal_changes"), dict) else {},
             head=payload["head"] if type(payload.get("head")) is int else None,
+            depot=dict(payload["depot"]) if isinstance(payload.get("depot"), dict) else None,
             sections=dict(payload["sections"]) if isinstance(payload.get("sections"), dict) else {},
             routing=list(payload["routing"]) if isinstance(payload.get("routing"), list) else [],
+            claims=list(payload["claims"]) if isinstance(payload.get("claims"), list) else None,
+            train_key=_as_str(payload.get("train_key")),
             gates=dict(payload["gates"]) if isinstance(payload.get("gates"), dict) else {},
             gate_changes=dict(payload["gate_changes"]) if isinstance(payload.get("gate_changes"), dict) else {},
         )

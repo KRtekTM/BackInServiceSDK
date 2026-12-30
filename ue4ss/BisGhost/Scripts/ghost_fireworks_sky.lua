@@ -69,6 +69,13 @@ function sky.length()
     return last
 end
 
+-- The first and the last shot, in the same seconds.
+function sky.span()
+    local first, last = math.huge, 0
+    for _, shot in ipairs(shots) do first, last = math.min(first, shot.at), math.max(last, shot.at) end
+    return math.min(first, last), last
+end
+
 -- How far the drag lets a star get by ``t``, to its whole way, and how far it has
 -- fallen, to the radius of the burst.
 local function opened(kind, t) return 1 - math.exp(-kind.drag * t) end

@@ -8,6 +8,7 @@ import sys
 import time
 
 from . import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, DEFAULT_MP_HOST, DEFAULT_MP_PORT, DEFAULT_UDP_PORT
+from .i18n import text
 from .install import inspect_install, install_ue4ss, uninstall_ue4ss
 from .mp import MpRelay, MpSession, StatusFeed
 from .nickname import custom_player_name, default_player_name
@@ -15,6 +16,7 @@ from .ipc import telemetry_pipe_name
 from .notices import DEFAULT_NOTICES, NOTICE_KINDS, parse_notices
 from .loadcheck import check_loaded
 from .paths import mp_remote_file, sdk_home
+from .roomrules import MAX_PLAYERS, load_secret_id, relay_blocks
 from .server import TelemetryStore, serve
 from .sources import LiveSource, MockSource, UdpSource, Ue4ssSource
 
@@ -52,13 +54,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
             demo=args.mp_demo,
             track_world=getattr(source, "world_on_spline", None),
             keep_name=custom_player_name(args.name) is not None,
+            password=os.getenv("BIS_ROOM_PASSWORD") or "",
+            secret_id=load_secret_id() if args.mp else None,
         )
         session.start()
         reader = session.latest
         mp_reader = session.mp_payload
     store = TelemetryStore(reader)
     store.start()
-    httpd = serve(store, args.host, args.port, mp_reader=mp_reader)
+    httpd = serve(store, args.host, args.port, mp_reader=mp_reader,
+                  room_actor=session.room_action if session else None)
     status_feed = None if session else StatusFeed(lambda: True, lambda: None)
     if status_feed:
         status_feed.start()
@@ -106,6 +111,10 @@ def cmd_mp_relay(args: argparse.Namespace) -> int:
         radio_actions=not args.no_radio_actions,
         buy_equipment=not args.free_equipment,
         notices=args.notices,
+        name=args.room_name,
+        password=os.getenv("BIS_ROOM_PASSWORD") or "",
+        max_players=args.max_players,
+        blocks=relay_blocks(),
     )
     relay.start()
     print(f"MP relay: tcp://{args.host}:{relay.port}", flush=True)
@@ -219,7 +228,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="bis-telemetry",
-        description="Back in Service neoficiální komunitní SDK – čtení telemetrie pro vlastní hardware.",
+        description=text("runtime.about"),
     )
     parser.add_argument("--source", choices=("ue4ss", "mock", "udp", "live"), default="live")
     parser.add_argument("--udp-host", default="127.0.0.1")
@@ -229,7 +238,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_p = sub.add_parser("serve", help="Serve HTTP JSON and a local dashboard")
     serve_p.add_argument("--host", default=DEFAULT_HTTP_HOST)
     serve_p.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT)
-    serve_p.add_argument("--mp", action="store_true", help="Join a multiplayer relay and publish local train state")
+    serve_p.add_argument("--mp", action="store_true", help="Join a multiplayer relay and publish local train state; the password of its room is in BIS_ROOM_PASSWORD")
     serve_p.add_argument("--mp-demo", action="store_true", help="Show a synthetic remote train on the dashboard")
     serve_p.add_argument("--mp-host", default=DEFAULT_MP_HOST)
     serve_p.add_argument("--mp-port", type=int, default=DEFAULT_MP_PORT)
@@ -258,6 +267,9 @@ def build_parser() -> argparse.ArgumentParser:
     relay_p.add_argument("--notices", type=notice_kinds, default=DEFAULT_NOTICES, metavar="KINDS",
                          help="What players are told about on the screen: all, none, or a comma separated list of "
                               f"{', '.join(NOTICE_KINDS)} (default: all except messages)")
+    relay_p.add_argument("--room-name", default="", help="Name of the room, shown to the players")
+    relay_p.add_argument("--max-players", type=int, choices=range(1, MAX_PLAYERS + 1), metavar=f"1-{MAX_PLAYERS}",
+                         help="Most players in the room (default: no limit); its password is in BIS_ROOM_PASSWORD")
     relay_p.set_defaults(func=cmd_mp_relay)
 
     watch_p = sub.add_parser("watch", help="Print a compact telemetry line")

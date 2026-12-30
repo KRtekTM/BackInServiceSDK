@@ -6,6 +6,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import text
 from .ipc import TelemetryPipeServer
 from .live import LiveSource, find_shipping_pid, train_type_for
 from .mapdata import world_to_lonlat
@@ -13,6 +14,7 @@ from .mock import mock_snapshot
 from .model import ConsistVehicle, TelemetrySnapshot, Vec3
 from .nickname import attach_player_name
 from .paths import telemetry_file
+from .train_poses import POLL_S, TrainPoses
 
 LIVE_TRAIN_FIELDS = (
     "evc",
@@ -40,6 +42,10 @@ LIVE_TRAIN_FIELDS = (
     "destination",
     "headlights_on",
     "headlight_state",
+    # Only the memory knows these: motors, horn and air for the other players.
+    "speed_cm_s",
+    "sound",
+    "announcement",
 )
 
 
@@ -141,7 +147,7 @@ def merge_live_snapshot(snapshot: TelemetrySnapshot, live: TelemetrySnapshot) ->
         snapshot.player_name = live.player_name
     if live.connected:
         snapshot.connected = True
-    snapshot.notes.append("Souprava a poloha na mapě jsou doplněné z paměti hry.")
+    snapshot.notes.append(text("note.from_memory"))
     fallback_consist(snapshot)
     return sanitize_ue4ss_snapshot(snapshot)
 
@@ -159,7 +165,7 @@ class FileSource:
                     source="file",
                     timestamp_ms=int(time.time() * 1000),
                     connected=False,
-                    notes=[f"Waiting for telemetry file: {self.path}"],
+                    notes=[text("note.file_waiting", path=self.path)],
                 )
             )
         try:
@@ -171,14 +177,14 @@ class FileSource:
                     source="file",
                     timestamp_ms=int(time.time() * 1000),
                     connected=False,
-                    notes=[f"Could not read telemetry file: {exc}"],
+                    notes=[text("note.file_failed", error=exc)],
                 )
             )
         snapshot = TelemetrySnapshot.from_dict(payload)
         age_s = (time.time() * 1000 - snapshot.timestamp_ms) / 1000.0
         if snapshot.timestamp_ms and age_s > self.stale_after_s:
             snapshot.connected = False
-            snapshot.notes.append(f"Telemetry file is stale ({age_s:.1f}s).")
+            snapshot.notes.append(text("note.file_stale", age=round(age_s, 1)))
         return attach_player_name(snapshot)
 
 
@@ -191,6 +197,7 @@ class Ue4ssSource:
         self._live_lock = threading.Lock()
         self._live_snapshot: TelemetrySnapshot | None = None
         self._live_address: int | None = None
+        self._poses: TrainPoses | None = None
         self._live_stop = threading.Event()
         self._live_thread: threading.Thread | None = None
 
@@ -204,6 +211,23 @@ class Ue4ssSource:
         self._live = LiveSource()
         self._live_thread = threading.Thread(target=self._live_loop, daemon=True)
         self._live_thread.start()
+        self._poses = TrainPoses(self._live)
+        threading.Thread(target=self._watch_poses, args=(self._poses,), daemon=True).start()
+
+    def _watch_poses(self, poses: TrainPoses) -> None:
+        while not self._live_stop.is_set():
+            payload, received_ms = self.hub.latest()
+            address = (payload or {}).get("train_actor_address")
+            watched = (type(address) is int and 0x10000 <= address <= 0x7FFFFFFFFFFF
+                       and time.time() * 1000 - received_ms < self.stale_after_s * 1000)
+            try:
+                if watched:
+                    poses.poll(address)
+                else:
+                    poses.forget()
+            except Exception:  # the game may be just closing
+                poses.forget()
+            time.sleep(POLL_S if watched else 0.05)
 
     def _live_loop(self) -> None:
         live = self._live
@@ -245,7 +269,7 @@ class Ue4ssSource:
                 source="ue4ss",
                 timestamp_ms=int(time.time() * 1000),
                 connected=False,
-                notes=["Waiting for UE4SS telemetry stream."],
+                notes=[text("note.stream_waiting")],
             )
         else:
             snapshot = TelemetrySnapshot.from_dict(payload)
@@ -255,13 +279,15 @@ class Ue4ssSource:
             age_s = (time.time() * 1000 - received_ms) / 1000.0
             if age_s > self.stale_after_s:
                 snapshot.connected = False
-                snapshot.notes.append(f"UE4SS telemetry stream is stale ({age_s:.1f}s).")
+                snapshot.notes.append(text("note.stream_stale", age=round(age_s, 1)))
         snapshot = sanitize_ue4ss_snapshot(snapshot)
         self._ensure_live_thread()
         address = (payload or {}).get("train_actor_address")
         with self._live_lock:
             live = self._live_snapshot if address == self._live_address else None
         if live is not None and time.time() * 1000 - live.timestamp_ms <= self.stale_after_s * 1000:
+            if self._poses is not None:
+                live = self._poses.apply(live, address)
             snapshot = merge_live_snapshot(snapshot, live)
         else:
             fallback_consist(snapshot)
@@ -296,7 +322,7 @@ class UdpSource:
             source="udp",
             timestamp_ms=int(time.time() * 1000),
             connected=False,
-            notes=[f"Waiting for UDP telemetry on {host}:{port}"],
+            notes=[text("note.udp_waiting", address=f"{host}:{port}")],
         )
 
     def read(self) -> TelemetrySnapshot:

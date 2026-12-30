@@ -32,7 +32,7 @@ package.preload.ghost_handset = function() return {ready = function() return rea
 StaticFindObject = function(path)
     return object(path, {CreateRuntimeAudioImporter = function() return object("importer", {ImportAudioFromFile = function(_, file)
         asked = asked + 1
-        if not broken then waves[#waves + 1] = object("wave", {Duration = file == "a.wav" and 2.0 or 3.0, file = file}) end
+        if not broken then waves[#waves + 1] = object("wave", {Duration = ({["a.wav"] = 2.0, ["s.wav"] = 0.1, ["f.wav"] = 0.2, ["long.wav"] = 18.0})[file] or 3.0, file = file}) end
     end}) end})
 end
 FindAllOf = function(class) return class == "BP_phone_MASTER_C" and phones or class == "ImportedSoundWave" and waves or {} end
@@ -114,6 +114,62 @@ assert(mouths[1].point.X == 300 and mouths[1].point.Z == 150)
 ghosts.eva.anchor.point.x = 1900
 tick(4000)
 assert(not say(B), "too far")
+
+-- The key of the radio beeps before the words and after them, and a written message has
+-- only the beeps. Nothing starts before all of it is loaded.
+tick(5000)
+ready, ghosts = true, {}
+local tones = {start = {file = "s.wav", seconds = 0.1}, finish = {file = "f.wav", seconds = 0.2}}
+local first, order = #components, plays()
+assert(voice.say(A, context, ghosts, eyes, now, tones))
+tick(200)
+assert(plays() == order, "not all of it is here")
+tick(500)
+local start, finish = components[first + 1], components[first + 2]
+assert(start.plays == 1 and finish.plays == 0 and components[1].loud > 0)
+tick(2400)
+assert(finish.plays == 1 and plays() == order + 3)
+tick(1000)
+assert(voice.say(nil, context, ghosts, eyes, now, tones))
+tick(200)
+assert(start.plays == 2 and finish.plays == 1)
+tick(900)
+assert(finish.plays == 2 and plays() == order + 5)
+tick(1000)
+ready = false
+assert(not voice.say(nil, context, ghosts, eyes, now, tones), "without any radio around no beeps")
+
+-- A message for one cab only: no other radio plays it, not even the one in the hand.
+tick(3000)
+ready, pawn.Loco = true, nil
+ghosts = {eva = {in_cab = true, anchor = {point = {x = 300, y = 0, z = 0}}}}
+assert(not voice.say(A, context, ghosts, eyes, now, nil, voice.own_cab), "he does not sit in it")
+pawn.Loco = object("train")
+assert(voice.say(A, context, ghosts, eyes, now, nil, voice.own_cab))
+tick(500)
+assert(components[1].loud > 0.8)
+pawn.Loco = nil
+tick(40)
+assert(components[1].loud == 0, "he left the cab, and the radios around do not take over")
+tick(3000)
+local with_her = true
+local function hers(_, all) if with_her then return voice.their_cab(all.eva) end end
+assert(voice.say(A, context, ghosts, eyes, now, nil, hers))
+tick(500)
+assert(mouths[1].point.X == 300 and mouths[1].point.Z == 150 and components[1].loud > 0.8, "as loud as for the driver")
+with_her = false
+tick(40)
+assert(components[1].loud == 0, "she drives on alone")
+-- An answer waits as long as the message before it takes, and only then may it give up.
+tick(3000)
+with_her = true
+local long = {file = "long.wav", seconds = 18.0}
+assert(voice.say(long, context, ghosts, eyes, now, nil, hers) and voice.say(A, context, ghosts, eyes, now, nil, hers, 20000))
+local before = components[1].plays
+tick(17000)
+assert(components[1].plays == before, "not into her words")
+tick(3000)
+assert(components[1].plays == before + 1)
 
 -- A recording that does not come holds nothing up for long.
 voice.release()

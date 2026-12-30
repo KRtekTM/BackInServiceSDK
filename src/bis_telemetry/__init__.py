@@ -1,9 +1,9 @@
-"""Back in Service neoficiální komunitní SDK."""
+"""Back in Service komunitní rozšíření a SDK."""
 
 GAME_STEAM_BUILD = 25714832
-SDK_VERSION = "0.2.99"
+SDK_VERSION = "0.3.259"
 __version__ = f"{GAME_STEAM_BUILD}.{SDK_VERSION}"
-PROJECT_NAME = "Back in Service neoficiální komunitní SDK"
+PROJECT_NAME = "Back in Service komunitní rozšíření a SDK"
 SCHEMA = "bis.telemetry.v1"
 DEFAULT_HTTP_HOST = "127.0.0.1"
 DEFAULT_HTTP_PORT = 27100

@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service neoficiální komunitní SDK · telemetrie · hra 25714832 · SDK 25714832.0.2.99</title>
+  <title>Back in Service SDK 25714832.0.3.259</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -84,7 +84,7 @@
     .group { margin-top: 12px; }
     .group h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
     .card { background: var(--panel-2); border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; }
-    .label { color: var(--muted); font-size: 12px; }
+    .label { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .value { font-size: 20px; margin-top: 4px; overflow-wrap: anywhere; }
     .consist-stage { overflow-x: auto; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
     .train-row { display: flex; align-items: stretch; gap: 0; width: 100%; }
@@ -101,7 +101,7 @@
     canvas.dragging { cursor: grabbing; }
     .map-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; z-index: 2; }
     .map-tools button { width: 32px; height: 32px; padding: 0; }
-    .map-legend { position: absolute; left: 10px; top: 10px; display: flex; gap: 14px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; pointer-events: none; }
+    .map-legend { position: absolute; left: 10px; top: 10px; max-width: calc(100% - 180px); display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--muted); font-size: 12px; background: color-mix(in srgb, var(--panel) 82%, transparent); padding: 4px 8px; pointer-events: none; }
     .map-legend i { display: inline-block; width: 22px; height: 5px; margin-right: 6px; border-radius: 3px; background: linear-gradient(90deg, #75AC40 33%, #F5D30F 33% 66%, #E63323 66%); vertical-align: middle; }
     .map-legend .playable { background: #75AC40; }
     .map-legend .closed { height: 3px; opacity: var(--map-closed); }
@@ -116,6 +116,12 @@
     .peer.self strong { color: var(--accent); }
     .peer.demo strong { color: #e0a100; }
     .peer.self.map-highlighted { border-color: #ff4fa3; }
+    .peer-actions { display: flex; gap: 6px; margin-top: 8px; }
+    .peer-actions[hidden] { display: none; }
+    .peer-actions button { padding: 4px 8px; font-size: 12px; }
+    .blocked { margin-top: 12px; }
+    .blocked-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+    .blocked-row button { padding: 4px 8px; font-size: 12px; }
     .peer-empty { cursor: default; }
     .tooltip { position: absolute; display: none; pointer-events: none; background: var(--panel); border: 1px solid var(--accent); color: var(--text); padding: 8px 10px; font-size: 12px; line-height: 1.45; min-width: 180px; z-index: 3; }
     .tooltip strong { color: var(--accent); }
@@ -136,66 +142,93 @@
 <body>
   <header class="app">
     <div>
-      <h1>Back in Service neoficiální komunitní SDK</h1>
+      <h1 data-text="dashboard.title"></h1>
       <div class="versions">
-        <span class="badge">Hra <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.2.99</strong></span>
-        <span class="badge" id="status">Načítám…</span>
-        <span class="badge">Hráč <strong id="playerName">—</strong></span>
+        <span class="badge"><span data-text="dashboard.game"></span> <strong id="gameVersion">build 25714832</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.3.259</strong></span>
+        <span class="badge" id="status" data-text="dashboard.status.loading"></span>
+        <span class="badge"><span data-text="dashboard.player"></span> <strong id="playerName">—</strong></span>
       </div>
     </div>
     <div class="toolbar">
-      <button type="button" id="themeToggle">Světlý režim</button>
-      <button type="button" id="resetLayout">Obnovit výchozí rozložení</button>
-      <button type="button" id="editLayout">Upravit rozložení</button>
+      <button type="button" id="themeToggle"></button>
+      <button type="button" id="resetLayout" data-text="dashboard.layout.reset"></button>
+      <button type="button" id="editLayout"></button>
     </div>
   </header>
   <div class="edit-note" id="editNote">
-    <span>Režim úprav: panely přetáhni za úchyt do libovolného sloupce. Odebráním sloupce se jeho panely přesunou do sousedního; nadpisem panel sbalíš nebo rozbalíš.</span>
-    <button type="button" id="addColumn">＋ Přidat sloupec</button>
+    <span data-text="dashboard.layout.help"></span>
+    <button type="button" id="addColumn" data-text="dashboard.layout.add"></button>
   </div>
   <main id="board">
     <section class="panel" id="panel-values" data-panel="values">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Hodnoty</h2></div>
+      <div class="panel-head"><span class="handle" data-title="dashboard.layout.move">⋮⋮</span><span class="chevron">▾</span><h2 data-text="dashboard.panel.values"></h2></div>
       <div class="panel-body" id="cards"></div>
     </section>
     <section class="panel" id="panel-consist" data-panel="consist">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Souprava</h2></div>
+      <div class="panel-head"><span class="handle" data-title="dashboard.layout.move">⋮⋮</span><span class="chevron">▾</span><h2 data-text="dashboard.panel.consist"></h2></div>
       <div class="panel-body" id="consist"></div>
     </section>
     <section class="panel" id="panel-mp" data-panel="mp">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Multiplayer</h2></div>
+      <div class="panel-head"><span class="handle" data-title="dashboard.layout.move">⋮⋮</span><span class="chevron">▾</span><h2>Multiplayer</h2></div>
       <div class="panel-body">
         <div class="grid" id="mpCards"></div>
         <div class="peer-list" id="peers"></div>
+        <div class="blocked" id="blocked" hidden></div>
       </div>
     </section>
     <section class="panel" id="panel-map" data-panel="map">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>Živá herní mapa</h2></div>
+      <div class="panel-head"><span class="handle" data-title="dashboard.layout.move">⋮⋮</span><span class="chevron">▾</span><h2 data-text="dashboard.panel.map"></h2></div>
       <div class="panel-body">
         <div class="map-wrap" id="mapWrap">
           <canvas id="map"></canvas>
-          <div class="map-legend"><span><i class="playable"></i>dostupné ve hře</span><span><i class="closed"></i>mimo hru</span></div>
+          <div class="map-legend"><span><i class="playable"></i><span data-text="dashboard.map.playable"></span></span><span><i class="closed"></i><span data-text="dashboard.map.beyond"></span></span></div>
           <div class="map-tools">
-            <button type="button" id="zoomIn" title="Přiblížit">+</button>
-            <button type="button" id="zoomOut" title="Oddálit">−</button>
-            <button type="button" id="zoomPlayer" title="Vycentrovat na soupravu">◎</button>
-            <button type="button" id="zoomReset" title="Celá mapa">⌂</button>
+            <button type="button" id="zoomIn" data-title="dashboard.map.closer">+</button>
+            <button type="button" id="zoomOut" data-title="dashboard.map.farther">−</button>
+            <button type="button" id="zoomPlayer" data-title="dashboard.map.center">◎</button>
+            <button type="button" id="zoomReset" data-title="dashboard.map.whole">⌂</button>
           </div>
-          <div class="map-hint">Kolečko mění přiblížení. Kliknutím na vlak nebo hráče v multiplayer seznamu zapneš sledování; tažením mapy nebo kliknutím mimo vlak ho zrušíš. Po přiblížení se ukážou návěstidla. Hover zvýrazní vlak i spárovaného hráče.</div>
+          <div class="map-hint" data-text="dashboard.map.help"></div>
           <div class="tooltip" id="tooltip"></div>
         </div>
-        <p class="attr" id="attr"></p>
+        <p class="attr" id="attr" data-text="dashboard.map.data"></p>
       </div>
     </section>
     <section class="panel" id="panel-json" data-panel="json">
-      <div class="panel-head"><span class="handle" title="Přesunout">⋮⋮</span><span class="chevron">▾</span><h2>JSON</h2></div>
+      <div class="panel-head"><span class="handle" data-title="dashboard.layout.move">⋮⋮</span><span class="chevron">▾</span><h2>JSON</h2></div>
       <div class="panel-body"><pre id="raw"></pre></div>
     </section>
   </main>
+  <!-- The server puts the texts in the language of the game here. -->
+  <script type="application/json" id="texts">{}</script>
   <script>
+    // The texts of the page, src/bis_telemetry/locales. When the language of the game changes, /texts has the new ones.
+    let language = "cs";
+    let texts = {};
+
+    // Values are put in once: braces inside them stay as they are.
+    function t(key, values = {}) {
+      return (texts["dashboard." + key] || key).replace(/\{([a-z_]+)\}/g, (place, name) => name in values ? String(values[name]) : place);
+    }
+
+    // Names come from other players and from the game: whatever goes to innerHTML goes through this.
+    function esc(value) {
+      return String(value).replace(/[&<>"']/g, letter => `&#${letter.charCodeAt(0)};`);
+    }
+
+    function useTexts(page) {
+      language = page.language || language;
+      texts = page.texts || {};
+      document.documentElement.lang = language;
+      document.querySelectorAll("[data-text]").forEach(item => { item.textContent = t(item.dataset.text.slice(10)); });
+      document.querySelectorAll("[data-title]").forEach(item => { item.title = t(item.dataset.title.slice(10)); });
+    }
+    // End of the texts.
+
+    useTexts(JSON.parse(document.getElementById("texts").textContent));
     const groups = [
-      ["Jízda", [
+      ["group.ride", [
         ["player_name", d => d.player_name],
         ["speed_kmh", d => d.train.speed],
         ["hud_speed", d => d.hud && d.hud.speed_text],
@@ -208,7 +241,7 @@
         ["power", d => d.train.power],
         ["camshaft", d => d.train.camshaft_value],
       ]],
-      ["Provoz", [
+      ["group.service", [
         ["station", d => stationLabel(d.train.station_id) || (d.hud && d.hud.station_text)],
         ["hud_station", d => d.hud && d.hud.station_text],
         ["destination", d => d.train.destination],
@@ -219,9 +252,9 @@
         ["game_time", d => d.clock.current_time],
         ["metro_open", d => d.clock.metro_open],
       ]],
-      ["Souprava", [
-        ["Levé dveře", d => doorText(d.train.left_door_open)],
-        ["Pravé dveře", d => doorText(d.train.right_door_open)],
+      ["panel.consist", [
+        ["dashboard.left_doors", d => doorText(d.train.left_door_open)],
+        ["dashboard.right_doors", d => doorText(d.train.right_door_open)],
         ["possessed", d => d.train.possessed],
         ["cabin_on", d => d.train.cabin_on],
         ["wagons", d => d.train.wagon_count],
@@ -232,7 +265,7 @@
         ["headlights", d => d.train.headlights_on],
         ["cabin_clock", d => d.train.cabin_clock],
       ]],
-      ["Poloha", [
+      ["group.place", [
         ["map_lon", d => d.train.map_lon],
         ["map_lat", d => d.train.map_lat],
         ["yaw", d => d.train.rotation && d.train.rotation.y],
@@ -284,7 +317,8 @@
       const group = document.createElement("div");
       group.className = "group";
       const heading = document.createElement("h3");
-      heading.textContent = title;
+      heading.dataset.text = "dashboard." + title;
+      heading.textContent = t(title);
       const grid = document.createElement("div");
       grid.className = "grid";
       items.forEach(([label]) => {
@@ -292,7 +326,11 @@
         card.className = "card";
         const name = document.createElement("div");
         name.className = "label";
-        name.textContent = label;
+        // The others are names of values in the telemetry, the same in every language.
+        if (label.startsWith("dashboard.")) {
+          name.dataset.text = label;
+          name.textContent = t(label.slice(10));
+        } else name.textContent = label;
         const value = document.createElement("div");
         value.className = "value";
         value.textContent = "—";
@@ -318,7 +356,7 @@
 
     function doorText(value) {
       if (value == null) return "—";
-      return value ? "otevřené" : "zavřené";
+      return t(value ? "open" : "closed");
     }
 
     function consistType(data) {
@@ -698,11 +736,14 @@
       return Number.isFinite(lon) && Number.isFinite(lat) ? { lon, lat } : null;
     }
 
+    const BRNO = { x: 950000, y: -950000, lon: 16.608, lat: 49.1951 };
     function worldToLonLat(world) {
       const transform = mapData && mapData.transform;
       if (!world || !transform || world.x == null || world.y == null) return null;
       const x = Number(world.x), y = Number(world.y);
       if (!Number.isFinite(x) || !Number.isFinite(y) || (Math.abs(x) <= 1000 && Math.abs(y) <= 1000)) return null;
+      // Brno stands in the world of the game near the tracks; on the map it is where it belongs.
+      if (Math.hypot(x - BRNO.x, y - BRNO.y) < 150000) return { lon: BRNO.lon, lat: BRNO.lat };
       const lat0 = Number(transform.lat0), lon0 = Number(transform.lon0);
       const mx = Number(transform.mx), my = Number(transform.my);
       const a = Number(transform.a), b = Number(transform.b);
@@ -1259,7 +1300,7 @@
       if (train.remote) {
         const labelPoint = centers[centers.length - 1];
         ctx.fillStyle = highlighted ? color : colors.label;
-        ctx.fillText(train.player_name || "hráč", labelPoint.x + 10, labelPoint.y + 4);
+        ctx.fillText(train.player_name || t("map.unnamed"), labelPoint.x + 10, labelPoint.y + 4);
       }
       drawnTrains.push(train);
     }
@@ -1281,7 +1322,7 @@
       ctx.fillRect(0, 0, w, h);
       if (!mapData) {
         ctx.fillStyle = colors.text;
-        ctx.fillText("Načítám mapu…", 16, 24);
+        ctx.fillText(t("map.loading"), 16, 24);
         ctx.restore();
         return;
       }
@@ -1338,7 +1379,7 @@
         const p = project(river.label[0], river.label[1]);
         if (p.x < -40 || p.y < -40 || p.x > w + 40 || p.y > h + 40) continue;
         ctx.fillStyle = "#2f6fb4";
-        ctx.fillText(river.name || "řeka", p.x + 6, p.y - 6);
+        ctx.fillText(river.name || t("map.river"), p.x + 6, p.y - 6);
       }
       for (const line of mapData.metro_lines || []) drawLineLabels(line, colors);
       drawSignals(colors);
@@ -1350,12 +1391,12 @@
     // What the lamps of a signal show, by the state number of the game.
     const GREEN = "#2ecc40", YELLOW = "#ffd21f", RED = "#ff3b30";
     const SIGNAL_ASPECTS = {
-      1: { lamps: [GREEN], text: "zelená · volno" },
-      2: { lamps: [GREEN, YELLOW], text: "zelená a žlutá" },
-      3: { lamps: [YELLOW], text: "žlutá" },
-      4: { lamps: [GREEN, YELLOW], text: "zelená a žlutá · výstraha" },
-      5: { lamps: [RED], text: "červená · stůj" },
-      6: { lamps: [YELLOW], text: "žlutá · úsek za návěstidlem je obsazený", occupied: true },
+      1: { lamps: [GREEN], text: "signal.state1" },
+      2: { lamps: [GREEN, YELLOW], text: "signal.state2" },
+      3: { lamps: [YELLOW], text: "signal.state3" },
+      4: { lamps: [GREEN, YELLOW], text: "signal.state4" },
+      5: { lamps: [RED], text: "signal.state5" },
+      6: { lamps: [YELLOW], text: "signal.state6", occupied: true },
     };
     const SIGNALS_PX_PER_KM = 160;
     const SIGNAL_LABELS_PX_PER_KM = 500;
@@ -1436,8 +1477,8 @@
     }
 
     function signalTooltipHtml(item) {
-      return `<strong>Návěstidlo ${item.signal.id}</strong><br>` +
-        (item.aspect ? item.aspect.text : "stav hra nehlásí");
+      return `<strong>${esc(t("signal.name", { number: item.signal.id }))}</strong><br>` +
+        esc(t(item.aspect ? item.aspect.text : "signal.unknown"));
     }
 
     // A line of the real network belongs to the game where its stations and
@@ -1548,16 +1589,18 @@
 
     function tooltipHtml(train) {
       const station = stationLabel(train.station_id) || train.station_id || "—";
-      const title = train.remote ? (train.player_name || "Vzdálený hráč") : (train.possessed ? "Hráčův vlak" : "Vlak");
-      return `<strong>${title}</strong><br>` +
-        `${train.name || "—"}<br>` +
-        `EVČ: ${train.evc || "—"} · pořadí ${train.sequence_number || "—"}<br>` +
-        `Cíl: ${train.destination || "—"}<br>` +
-        `Stanice: ${station}<br>` +
-        `Rychlost: ${formatValue(train.speed)} km/h · limit ${formatValue(train.speed_limit)}` +
-        `${train.next_speed_limit == null ? "" : ` · příští ${formatValue(train.next_speed_limit)}`}<br>` +
-        `Levé dveře: ${doorText(train.left_door_open)} · pravé: ${doorText(train.right_door_open)}<br>` +
-        `Cestující: ${train.passengers ?? "—"}`;
+      const title = train.remote ? (train.player_name || t("train.remote")) : t(train.possessed ? "train.own" : "train.other");
+      const next = train.next_speed_limit == null ? "" : t("train.next_limit", { limit: formatValue(train.next_speed_limit) });
+      const lines = [
+        train.name || "—",
+        t("train.number", { number: train.evc || "—", order: train.sequence_number || "—" }),
+        t("train.destination", { station: train.destination || "—" }),
+        t("train.station", { station }),
+        t("train.speed", { speed: formatValue(train.speed), limit: formatValue(train.speed_limit) }) + next,
+        t("train.doors", { left: doorText(train.left_door_open), right: doorText(train.right_door_open) }),
+        t("train.passengers", { number: train.passengers ?? "—" }),
+      ];
+      return `<strong>${esc(title)}</strong><br>${lines.map(esc).join("<br>")}`;
     }
 
     function findTrainAt(x, y, tolerance = 12) {
@@ -1714,24 +1757,24 @@
       if (!cars.length) {
         if (consistStamp === "empty") return;
         consistStamp = "empty";
-        document.getElementById("consist").innerHTML = `<p class="label">Žádná souprava.</p>`;
+        document.getElementById("consist").innerHTML = `<p class="label">${esc(t("consist.none"))}</p>`;
         return;
       }
-      const type = cars.find(car => car.train_type)?.train_type || "souprava";
+      const type = cars.find(car => car.train_type)?.train_type || t("consist.unknown");
       const stamp = JSON.stringify([type, cars.length, data.train.left_door_open, data.train.right_door_open, cars.map(car => [car.role, car.train_type, car.possessed, car.left_door_open, car.right_door_open])]);
       if (stamp === consistStamp) return;
       consistStamp = stamp;
       const image = `<div class="train-row">${cars.map((car, index) => carSlice(car, index, cars.length)).join("")}</div>`;
-      const credit = `Bokorys: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.`;
+      const credit = `${esc(t("consist.drawing"))} masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.`;
       const chips = cars.map((car, index) => {
-        const role = car.role === "wagon" ? "vůz" : "kabina";
-        const doors = (car.left_door_open || car.right_door_open) ? "dveře otevřené" : "dveře zavřené";
-        return `<div class="car-chip${car.possessed ? " possessed" : ""}"><div class="label">${index + 1}. ${role}</div><div>${doors}</div></div>`;
+        const role = t(car.role === "wagon" ? "consist.wagon" : "consist.cab", { number: index + 1 });
+        const doors = t(car.left_door_open || car.right_door_open ? "consist.doors_open" : "consist.doors_closed");
+        return `<div class="car-chip${car.possessed ? " possessed" : ""}"><div class="label">${esc(role)}</div><div>${esc(doors)}</div></div>`;
       }).join("");
       document.getElementById("consist").innerHTML =
         `<div class="consist-stage">${image}</div>` +
         `<div class="cars">${chips}</div>` +
-        `<p class="label">${type} · levé dveře ${doorText(data.train.left_door_open)} · pravé dveře ${doorText(data.train.right_door_open)}</p>` +
+        `<p class="label">${esc(t("consist.summary", { type, left: doorText(data.train.left_door_open), right: doorText(data.train.right_door_open) }))}</p>` +
         `<p class="credit">${credit}</p>`;
     }
 
@@ -1744,7 +1787,7 @@
       const next = theme === "light" ? "light" : "dark";
       document.documentElement.dataset.theme = next;
       localStorage.setItem(THEME_KEY, next);
-      document.getElementById("themeToggle").textContent = next === "dark" ? "Světlý režim" : "Tmavý režim";
+      document.getElementById("themeToggle").textContent = t(next === "dark" ? "light" : "dark");
       requestDraw();
     }
 
@@ -1807,12 +1850,8 @@
       const tools = document.createElement("div");
       tools.className = "column-tools";
       const label = document.createElement("span");
-      label.textContent = `Sloupec ${index + 1}`;
       const remove = document.createElement("button");
       remove.type = "button";
-      remove.textContent = "Odebrat";
-      remove.title = "Odebrat sloupec; panely se přesunou do sousedního";
-      remove.setAttribute("aria-label", `Odebrat sloupec ${index + 1}`);
       remove.dataset.removeColumn = "true";
       remove.disabled = count <= 1;
       tools.append(label, remove);
@@ -1856,10 +1895,12 @@
       columns.forEach((column, index) => {
         const label = column.querySelector(".column-tools span");
         const remove = column.querySelector("[data-remove-column]");
-        if (label) label.textContent = `Sloupec ${index + 1}`;
+        if (label) label.textContent = t("layout.column", { number: index + 1 });
         if (remove) {
           remove.disabled = columns.length <= 1;
-          remove.setAttribute("aria-label", `Odebrat sloupec ${index + 1}`);
+          remove.textContent = t("layout.remove");
+          remove.title = t("layout.remove_help");
+          remove.setAttribute("aria-label", t("layout.remove_column", { number: index + 1 }));
         }
       });
       document.getElementById("addColumn").disabled = columns.length >= MAX_LAYOUT_COLUMNS;
@@ -1885,7 +1926,7 @@
     function setEditing(on) {
       document.body.classList.toggle("editing", on);
       document.getElementById("editLayout").classList.toggle("active", on);
-      document.getElementById("editLayout").textContent = on ? "Hotovo" : "Upravit rozložení";
+      document.getElementById("editLayout").textContent = t(on ? "layout.done" : "layout.edit");
       document.querySelectorAll(".panel").forEach(panel => {
         panel.querySelector(".handle").draggable = on;
       });
@@ -1972,12 +2013,13 @@
       applyCollapsed([]);
     };
     applyTheme(localStorage.getItem(THEME_KEY) || "dark");
+    setEditing(false);
     applyLayout(readJson(LAYOUT_KEY, { columns: [defaultOrder] }));
     applyCollapsed(readJson(COLLAPSE_KEY, []));
 
     const TELEMETRY_POLL_INTERVAL_MS = 50;
     const MULTIPLAYER_POLL_INTERVAL_MS = 50;
-    const HEALTH_POLL_INTERVAL_MS = 5000;
+    const HEALTH_POLL_INTERVAL_MS = 2000;
     const FETCH_TIMEOUT_MS = 1500;
     let mapRetryTimer = null;
 
@@ -2018,7 +2060,6 @@
     async function loadMap() {
       try {
         mapData = await fetchJson("/map");
-        document.getElementById("attr").textContent = mapData.attribution || "";
         resize();
         fitView();
         requestDraw();
@@ -2036,11 +2077,12 @@
       if (!seenMs) return "—";
       const age = Math.max(0, (Date.now() - Number(seenMs)) / 1000);
       if (!Number.isFinite(age)) return "—";
-      if (age < 1) return "právě teď";
-      return age.toFixed(0) + " s";
+      if (age < 1) return t("age.now");
+      return t("age.seconds", { age: age.toFixed(0) });
     }
 
     function relayServerLabel(mp) {
+      if (mp && mp.transport === "steam") return t("relay.not_needed");
       const host = value => String(value || "").toLowerCase().replace(/\.$/, "");
       const clientHost = mp && host(mp.relay_host);
       const listenHost = mp && host(mp.relay_listen_host);
@@ -2055,10 +2097,10 @@
       if (mp && mp.relay_connected && !localClient) {
         const endpoint = mp.relay_host && mp.relay_port
           ? `${mp.relay_host}:${mp.relay_port}`
-          : "adresa neznámá";
-        return `vzdálený (${endpoint})`;
+          : t("relay.no_address");
+        return t("relay.remote", { address: endpoint });
       }
-      return mp && mp.relay_running ? "běží" : "vypnutý";
+      return t(mp && mp.relay_running ? "relay.running" : "relay.off");
     }
 
     function syncPeerSelection() {
@@ -2088,15 +2130,79 @@
       stats.className = "peer-stats";
       const meta = document.createElement("div");
       meta.className = "label peer-meta";
-      card.append(heading, stats, summary, details, meta);
+      const actions = document.createElement("div");
+      actions.className = "peer-actions";
+      actions.hidden = true;
+      card.append(heading, stats, summary, details, meta, actions);
       return card;
+    }
+
+    const ROOM_ACTIONS = { kick: "room.kick", block: "room.block" };
+
+    async function roomAction(action, target) {
+      try {
+        const response = await fetch("/mp/room", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-BIS-SDK": "1" },
+          body: JSON.stringify({ action, target }),
+        });
+        if (!response.ok) window.alert(t("room.failed"));
+      } catch (_error) {
+        window.alert(t("room.no_answer"));
+      }
+    }
+
+    function actionButton(action, target, label) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.roomAction = action;
+      button.dataset.target = target;
+      button.textContent = label;
+      return button;
+    }
+
+    function renderPeerActions(card, player) {
+      const actions = card.querySelector(".peer-actions");
+      const rights = (Array.isArray(player.rights) ? player.rights : []).filter(right => ROOM_ACTIONS[right]);
+      actions.hidden = !rights.length;
+      actions.dataset.name = player.name || "";
+      const stamp = `${language}|${player.player_id}|${rights.join()}`;
+      if (actions.dataset.stamp === stamp) return;
+      actions.dataset.stamp = stamp;
+      actions.replaceChildren(...rights.map(right => actionButton(right, player.player_id, t(ROOM_ACTIONS[right]))));
+    }
+
+    function renderBlocked(mp) {
+      const box = document.getElementById("blocked");
+      const list = mp && mp.role === "host" && Array.isArray(mp.blocked) ? mp.blocked : [];
+      const stamp = JSON.stringify([language, list]);
+      if (box.dataset.stamp === stamp) return;
+      box.dataset.stamp = stamp;
+      box.hidden = !list.length;
+      const title = document.createElement("div");
+      title.className = "label";
+      title.textContent = t("room.blocked");
+      box.replaceChildren(title, ...list.map(item => {
+        const row = document.createElement("div");
+        row.className = "blocked-row";
+        const name = document.createElement("span");
+        name.textContent = item.name;
+        row.append(name, actionButton("unblock", item.id, t("room.unblock")));
+        return row;
+      }));
     }
 
     // A player with an older SDK does not send them: a dash, not a zero.
     function playerStatsText(stats) {
-      const number = (value, unit = "") => Number.isInteger(value) ? value.toLocaleString("cs-CZ") + unit : "—";
+      const number = (value, unit = "") => Number.isInteger(value) ? value.toLocaleString(language) + unit : "—";
       const { level, experience, money } = stats || {};
-      return `Level ${number(level)} · zkušenosti ${number(experience)} · peníze ${number(money, " Kč")}`;
+      return t("peer.stats", { level: number(level), experience: number(experience), money: number(money, " Kč") });
+    }
+
+    // Without the build of the game before it. Older versions do not tell theirs.
+    function playerVersionText(player) {
+      if (!player.sdk) return player.has_state ? t("peer.old_sdk") : "";
+      return ` · SDK ${player.sdk.replace(/^\d+\./, "")}`;
     }
 
     function renderPeerList(players) {
@@ -2105,7 +2211,8 @@
         if (!empty || peers.children.length !== 1) {
           const message = document.createElement("p");
           message.className = "peer-empty label";
-          message.textContent = "Na relay teď není žádný připojený hráč.";
+          message.dataset.text = "dashboard.peer.nobody";
+          message.textContent = t("peer.nobody");
           peers.replaceChildren(message);
         }
         if (hoveredTrainId && hoveredTrainId.startsWith("player:")) setHoveredTrain(null);
@@ -2125,7 +2232,7 @@
           card.classList.add("selectable");
           card.setAttribute("role", "button");
           card.setAttribute("tabindex", "0");
-          card.title = "Kliknutím vybrat vlak na mapě a sledovat jeho polohu";
+          card.title = t("peer.select");
         } else {
           delete card.dataset.playerId;
           card.classList.remove("selectable", "map-highlighted", "tracking");
@@ -2139,17 +2246,21 @@
 
         const train = player.train || {};
         const station = stationLabel(train.station_id) || train.station_id || "—";
-        const role = (player.self ? "ty" : player.demo ? "ukázka" : "relay") + (player.admin ? " · správce místnosti" : "");
+        const role = (player.self ? t("peer.you") : player.demo ? t("peer.demo") : "relay") + (player.host ? t("peer.founder") : "") + (player.admin ? t("peer.admin") : "");
         const consist = player.consist_count || train.wagon_count;
         card.querySelector(".peer-name").textContent = player.name || playerId || "—";
         card.querySelector(".peer-role").textContent = role;
-        card.querySelector(".peer-stats").textContent = playerStatsText(player.stats);
+        card.querySelector(".peer-stats").textContent = playerStatsText(player.stats) + playerVersionText(player);
         card.querySelector(".peer-summary").textContent =
-          `EVČ ${train.evc || "—"} · ${formatValue(train.speed)} km/h · ${train.destination || "—"}`;
+          t("peer.summary", { number: train.evc || "—", speed: formatValue(train.speed), destination: train.destination || "—" });
         card.querySelector(".peer-details").textContent =
-          `stanice ${station} · souprava ${consist || "—"} · spline ${train.spline_name || "—"} · směr ${train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2"}`;
+          t("peer.details", { station, cars: consist || "—", spline: train.spline_name || "—",
+            direction: train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2" });
         card.querySelector(".peer-meta").textContent =
-          `id ${playerId || "—"} · ${player.address || "bez adresy"} · stav ${player.has_state ? "ano" : "čeká"} · ${playerAge(player.seen_ms)}`;
+          t("peer.meta", { id: playerId || "—", address: player.address || t("peer.no_address"),
+            state: t(player.has_state ? "peer.state_yes" : "peer.state_waiting"), age: playerAge(player.seen_ms) });
+
+        renderPeerActions(card, player);
 
         const current = peers.children[index] || null;
         if (current !== card) peers.insertBefore(card, current);
@@ -2169,24 +2280,27 @@
       const sessionRunning = Boolean(mp && (
         mp.session_running || mp.name || mp.player_id || mp.connected || mp.demo
       ));
-      const localSession = !sessionRunning ? (mp && mp.relay_running ? "jen relay" : "vypnutá") :
-        (mp.demo ? "demo" : mp.refused ? "klient odmítnut" : mp.connected ? "klient aktivní" : "klient čeká");
+      const localSession = !sessionRunning ? (mp && mp.relay_running ? t("mp.relay_only") : t("mp.off")) :
+        (mp.demo ? "demo" : t(mp.refused ? "mp.refused" : mp.connected ? "mp.active" : "mp.waiting"));
+      const room = (mp && mp.room) || {};
       const relayServer = relayServerLabel(mp);
-      const relayClient = mp && mp.relay_connected ? "připojen" :
-        ((mp && mp.refused) || (sessionRunning && !mp.demo ? "čeká" : "—"));
+      const steam = Boolean(mp && mp.transport === "steam");
+      const relayClient = mp && mp.relay_connected ? t("mp.joined") :
+        ((mp && mp.refused) || (sessionRunning && !mp.demo ? t("mp.waits") : "—"));
       const items = [
-        ["Režim multiplayeru", localSession],
+        [t("mp.mode"), localSession],
         ["Relay server", relayServer],
-        ["Místní klient → relay", relayClient],
-        ["Hráč", mp && mp.name],
-        ["Hráči na relay", relayPlayers.length],
-        ["Správce místnosti", mp && mp.admin && (mp.admin.name || mp.admin.player_id)],
+        [t(steam ? "mp.room_link" : "mp.relay_link"), relayClient],
+        [t("player"), mp && mp.name],
+        [t("mp.room"), room.name || (mp && mp.admin ? t("mp.no_name") : null)],
+        [t(steam ? "mp.in_room" : "mp.on_relay"), room.max_players ? t("mp.count", { number: relayPlayers.length, most: room.max_players }) : relayPlayers.length],
+        [t("mp.admin"), mp && mp.admin && (mp.admin.name || mp.admin.player_id)],
       ];
       const stamp = JSON.stringify(items);
       if (stamp !== renderMp._stamp) {
         renderMp._stamp = stamp;
         cards.innerHTML = items.map(([label]) =>
-          `<div class="card"><div class="label">${label}</div><div class="value"></div></div>`
+          `<div class="card"><div class="label">${esc(label)}</div><div class="value"></div></div>`
         ).join("");
         // Names come from other players, so they are never parsed as HTML.
         cards.querySelectorAll(".value").forEach((element, index) => {
@@ -2194,15 +2308,25 @@
         });
       }
       renderPeerList(players);
+      renderBlocked(mp);
     }
 
+    document.getElementById("panel-mp").addEventListener("click", ev => {
+      const button = ev.target.closest("button[data-room-action]");
+      if (!button) return;
+      const { roomAction: action, target } = button.dataset;
+      const name = (button.closest(".peer-actions") || button).dataset.name || "";
+      if (ROOM_ACTIONS[action] && !window.confirm(t(ROOM_ACTIONS[action] + "_ask", { name }))) return;
+      roomAction(action, target);
+    });
     peers.addEventListener("click", ev => {
+      if (ev.target.closest(".peer-actions")) return;
       const card = ev.target.closest(".peer.selectable[data-player-id]");
       if (!card || !peers.contains(card)) return;
       selectMapTrainById(playerMapKey(card.dataset.playerId));
     });
     peers.addEventListener("keydown", ev => {
-      if (ev.key !== "Enter" && ev.key !== " ") return;
+      if (ev.key !== "Enter" && ev.key !== " " || ev.target.closest(".peer-actions")) return;
       const card = ev.target.closest(".peer.selectable[data-player-id]");
       if (!card || !peers.contains(card)) return;
       ev.preventDefault();
@@ -2223,10 +2347,26 @@
     // With a multiplayer client the others see its name, not the one in the game.
     function ownPlayerName() {
       const mpName = latestMp && latestMp.name;
-      return (latestMp && latestMp.relay_host && mpName) || (latest && latest.player_name) || mpName || "—";
+      return (latestMp && (latestMp.relay_host || latestMp.transport === "steam") && mpName) || (latest && latest.player_name) || mpName || "—";
     }
 
     let telemetryPollFailures = 0;
+
+    function showStatus(key) {
+      const status = document.getElementById("status");
+      status.dataset.text = "dashboard." + key;
+      status.textContent = t(key);
+    }
+
+    // What the page has drawn and would otherwise keep until its data change.
+    function changeLanguage(page) {
+      useTexts(page);
+      applyTheme(document.documentElement.dataset.theme);
+      setEditing(document.body.classList.contains("editing"));
+      consistStamp = "";
+      if (latest) renderConsist(latest);
+      if (latestMp) renderMp(latestMp);
+    }
 
     async function tick() {
       try {
@@ -2234,7 +2374,7 @@
         telemetryPollFailures = 0;
         latest = data;
         followTrackedTrain();
-        document.getElementById("status").textContent = data.connected ? "Připojeno" : "Čekám na data ze hry";
+        showStatus(data.connected ? "status.connected" : "status.waiting");
         document.getElementById("playerName").textContent = ownPlayerName();
         fields.forEach(([, fn], index) => {
           cardNodes[index].textContent = formatValue(fn(data));
@@ -2249,7 +2389,7 @@
       } catch (_error) {
         telemetryPollFailures++;
         if (telemetryPollFailures >= 3) {
-          document.getElementById("status").textContent = latest ? "Data se obnovují…" : "Čekám na data ze hry";
+          showStatus(latest ? "status.again" : "status.waiting");
         }
       }
     }
@@ -2271,7 +2411,8 @@
         const health = await fetchJson("/health");
         document.getElementById("sdkVersion").textContent = health.sdk_version;
         document.getElementById("gameVersion").textContent = "build " + health.game_steam_build;
-        document.title = "Back in Service neoficiální komunitní SDK · hra " + health.game_steam_build + " · SDK " + health.sdk_version;
+        if (health.language && health.language !== language) changeLanguage(await fetchJson("/texts"));
+        document.title = t("page_title", { game: health.game_steam_build, sdk: health.sdk_version });
       } catch (_error) {
         // Version labels are static; a failed health request must not pause telemetry.
       }

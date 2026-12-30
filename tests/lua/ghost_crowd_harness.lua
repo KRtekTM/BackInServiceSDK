@@ -70,6 +70,7 @@ local ue = require("ghost_unreal")
 ue.object = function(path) return object({name = path}) end
 require("ghost_events").read = function() return {} end
 local crowd = require("ghost_crowd")
+local arrivals = require("ghost_arrivals")
 local world = object({name = "world"})
 function world:SpawnActor(_, location, rotation)
     local npc = person(location.X, location.Y, "nobody")
@@ -87,6 +88,7 @@ local function run(ms)
     for _ = 1, ms / 20 do
         now = now + 20
         crowd.tick(world, payload, viewer, now, 20)
+        arrivals.tick(now)
         for _, npc in ipairs(living()) do -- the engine moves whoever has a velocity
             local v = npc.CharacterMovement.Velocity
             npc.x, npc.y = npc.x + v.X * 0.02, npc.y + v.Y * 0.02
@@ -214,6 +216,28 @@ assert(#living() == 2 and #rows() == 16)
 room("me", {peer("eva", {1, 1, 9, 0, 0, 0, 0, 0, 2, 1, 1, 0 / 0, 0, 0, 0, 0, 3, 1}), {player_id = "x", crowd = {station = HERE}}, {player_id = "y"}})
 run(1000)
 assert(#living() == 2)
+
+-- Those who come in spread over the platform only in the game that makes them; the copies
+-- go where that game leads them, until this game takes them over.
+local function comes_in(npc)
+    npc.prichazi_na_nastupiste, npc.peron_spawner = true, platform
+    return npc
+end
+local incoming, before = comes_in(person(200, 0)), #living()
+room("me", {peer("eva", {99, 1, 1, 150, 0, 0, 0, 0})})
+run(2500)
+assert(incoming.peron_spawner == incoming, "has arrived on the platform")
+assert(#living() == before + 1 and #rows() == before * 8, "the others are told about him like before")
+local theirs = comes_in(living()[#living()])
+assert(theirs.dressed == "m012" and theirs["isCalled?"] == true)
+run(4500)
+assert(theirs.peron_spawner == platform and math.abs(theirs.x - 150) < 5, "a copy is left alone")
+room("me", {})
+run(4500)
+assert(theirs["isCalled?"] == false and theirs.peron_spawner == theirs, "now he is of this game")
+assert(#rows() == (before + 1) * 8)
+incoming.dead, theirs.dead = true, true
+run(600)
 
 -- The option ends: the game has its station back with the people in it.
 payload = {modes = {}, config = {shared_passengers = false}, room = {}, player_id = "me"}

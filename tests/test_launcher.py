@@ -1,4 +1,5 @@
 import time
+import tkinter as tk
 from types import SimpleNamespace
 
 import pytest
@@ -6,17 +7,26 @@ import pytest
 from bis_telemetry import GAME_STEAM_BUILD, PROJECT_NAME, __version__
 from bis_telemetry.firewall import FirewallState
 from bis_telemetry.install import inspect_install
-from bis_telemetry.launcher import LauncherApp, parse_http_port
-from bis_telemetry.loadcheck import NOT_LOADED, LoadCheck
+from bis_telemetry.launcher import LauncherApp, ViewSwitch, parse_http_port
+from bis_telemetry.i18n import LANGUAGES, text
+from bis_telemetry.loadcheck import LoadCheck
 from bis_telemetry.notices import NOTICE_KINDS
 from bis_telemetry.runtime import BridgeRuntime
 from bis_telemetry.preferences import load_launcher_settings, save_launcher_settings
+from bis_telemetry.upgrade import UpgradeError
+from bis_telemetry.updates import Release, game_news, tell_game
 
 
 @pytest.fixture(autouse=True)
 def _own_settings(monkeypatch, tmp_path) -> None:
     """Neither read nor change the settings of the person running the tests."""
     monkeypatch.setenv("BIS_TELEMETRY_HOME", str(tmp_path / "launcher-home"))
+
+
+@pytest.fixture(autouse=True)
+def _every_block(monkeypatch) -> None:
+    """Most tests are about the blocks that only the expert view has."""
+    monkeypatch.setattr("bis_telemetry.launcher.first_view", lambda _settings: "expert")
 
 
 @pytest.fixture(autouse=True)
@@ -31,9 +41,15 @@ def _no_firewall_change(monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_running_game(monkeypatch) -> None:
+    """A game that runs on this computer has its own messages for the window."""
+    monkeypatch.setattr("bis_telemetry.launcher.check_loaded", lambda _status: LoadCheck())
+
+
+@pytest.fixture(autouse=True)
 def _no_version_check(monkeypatch) -> None:
     """The tests must not depend on the internet and the latest release."""
-    monkeypatch.setattr("bis_telemetry.launcher.find_newer_version", lambda: None)
+    monkeypatch.setattr("bis_telemetry.launcher.find_newer_release", lambda: None)
 
 
 def _button_image_names(button) -> tuple[str, ...]:
@@ -135,6 +151,249 @@ def test_launcher_window_builds() -> None:
         app.destroy()
 
 
+def test_window_is_compact_in_every_language_and_follows_the_game(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        for language in LANGUAGES:
+            monkeypatch.setenv("BIS_LANGUAGE", language)
+            app._newer_version = "25714832.0.9.123"
+            app._follow_language()
+            app._offer_new_version()
+            app.name_var.set("Můj nick")
+            for view, widest, highest in (("simple", 700, 400), ("expert", 1180, 640)):
+                app.view_var.set(view)
+                app._show_view()
+                app.update()
+                size = view, language, app.winfo_width(), app.winfo_height(), app.winfo_reqwidth(), app.winfo_reqheight()
+                assert app.winfo_reqwidth() <= widest and app.winfo_reqheight() <= highest, size
+                assert app.winfo_width() >= app.winfo_reqwidth() and app.winfo_height() <= app.winfo_reqheight() + 8, size
+            assert app.launch_btn.cget("text") == text("launcher.launch", language)
+            assert app.version_var.get() == text("launcher.version", language, build=GAME_STEAM_BUILD, version=__version__) + text(
+                "launcher.newer", language, version="25714832.0.9.123")
+            assert app.name_var.get() == "Můj nick" and app.name_entry.get() == "Můj nick"
+            assert app.update_btn.winfo_manager()
+    finally:
+        app.destroy()
+
+
+def test_switch_shows_both_views_and_fills_the_open_one(monkeypatch) -> None:
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        for language in LANGUAGES:
+            monkeypatch.setenv("BIS_LANGUAGE", language)
+            opened = []
+            view = tk.StringVar(root, value="simple")
+            switch = ViewSwitch(root, view, lambda: (opened.append(view.get()), switch.paint()))
+            simple, expert = switch.buttons["simple"], switch.buttons["expert"]
+            root.update_idletasks()
+            assert simple.cget("text") == text("launcher.simple", language) and expert.cget("text") == text("launcher.expert", language)
+            assert switch.winfo_reqwidth() <= 300, (language, switch.winfo_reqwidth())
+            filled = simple.cget("background")
+            assert filled != expert.cget("background")
+            expert.invoke()
+            assert opened == ["expert"] and expert.cget("background") == filled != simple.cget("background")
+            switch.destroy()
+    finally:
+        root.destroy()
+
+
+def test_simple_view_has_one_button(monkeypatch) -> None:
+    monkeypatch.setattr("bis_telemetry.launcher.first_view", lambda _settings: "simple")
+    app = LauncherApp()
+    try:
+        app.update()
+        expert_only = (app.status_group, app.install_group, app.server_group, app.relay_group, app.client_group, app.launch_btn, app.footer_label)
+        assert app.one_click.winfo_ismapped() and not any(one.winfo_ismapped() for one in expert_only)
+        small = app.winfo_width(), app.winfo_height()
+        assert small[1] <= app.winfo_reqheight() + 8 and small[1] <= 400 and small[0] < 800
+        app._newer_version = "25714832.0.9.123"
+        app._offer_new_version()
+        app.update()
+        assert not app.update_btn.winfo_ismapped() and app.winfo_reqwidth() <= small[0]
+
+        app.view_switch.buttons["expert"].invoke()
+        app.update()
+        assert all(one.winfo_ismapped() for one in (*expert_only, app.update_btn)) and not app.one_click.winfo_ismapped()
+        assert app.winfo_width() >= 980 and app.view_var.get() == "expert"
+        app.view_switch.buttons["simple"].invoke()
+        app.update()
+        assert app.winfo_width() == small[0] and not any(one.winfo_ismapped() for one in (*expert_only, app.update_btn))
+        app.view_switch.buttons["expert"].invoke()
+        app._save_preferences()
+    finally:
+        app.destroy()
+    assert load_launcher_settings()["view"] == "expert"
+    app = LauncherApp()
+    try:
+        assert app.relay_group.winfo_manager() == "grid", "the choice is remembered"
+    finally:
+        app.destroy()
+
+
+@pytest.fixture
+def simple(monkeypatch):
+    """The simple view over a game that is only made up; ``status`` and ``pid`` are what the test changes."""
+    game = SimpleNamespace(pid=None, status={}, started=0, installed=[], opened=[], switched=[], problem=None, launch_problem=None)
+
+    def install(**kwargs):
+        kwargs.pop("tell")("download")
+        if game.problem:
+            raise game.problem
+        game.installed.append(kwargs)
+        game.status = {"missing_libraries": game.status.get("missing_libraries", ())}
+        return _shown_status(**game.status)
+
+    def update(**kwargs):
+        game.installed.append(("update", kwargs))
+        game.status = {}
+        return _shown_status()
+
+    def launch() -> str:
+        if game.launch_problem:
+            raise game.launch_problem
+        game.started += 1
+        return "steam"
+
+    def switch(arguments) -> None:
+        game.switched.append(arguments)
+        if game.problem:
+            raise game.problem
+
+    monkeypatch.setattr("bis_telemetry.launcher.first_view", lambda _settings: "simple")
+    monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: _shown_status(**{"game_running": game.pid is not None, **game.status}))
+    monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: game.pid)
+    monkeypatch.setattr("bis_telemetry.launcher.install_ue4ss", install)
+    monkeypatch.setattr("bis_telemetry.launcher.update_installed_mods", update)
+    monkeypatch.setattr("bis_telemetry.launcher.launch_game", launch)
+    monkeypatch.setattr("bis_telemetry.launcher.webbrowser.open", game.opened.append)
+    monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *_a, **_k: pytest.fail("a window in the simple view"))
+    monkeypatch.setattr("bis_telemetry.launcher.upgrade.switch", switch)
+    app = game.app = LauncherApp()
+    game.shown = lambda: (app.one_click.button.cget("text"), app.simple_var.get(), str(app.one_click.button.cget("state")))
+
+    def look(**status):
+        game.status = status
+        app._sync_controls()
+        return game.shown()
+
+    game.look = look
+    yield game
+    if app.winfo_exists():
+        app.destroy()
+
+
+NOTHING = {"ue4ss_installed": False, "telemetry_mod": False, "ghost_mod": False, "telemetry_mod_outdated": None, "ghost_mod_outdated": None}
+
+
+def test_one_click_installs_and_starts_the_game(simple) -> None:
+    assert simple.look(**NOTHING) == ("Nainstalovat a hrát", "Stáhne se UE4SS, zbytek je v balíčku. Pak se spustí hra.", "normal")
+    simple.app.one_click.button.invoke()
+    assert simple.shown()[::2] == ("Pracuji…", "disabled")
+    assert _wait(simple.app, lambda: simple.started == 1)
+    assert simple.installed == [{"telemetry": True, "ghost": True}]
+    assert simple.shown() == ("Pracuji…", "Spouštím hru…", "disabled")
+    simple.pid = 5
+    simple.app._sync_controls()
+    simple.app._follow_game(True)
+    assert simple.shown() == ("Hra běží", "Multiplayer najdeš v hlavním menu hry.", "disabled")
+    simple.pid = None
+    assert simple.look() == ("Hrát", "Všechno je připravené.", "normal")
+    simple.app.one_click.button.invoke()
+    assert simple.started == 2 and len(simple.installed) == 1
+
+
+def test_one_click_tells_the_reason_and_tries_again(simple) -> None:
+    simple.look(**NOTHING)
+    for problem, said in ((RuntimeError(text("install.no_download")), "UE4SS se nepodařilo stáhnout. Zkontroluj internet."),
+                          (PermissionError(13, "Access is denied"), text("launcher.one.write"))):
+        simple.problem = problem
+        simple.app.one_click.button.invoke()
+        assert _wait(simple.app, lambda: not simple.app.busy)
+        assert simple.shown() == ("Zkusit znovu", said, "normal") and simple.started == 0
+    simple.problem = None
+    simple.app.one_click.button.invoke()
+    assert _wait(simple.app, lambda: simple.started == 1)
+    simple.app._starting_until, simple.launch_problem = 0.0, RuntimeError(text("install.no_program"))
+    simple.look()
+    simple.app.one_click.button.invoke()
+    assert simple.shown() == ("Zkusit znovu", text("install.no_program"), "normal")
+
+
+def test_what_cannot_be_done_by_one_click_is_said(simple) -> None:
+    assert simple.look(game_found=False, **NOTHING) == ("Zkusit znovu", "Hra se nenašla. Nainstaluj ji ve Steamu.", "normal")
+    simple.app.one_click.button.invoke()
+    assert simple.started == 0 and simple.installed == [] and not simple.app.busy
+    # Visual C++ is asked for only after the installation, and the game does not start without it.
+    library = {"missing_libraries": ("msvcp140_atomic_wait.dll",)}
+    assert simple.look(**NOTHING, **library)[0] == "Nainstalovat a hrát"
+    simple.app.one_click.button.invoke()
+    assert _wait(simple.app, lambda: bool(simple.installed) and not simple.app.busy)
+    assert simple.shown() == ("Stáhnout Visual C++", "Hra ho potřebuje. Nainstaluj ho od Microsoftu a vrať se sem.", "normal")
+    simple.app.one_click.button.invoke()
+    assert simple.opened == ["https://aka.ms/vc14/vc_redist.x64.exe"] and simple.started == 0
+    assert simple.look()[0] == "Hrát"
+    # Old scripts in a running game are changed after it, and the game stays closed.
+    simple.pid = 5
+    assert simple.look(ghost_mod_outdated=True) == ("Hra běží", "Zavři hru, pak se SDK aktualizuje.", "disabled")
+    simple.app._follow_game(True)
+    simple.pid = None
+    simple.app._sync_controls()
+    simple.app._follow_game(False)
+    assert _wait(simple.app, lambda: not simple.app.busy)
+    assert simple.installed[-1] == ("update", {"telemetry": False, "ghost": True}) and simple.started == 0
+    assert simple.shown()[0] == "Hrát"
+
+
+def test_simple_view_takes_nothing_away(simple) -> None:
+    simple.app.telemetry_var.set(False)
+    simple.look(ghost_mod=False)
+    simple.app.one_click.button.invoke()
+    assert _wait(simple.app, lambda: simple.started == 1)
+    assert simple.installed == [{"telemetry": True, "ghost": True}]
+
+
+def test_one_click_updates_the_sdk_and_starts_the_game(simple, monkeypatch) -> None:
+    app, menu = simple.app, simple.app.sdk_menu
+    monkeypatch.setattr(menu, "updatable", True)
+    downloads, outcome = [], ["", "download"]
+
+    def download() -> bool:
+        downloads.append(True)
+        menu._error = outcome.pop()
+        menu.ready = None if menu._error else "25714832.9.9.9"
+        return True
+
+    monkeypatch.setattr(menu, "download", download)
+    app._found_release(Release("25714832.9.9.9", "https://github.com/x", "0" * 64, 5))
+    assert simple.look() == ("Aktualizovat a hrát", "Nová verze je připravená ke stažení.", "normal")
+    app.one_click.button.invoke()
+    app._follow_game(False)
+    assert simple.shown() == ("Zkusit znovu", text("launcher.update.download"), "normal")
+    closed = []
+    destroy = app.destroy
+    monkeypatch.setattr(app, "destroy", lambda: closed.append(True))
+    app.one_click.button.invoke()
+    app._follow_game(False)
+    assert _wait(app, lambda: bool(closed))
+    assert len(downloads) == 2 and simple.switched == [[]] and simple.started == 1
+    monkeypatch.setattr(app, "destroy", destroy)
+
+
+def test_failed_update_does_not_keep_the_player_from_the_game(simple, monkeypatch) -> None:
+    app, menu = simple.app, simple.app.sdk_menu
+    monkeypatch.setattr(menu, "updatable", True)
+    monkeypatch.setattr(menu, "download", lambda: setattr(menu, "_error", "damaged"))
+    app._found_release(Release("25714832.9.9.9", "https://github.com/x", "0" * 64, 5))
+    simple.look()
+    for _ in range(2):
+        app.one_click.button.invoke()
+        app._follow_game(False)
+    assert simple.shown() == ("Hrát", text("launcher.update.damaged"), "normal")
+    app.one_click.button.invoke()
+    assert simple.started == 1
+
+
 def test_launcher_grows_for_a_long_message() -> None:
     app = LauncherApp()
     try:
@@ -167,6 +426,7 @@ def test_refresh_status_keeps_install_status_when_relay_times_out(monkeypatch) -
         app.runtime.session = SimpleNamespace(
             name="Můj nick",
             refused=None,
+            role=lambda: None,
             mp_payload=lambda: {
                 "relay_connected": False,
                 "notes": ["Relay: timed out"],
@@ -210,7 +470,7 @@ def test_multiplayer_groups_follow_ghost_install_and_busy_state(monkeypatch) -> 
         def assert_groups_disabled(disabled: bool) -> None:
             for group in groups:
                 for widget in walk(group):
-                    if widget is app.wash_btn:
+                    if widget in (app.wash_btn, app.players_btn):
                         continue  # needs a running relay as well
                     state = widget.state()
                     assert ("disabled" in state) is disabled
@@ -380,8 +640,9 @@ def test_running_parts_lock_the_settings_they_read_at_start(monkeypatch) -> None
         monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *args, **_kw: errors.append(args))
         status = SimpleNamespace(game_found=True, game_running=False, ue4ss_installed=True, ghost_mod=True)
         server = {app.source_box, app.port_entry, app.demo_check}
-        relay = {app.relay_bind_entry, app.relay_port_entry, app.disable_ai_check, app.train_collisions_check}
-        client = {app.client_host_entry, app.client_port_entry, app.name_entry, app.reload_name_btn}
+        relay = {app.relay_bind_entry, app.relay_port_entry, app.disable_ai_check, app.train_collisions_check,
+                 app.room_name_entry, app.room_password_entry, app.room_limit_box}
+        client = {app.client_host_entry, app.client_port_entry, app.client_password_entry, app.name_entry, app.reload_name_btn}
 
         def locked() -> set:
             app._sync_controls(status)
@@ -607,7 +868,7 @@ def test_install_buttons_fit_with_the_longest_texts() -> None:
 def test_new_version_is_offered_and_opens_the_website(monkeypatch) -> None:
     opened = []
     monkeypatch.setattr("bis_telemetry.launcher.webbrowser.open", opened.append)
-    monkeypatch.setattr("bis_telemetry.launcher.find_newer_version", lambda: "25714832.0.9.123")
+    monkeypatch.setattr("bis_telemetry.launcher.find_newer_release", lambda: Release("25714832.0.9.123"))
     app = LauncherApp()
     try:
         app.update()
@@ -626,6 +887,39 @@ def test_new_version_is_offered_and_opens_the_website(monkeypatch) -> None:
         assert opened == ["https://krtektm.github.io/BackInServiceSDK/"]
     finally:
         app.destroy()
+
+
+def test_game_is_told_about_a_new_version_and_old_scripts(monkeypatch) -> None:
+    status = SimpleNamespace(
+        game_running=True, game_found=True, ue4ss_installed=True, ue4ss_current=True, telemetry_mod=True, ghost_mod=True,
+        telemetry_mod_outdated=False, ghost_mod_outdated=False, missing_libraries=(),
+    )
+    monkeypatch.setattr(LauncherApp, "_check_new_version", lambda self: None)
+    monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: None)
+    monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
+    app = LauncherApp()
+    try:
+        def news() -> dict:
+            app._sync_controls(status)
+            return game_news()
+
+        assert news() == {}
+        app._newer_version = "25714832.0.9.123"
+        assert news() == {"version": "25714832.0.9.123"}
+        status.ghost_mod_outdated = True
+        assert news() == {"version": "25714832.0.9.123", "scripts": "old"}
+        status.ghost_mod_outdated = False
+        app._newer_version = None
+        assert news() == {"scripts": "restart"}
+        status.game_running = False
+        assert news() == {}
+        status.game_running = True
+        assert news() == {}, "the game has loaded the new ones"
+        status.telemetry_mod_outdated = None
+        assert news() == {}, "nobody knows"
+    finally:
+        app.destroy()
+        tell_game(version=None, scripts=None)
 
 
 def test_nothing_is_offered_without_a_new_version() -> None:
@@ -652,13 +946,13 @@ def test_window_says_that_the_sdk_did_not_load(monkeypatch) -> None:
     app = LauncherApp()
     try:
         status = _shown_status(game_running=True)
-        check = LoadCheck(False, NOT_LOADED, "UE4SS se ve hře vůbec nespustilo.")
+        check = LoadCheck(False, text("loadcheck.not_loaded"), "UE4SS se ve hře vůbec nespustilo.")
         monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: status)
         monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: 1)
         monkeypatch.setattr("bis_telemetry.launcher.check_loaded", lambda _status: check)
         monkeypatch.setattr(app, "after", lambda *_args: None)
         app.refresh_status()
-        assert app.game_var.get() == NOT_LOADED
+        assert app.game_var.get() == check.headline
         assert app.mod_scripts_var.get() == check.reason
         assert app.game_folder_var.get() == f"Složka hry: {status.game_root}"
         check = LoadCheck(True)
@@ -669,6 +963,35 @@ def test_window_says_that_the_sdk_did_not_load(monkeypatch) -> None:
         assert app.game_var.get() == "Hra: běží, SDK je v ní načtené"
         assert app.mod_scripts_var.get().startswith("Skripty telemetrie i multiplayeru jsou aktuální.")
         assert "zavři hru" in app.mod_scripts_var.get()
+    finally:
+        app.destroy()
+
+
+def test_window_knows_about_a_room_chosen_in_the_game(monkeypatch) -> None:
+    app = LauncherApp()
+    try:
+        errors = []
+        monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *args, **_kw: errors.append(args[1]))
+        monkeypatch.setattr("bis_telemetry.launcher.inspect_install", lambda: _shown_status(game_running=True))
+        monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: 1)
+        monkeypatch.setattr("bis_telemetry.launcher.check_loaded", lambda _status: LoadCheck(True))
+        monkeypatch.setattr(app, "after", lambda *_args: None)
+        monkeypatch.setattr(BridgeRuntime, "offers_rooms", True)
+        app.refresh_status()
+        assert app.game_var.get() == "Hra: běží, SDK načtené. Multiplayer najdeš v jejím hlavním menu."
+        monkeypatch.setattr(BridgeRuntime, "in_steam_room", True)
+        monkeypatch.setattr(app.runtime, "mp_payload", lambda: {
+            "players": [{"player_id": "a"}, {"player_id": "b"}], "room": {"name": "Klidná směna", "max_players": 35}})
+        monkeypatch.setattr(app.runtime, "room_role", lambda: "admin")
+        app.refresh_status()
+        assert app.client_var.get() == "Místnost přes Steam: Klidná směna, hráči 2 z 35"
+        assert str(app.players_btn.cget("state")) == "normal"
+        # The client would need the place of the room; the running webserver must survive the try.
+        monkeypatch.setattr(BridgeRuntime, "running", True)
+        monkeypatch.setattr(app.runtime, "stop", lambda: errors.append("stopped"))
+        app._connect_client()
+        assert errors == [text("runtime.in_room")] and app.mp_var.get() is False
+        monkeypatch.undo()
     finally:
         app.destroy()
 
@@ -692,7 +1015,7 @@ def test_another_ue4ss_is_replaced_only_after_a_question(monkeypatch) -> None:
         assert calls == []
         monkeypatch.setattr("bis_telemetry.launcher.messagebox.askokcancel", lambda *_args, **_kwargs: True)
         app._install()
-        assert calls == [{"telemetry": True, "ghost": True, "replace_ue4ss": True}]
+        assert calls == [{"telemetry": True, "ghost": True, "replace_ue4ss": True, "tell": app._tell_step}]
     finally:
         app.destroy()
 
@@ -726,3 +1049,127 @@ def test_missing_visual_cpp_is_offered_but_does_not_block_the_installation(monke
         assert app.install_btn.cget("text") == "Vybrané skripty jsou aktuální"
     finally:
         app.destroy()
+
+
+@pytest.fixture
+def quiet(monkeypatch):
+    """A launcher started by the game, without a window. The game is a number that a test changes."""
+    game = SimpleNamespace(pid=5, started=[], switched=[], problem=None)
+
+    def switch(arguments) -> None:
+        game.switched.append(arguments)
+        if game.problem:
+            raise game.problem
+
+    monkeypatch.setattr("bis_telemetry.launcher.find_shipping_pid", lambda: game.pid)
+    monkeypatch.setattr("bis_telemetry.launcher.launch_game", lambda: game.started.append(True))
+    monkeypatch.setattr("bis_telemetry.launcher.upgrade.switch", switch)
+    monkeypatch.setattr("bis_telemetry.launcher.GAME_ENDED_S", 0.0)
+    app = LauncherApp(background=True)
+    game.app = app
+    yield game
+    app.destroy()
+
+
+def _wait(app, condition) -> bool:
+    """Runs the real main loop: workers may call after() only while it runs."""
+    deadline = time.monotonic() + 5
+
+    def check() -> None:
+        if condition() or time.monotonic() > deadline:
+            app.quit()
+        else:
+            app.after(20, check)
+
+    app.after(20, check)
+    app.mainloop()
+    return condition()
+
+
+def test_sdk_started_by_the_game_has_no_window_and_ends_with_it(quiet, monkeypatch) -> None:
+    app, ended = quiet.app, []
+    monkeypatch.setattr(app, "_end", lambda: ended.append(True))
+    app.update()
+    assert app.state() == "withdrawn" and not app._follow_game(True) and not ended
+    app._show_window()
+    app.update()
+    assert app.state() == "normal"
+    app._on_close()
+    assert app.state() == "withdrawn" and not ended, "the menu of the running game needs it"
+    quiet.pid = None
+    assert app._follow_game(False) and ended
+
+
+def test_sdk_waits_for_a_game_that_is_only_starting(quiet, monkeypatch) -> None:
+    monkeypatch.setattr(quiet.app, "_end", lambda: pytest.fail("ended"))
+    quiet.pid, quiet.app._game_seen = None, False
+    assert not quiet.app._follow_game(False)
+
+
+def test_downloaded_version_takes_over_after_the_game(quiet, monkeypatch) -> None:
+    app = quiet.app
+    closed = []
+    monkeypatch.setattr(app, "destroy", lambda: closed.append(True))
+    app.sdk_menu.ready = "25714832.9.9.9"
+    assert not app._follow_game(True) and not quiet.switched
+    app.sdk_menu.restart()
+    quiet.pid = None
+    app._follow_game(False)
+    assert _wait(app, lambda: bool(closed))
+    assert quiet.switched == [["--background"]] and quiet.started == [True]
+    monkeypatch.undo()
+
+
+def test_failed_version_leaves_this_one_working(quiet) -> None:
+    app = quiet.app
+    quiet.problem, quiet.pid = UpgradeError("start"), None
+    app.sdk_menu.ready = "25714832.9.9.9"
+    app._follow_game(False)
+    assert _wait(app, lambda: not app.busy and app.sdk_menu.ready is None)
+    assert quiet.started == [] and app.runtime._launcher_open
+    assert app.sdk_menu.state()["error"] == "start" and "zůstala ta předchozí" in app.status_var.get()
+
+
+def test_dashboard_is_started_for_the_game_without_a_message_box(quiet, monkeypatch) -> None:
+    app, asked = quiet.app, []
+    monkeypatch.setattr("bis_telemetry.launcher.messagebox.showerror", lambda *_a, **_k: pytest.fail("a window over the game"))
+    monkeypatch.setattr("bis_telemetry.launcher.port_open", lambda *_a: False)
+    monkeypatch.setattr(app.runtime, "start", lambda **kwargs: asked.append(kwargs))
+    app.sdk_menu.hear({"id": int(time.time() * 1000), "do": "dashboard"})
+    assert _wait(app, lambda: bool(asked))
+    assert app.sdk_menu.state()["dashboard"].startswith("http://127.0.0.1:")
+
+    def refuse(**_kwargs) -> None:
+        raise RuntimeError("Port už používá jiný program.")
+
+    monkeypatch.setattr(app.runtime, "start", refuse)
+    app._serve_dashboard()
+    assert app.sdk_menu.state()["error"] == "dashboard" and app.sdk_menu.state()["dashboard"] == ""
+
+
+def test_installation_says_what_it_is_doing(quiet, monkeypatch) -> None:
+    app, said = quiet.app, []
+    monkeypatch.setattr(app, "after", lambda _delay, call, *_args: call() if _delay == 0 else None)
+    app.status_var.trace_add("write", lambda *_args: said.append(app.status_var.get()))
+    monkeypatch.setattr("bis_telemetry.launcher.place.is_release", lambda: True)
+    monkeypatch.setattr("bis_telemetry.launcher.place.install_self", lambda: None)
+    app._placed(lambda: app._tell_step("download"))()
+    assert said == ["Ukládám SDK do počítače…", "Instaluji do hry…", "Stahuji UE4SS…"]
+
+
+def test_failed_work_reaches_the_player() -> None:
+    """The window calls back only after the worker has left its ``except``."""
+    later, failed, busy = [], [], []
+    app = SimpleNamespace(busy=False, set_busy=lambda *state: busy.append(state), _bg_fail=failed.append,
+                          after=lambda _delay, call: later.append(call))
+
+    def work() -> None:
+        raise RuntimeError("no connection")
+
+    LauncherApp._run_bg(app, work, "done")
+    deadline = time.monotonic() + 5
+    while not later and time.monotonic() < deadline:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    later[0]()
+    assert busy and [str(problem) for problem in failed] == ["no connection"]

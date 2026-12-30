@@ -4,7 +4,8 @@
 
 local SCHEMA = "bis.telemetry.v1"
 local INTERVAL_MS = 20
-local SHARED_WORLD = "BIS_SDK_MULTIPLAYER_WORLD"
+-- What BisGhost adds: the state of the world and the menu with the rooms.
+local SHARED = {"BIS_SDK_MULTIPLAYER_WORLD", "BIS_SDK_MULTIPLAYER_MENU"}
 local telemetry_endpoint
 local cached_actors, cached_trains, cached_timetable, slow_ticks = {}, {}, {}, 0
 local last_owned_train
@@ -680,8 +681,10 @@ local function write_snapshot(payload)
     end
     local text = encode(payload)
     if ModRef then
-        local world = try_call(function() return ModRef:GetSharedVariable(SHARED_WORLD) end)
-        if type(world) == "string" and world ~= "" then text = text:sub(1, -2) .. "," .. world .. "}" end
+        for _, key in ipairs(SHARED) do
+            local added = try_call(function() return ModRef:GetSharedVariable(key) end)
+            if type(added) == "string" and added ~= "" then text = text:sub(1, -2) .. "," .. added .. "}" end
+        end
     end
     file:write(text)
     file:close()

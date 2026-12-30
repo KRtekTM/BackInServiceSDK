@@ -82,38 +82,58 @@ local function sheet(half, height, first, last)
     return vertices, {0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7}, normals, uvs
 end
 
--- One sheet for one run, or nil. ``layer`` is higher for a newer painting.
-function window.create(world, look, texture, pose, half, height, run, layer, now)
+-- An actor with the mesh in the axes of the decal, or nil; ``fix`` puts it where it belongs and
+-- says whether it holds there.
+local function made(world, look, texture, pose, into, mesh, now, fix)
     local parent, names = material(now)
     local kind = ue.object("/Script/ProceduralMeshComponent.ProceduralMeshComponent")
     local normal, orm = can.picture(world, look.normal), can.picture(world, look.plastic)
     if not parent or not kind or not normal or not orm then return nil end
-    local into = ue.rotate(ue.quaternion(pose.rotation), {x = run.depth + (run.body and BODY_CM or LEAF_CM) - math.min(layer, LAYERS) * LAYER_CM, y = 0, z = 0})
+    into = ue.rotate(ue.quaternion(pose.rotation), {x = into, y = 0, z = 0})
     local p = pose.point
     local actor = ue.spawn(world, "StaticMeshActor", {point = {x = p.x + into.x, y = p.y + into.y, z = p.z + into.z}, rotation = pose.rotation})
     if not actor then return nil end
     ue.call(ue.get(actor, "RootComponent"), "SetMobility", 2)
     ue.straighten(actor, pose)
     local component = ue.result(actor, "AddComponentByClass", kind, false, ue.IDENTITY, false)
-    local vertices, triangles, normals, uvs = sheet(half, height, run.first, run.last)
     if not ue.valid(component)
-        or not ue.call(component, "CreateMeshSection_LinearColor", 0, vertices, triangles, normals, uvs, {}, {}, {}, {}, {}, false, false)
-        or ue.result(actor, "K2_AttachToComponent", run.parent, FName("None"), 1, 1, 1, false) ~= true then
+        or not ue.call(component, "CreateMeshSection_LinearColor", 0, mesh.vertices, mesh.triangles, mesh.normals, mesh.uvs, {}, {}, {}, {}, {}, false, false)
+        or not fix(actor, component) then
         ue.destroy(actor)
         return nil
     end
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetReceivesDecals", false)
-    -- A leaf is thinner than the decal, which would paint its inner side too.
-    if not run.body then ue.call(run.parent, "SetReceivesDecals", false) end
-    -- Paint lets no light through, whichever side it comes from.
-    pcall(function() component.bCastShadowAsTwoSided = true end)
-    ue.call(component, "SetCastShadow", true)
     local paint = ue.result(component, "CreateDynamicMaterialInstance", 0, parent, FName("None"))
     ue.call(paint, "SetTextureParameterValue", FName(names[2]), texture)
     ue.call(paint, "SetTextureParameterValue", FName(names[3]), normal)
     ue.call(paint, "SetTextureParameterValue", FName(names[4]), orm)
     return {actor = actor, material = paint, slot = names[2]}
+end
+
+-- One sheet for one run, or nil. ``layer`` is higher for a newer painting.
+function window.create(world, look, texture, pose, half, height, run, layer, now)
+    local vertices, triangles, normals, uvs = sheet(half, height, run.first, run.last)
+    local into = run.depth + (run.body and BODY_CM or LEAF_CM) - window.above(layer)
+    return made(world, look, texture, pose, into, {vertices = vertices, triangles = triangles, normals = normals, uvs = uvs}, now, function(actor, component)
+        if ue.result(actor, "K2_AttachToComponent", run.parent, FName("None"), 1, 1, 1, false) ~= true then return false end
+        -- A leaf is thinner than the decal, which would paint its inner side too.
+        if not run.body then ue.call(run.parent, "SetReceivesDecals", false) end
+        -- Paint lets no light through, whichever side it comes from.
+        pcall(function() component.bCastShadowAsTwoSided = true end)
+        ue.call(component, "SetCastShadow", true)
+        return true
+    end)
+end
+
+function window.above(layer) return math.min(layer, LAYERS) * LAYER_CM end
+
+-- Paint on a surface that stays where it is and lies on something solid (brno_wall.lua).
+function window.lay(world, look, texture, pose, mesh, now)
+    return made(world, look, texture, pose, 0, mesh, now, function(_, component)
+        ue.call(component, "SetCastShadow", false)
+        return true
+    end)
 end
 
 function window.picture(item, texture)

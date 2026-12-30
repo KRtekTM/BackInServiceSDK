@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import ctypes
 import os
+import sys
 from pathlib import Path
 
 
@@ -25,6 +27,19 @@ def feed_dir() -> Path:
         return Path(override)
     profile = os.environ.get("USERPROFILE")
     return (Path(profile) if profile else Path.home()) / ".backinservice-sdk"
+
+
+def for_game(path: Path) -> str:
+    """A path that Lua in the game can open: it knows only the letters of the old code page.
+
+    So a name with other letters is given in its short form, if the disk has one.
+    """
+    text = str(path.resolve())
+    if not text.isascii() and sys.platform == "win32":
+        buffer = ctypes.create_unicode_buffer(1024)
+        if 0 < ctypes.windll.kernel32.GetShortPathNameW(text, buffer, len(buffer)) < len(buffer):
+            text = buffer.value
+    return text.replace("\\", "/")
 
 
 def telemetry_file() -> Path:

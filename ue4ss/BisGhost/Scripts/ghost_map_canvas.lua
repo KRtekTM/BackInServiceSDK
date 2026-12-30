@@ -43,6 +43,8 @@ canvas.ME = "FF4FA3"
 -- The lamps by the state number of the game; 6 is yellow with the section occupied.
 local LAMPS = {{GREEN}, {GREEN, YELLOW}, {YELLOW}, {GREEN, YELLOW}, {RED}, {YELLOW}}
 
+local NOWHERE = {X = 0, Y = 0}
+
 local function target(world, width, height)
     local made = ue.result(ue.object(RENDERING), "CreateRenderTarget2D", world, width, height, 3, BLACK, false, false)
     return ue.valid(made) and made or nil
@@ -70,9 +72,47 @@ function canvas.create(world, width, height)
         base_width = math.floor(width * SHARP * MARGIN), base_height = math.floor(height * SHARP * MARGIN)}
 end
 
+-- The font of the game has neither a crown nor a star, so they are drawn. The points are
+-- of a picture 1 x 1, three to a triangle.
+local CROWN = {{0.06, 0.24}, {0.32, 0.56}, {0.12, 0.8}, {0.5, 0.1}, {0.74, 0.62}, {0.26, 0.62}, {0.94, 0.24}, {0.88, 0.8}, {0.68, 0.56},
+    {0.12, 0.8}, {0.3, 0.5}, {0.88, 0.8}, {0.12, 0.8}, {0.7, 0.5}, {0.88, 0.8}, {0.12, 0.9}, {0.88, 0.84}, {0.88, 0.9}, {0.12, 0.9}, {0.12, 0.84}, {0.88, 0.84}}
+local STAR = {}
+for index = 0, 4 do
+    local function point(turn, radius)
+        local a = math.rad(index * 72 + turn - 90)
+        return {0.5 + math.cos(a) * radius, 0.53 + math.sin(a) * radius}
+    end
+    local tip, left, right = point(0, 0.48), point(-36, 0.2), point(36, 0.2)
+    for _, item in ipairs({tip, right, left, {0.5, 0.53}, left, right}) do STAR[#STAR + 1] = item end
+end
+canvas.SIGNS = {crown = "FFC933", star = "7FD4FF"}
+local SIGN = 48
+function canvas.signs(world, map)
+    map.signs = {}
+    for name, points in pairs({crown = CROWN, star = STAR}) do
+        local picture, ink = target(world, SIGN, SIGN), color(canvas.SIGNS[name])
+        map.signs[name] = picture
+        if picture then
+            paint(world, picture, function(pen)
+                pen:K2_DrawPolygon(nil, {X = SIGN / 2, Y = SIGN / 2}, {X = SIGN, Y = SIGN}, 4, GROUND)
+                local list = {}
+                for index = 1, #points, 3 do
+                    local at = {}
+                    for corner = 0, 2 do at[corner] = {X = points[index + corner][1] * SIGN, Y = points[index + corner][2] * SIGN} end
+                    list[#list + 1] = {V0_Pos = at[0], V0_UV = NOWHERE, V0_Color = ink, V1_Pos = at[1], V1_UV = NOWHERE, V1_Color = ink,
+                        V2_Pos = at[2], V2_UV = NOWHERE, V2_Color = ink}
+                end
+                pen:K2_DrawTriangle(nil, list)
+            end)
+        end
+    end
+    return map.signs
+end
+
 -- The game itself would free the memory only after a minute.
 function canvas.release(map)
-    for _, picture in ipairs({map.view, map.base}) do
+    local signs = map.signs or {}
+    for _, picture in pairs({map.view, map.base, signs.crown, signs.star}) do
         if ue.valid(picture) then ue.call(ue.object(RENDERING), "ReleaseRenderTarget2D", picture) end
     end
 end
@@ -130,7 +170,6 @@ local function draw_base(world, map, x, y, scale)
 end
 
 -- A thick line has slanted ends that stick out, so a car is two triangles.
-local NOWHERE = {X = 0, Y = 0}
 local function box(pen, x, y, angle, length, width, ink)
     local ax, ay = math.cos(angle) * length / 2, math.sin(angle) * length / 2
     local bx, by = -math.sin(angle) * width / 2, math.cos(angle) * width / 2

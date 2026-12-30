@@ -13,6 +13,8 @@ import sys
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
+from .i18n import text as worded
+
 RELAY_RULE = "BackInServiceSDK-relay"
 CLIENT_RULE = "BackInServiceSDK-client"
 RULES_KEY = r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
@@ -30,13 +32,10 @@ class FirewallState:
 
     def summary(self) -> str:
         if self.rules == "ready" and self.blocking:
-            return (
-                "Pravidla firewallu jsou nastavená, jiné pravidlo Windows ale Python dál blokuje, "
-                "takže se k tvojí relay nemusí jít připojit."
-            )
+            return worded("firewall.ready_blocked")
         if self.rules == "ready":
-            return "Firewall pouští multiplayer relay i klienta."
-        return "Pravidla SDK ve firewallu nejsou."
+            return worded("firewall.ready")
+        return worded("firewall.missing")
 
 
 def current_program() -> str:
@@ -133,7 +132,7 @@ def _quote(text: str) -> str:
     for quote in "'\u2018\u2019\u201a\u201b":
         text = text.replace(quote, quote * 2)
     if '"' in text:
-        raise RuntimeError("Cesta k Pythonu obsahuje nepovolený znak.")
+        raise RuntimeError(worded("firewall.bad_path"))
     return f"'{text}'"
 
 
@@ -164,7 +163,7 @@ def allow_script(relay_port: int, client_port: int, program: str, unblock: Colle
 def _run_as_admin(script: str, window: int = 0) -> None:
     """Runs PowerShell after the Windows prompt and waits for its end."""
     if sys.platform != "win32":
-        raise RuntimeError("Pravidla firewallu jde nastavit jen ve Windows.")
+        raise RuntimeError(worded("firewall.only_windows"))
     from ctypes import wintypes
 
     class ShellExecuteInfo(ctypes.Structure):
@@ -210,17 +209,17 @@ def _run_as_admin(script: str, window: int = 0) -> None:
     if not shell32.ShellExecuteExW(ctypes.byref(info)):
         error = ctypes.get_last_error()
         if error == _ERROR_CANCELLED:
-            raise RuntimeError("Firewall se nezměnil, protože změna nedostala práva správce.")
-        raise RuntimeError(f"Firewall se nepodařilo změnit: {ctypes.FormatError(error)}")
+            raise RuntimeError(worded("firewall.no_rights"))
+        raise RuntimeError(worded("firewall.failed", error=ctypes.FormatError(error)))
     try:
         if kernel32.WaitForSingleObject(info.hProcess, 60_000) != 0:
-            raise RuntimeError("Windows na změnu firewallu dlouho neodpovídá. Za chvíli zkontroluj její stav.")
+            raise RuntimeError(worded("firewall.slow"))
         code = wintypes.DWORD()
         kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
     finally:
         kernel32.CloseHandle(info.hProcess)
     if code.value != 0:
-        raise RuntimeError("Windows změnu firewallu odmítl. Firewall možná spravuje jiný program nebo správce sítě.")
+        raise RuntimeError(worded("firewall.refused"))
 
 
 def allow_multiplayer(
@@ -230,7 +229,7 @@ def allow_multiplayer(
     _run_as_admin(allow_script(relay_port, client_port, program, unblock), window)
     state = inspect_firewall(relay_port, client_port, program=program)
     if state.rules != "ready":
-        raise RuntimeError("Pravidla firewallu se po změně nenašla.")
+        raise RuntimeError(worded("firewall.not_found"))
     return state
 
 

@@ -18,7 +18,14 @@ package.preload.ghost_widget = function() return {
     create = function(_, text) local item = {text = text}; texts[#texts + 1] = item; return item end,
     remove = function(item) if item then item.removed = true end end,
     valid = function(item) return item ~= nil and not item.removed end,
-    place = function(item, _, point) item.point = point end, show = function() end,
+    place = function(item, _, point) item.point, item.hidden = point, false end, show = function(item, on) item.hidden = not on end,
+    IN_BRNO_CM = 600,
+    name_over = function(item, _, _, name, point, distance, reach)
+        if distance > (reach or 12000) ^ 2 then if item then item.hidden = true end return item end
+        if not item then item = {text = name} texts[#texts + 1] = item end
+        item.point, item.hidden = point, false
+        return item
+    end,
 } end
 local figures = {}
 package.preload.ghost_avatar = function() return {
@@ -28,7 +35,7 @@ package.preload.ghost_avatar = function() return {
         function item.component:GetSocketLocation() return {X = pose.point.x, Y = pose.point.y, Z = pose.point.z + 120} end
         function item.component:GetSocketRotation() return {Pitch = 0, Yaw = 0, Roll = 80} end
         figures[#figures + 1] = item return item end,
-    animate = function() end,
+    animate = function(item, _, sitting) item.sitting = sitting end,
 } end
 package.preload.ghost_forager_route = function() return {{0, 0, 0, 10}, {1000, 0, 100, 0}, {1000, 1000, 0, 5}, {0, 1000, -50, 0}} end
 
@@ -138,15 +145,19 @@ local context = object("controller", {Pawn = pawn, bShowMouseCursor = false})
 function context:WasInputKeyJustPressed(name) return pressed == name.KeyName end
 local now, base = 0, math.floor(places.total) * 1000
 base = math.floor(1000 * places.total * 30000 + 0.5)
-local room = {admin = true}
-local offset = 0
+local room, always, eyes = {admin = true}, nil, {x = 0, y = 0, z = 100}
+local offset, extra = 0, false        -- whether the data of Brno are there
 local function tick(count, level)
     for _ = 1, count or 1 do
         now, time = now + 20, time + 0.02
         forager.tick(object("world"), context, object("camera"), {room = room, player_id = "me", generated_ms = base + now % 5000 - offset,
-            forager = room and {clock_offset_ms = offset, mushroom = "m.png", voices = recordings}}, level or "Metromap_03_23", {x = 0, y = 0, z = 100}, now, 20)
+            forager = room and {clock_offset_ms = offset, mushroom = "m.png", voices = recordings, brno = extra and {always = always, folder = "brno/", screen = "brno/zpatky-do-fachy.jpg"} or nil}}, level or "Metromap_03_23", eyes, now, 20)
         pressed = nil
     end
+end
+local function named()
+    for _, item in ipairs(texts) do if item.text == "Hóstibař" and not item.removed and not item.hidden then return true end end
+    return false
 end
 local function shown(part)
     for _, item in ipairs(texts) do if not item.removed and item.text:find(part, 1, true) then return item end end
@@ -177,7 +188,7 @@ assert(forager.export():match('^,"mushroom":%d+$'))
 assert(#worn == 1 and worn[1].actor.owner == pawn and worn[1].component.hidden == true)
 room.mushroom = true
 tick(600)
-assert(forager.export() ~= "" and not shown("nabízí"), "a mushroom gets no other one")
+assert(forager.export() ~= "" and not shown("nabízí"), "without Brno a mushroom gets no other one")
 assert(not shown("proměnil v houbu"))
 -- A crouched player squats, and the mushroom stays on the ground.
 assert(lowered == -85.8 and size.Z == 1)
@@ -201,7 +212,7 @@ tick(230)
 assert(forager.export() == "" and worn[2].actor.dead)
 -- With recordings he says aloud what is written, one line at a time.
 assert(#speakers == 0, "without them there is only the text")
-local TALK = require("ghost_forager_talk")
+local TALK, LANG = require("ghost_forager_talk"), require("ghost_lang")
 here = {X = 5000, Y = 0, Z = 84}
 recordings, LENGTHS.broken = {offer9 = {file = "broken", seconds = 1.5}}, 1.5
 for _, kind in ipairs({"offer", "refused"}) do
@@ -215,7 +226,7 @@ assert(#waves == 15 and not spoken and imports.refused2 == 2 and imports.broken 
 local function written()
     for _, item in ipairs(texts) do
         for _, kind in ipairs({"offer", "refused"}) do
-            for number, words in ipairs(TALK[kind]) do if not item.removed and item.text:find(words, 1, true) then return kind .. number end end
+            for number, words in ipairs(TALK[kind]) do if not item.removed and item.text:find(LANG.text(words), 1, true) then return kind .. number end end
         end
     end
 end
@@ -258,6 +269,538 @@ assert(not written() and not spoken.playing)
 repaired = true
 tick(3500)
 assert(imports.broken > 4 and waves[#waves].file == "broken", "asked again: " .. imports.broken)
+-- Some mushrooms lead to Brno ----------------------------------------------
+local brno, curtain, landing, ue = require("ghost_brno"), require("ghost_curtain"), require("ghost_landing"), require("ghost_unreal")
+local turned = {Pitch = 0, Yaw = 30, Roll = 0}
+function pawn:K2_TeleportTo(point) here = point return true end
+-- ``floor`` says where there is something to stand on.
+local seen_on, unreadable                -- the picture on it, and whether its own cannot be read
+local loading = {ToString = function() return "Načítání..." end}     -- the text of the game
+local missing, screens, written_on      -- a piece the game does not have
+local floor, frozen, falling, blind, deaf = function() return true end, false, false, 0, 0
+function context:GetWorld() return object("world") end
+pawn.CharacterMovement = object("movement", {DisableMovement = function() frozen = true end, SetMovementMode = function() frozen = false end,
+    IsFalling = function() return falling end, StopMovementImmediately = function() end})
+function context:SetIgnoreMoveInput(on) deaf = deaf + (on and 1 or -1) end
+function context:SetIgnoreLookInput(on) blind = blind + (on and 1 or -1) end
+do
+    local plain = ue.object
+    ue.object = function(path)
+        if missing and path:find(missing, 1, true) then return nil end
+        if path:find("WidgetLayoutLibrary") then
+            return object("layout", {GetViewportSize = function() return {X = 3840, Y = 1080} end, GetViewportScale = function() return 1 end})
+        elseif path:find("GameplayStatics") then return object("statics", {GetGameInstance = function() return object("game") end}) end
+        if path:find("KismetRenderingLibrary") then
+            return object("rendering", {ImportFileAsTexture2D = function(_, _, file) return not unreadable and object(file) or nil end})
+        end
+        if path:find("KismetTextLibrary") then
+            return object("texts", {TextFromStringTable = function(_, table, key)
+                assert(table == "/Game/MenuSystemPro/ExampleContent/Text/Menu/ST_Menu.ST_Menu" and key == "MainMenu_Loading")
+                if not loading then error("cannot be read") end
+                return loading
+            end})
+        end
+        if path ~= "/Script/Engine.Default__KismetSystemLibrary" then return plain(path) end
+        return object("system", {LineTraceSingle = function(_, _, from, to) return floor(from, to) end})
+    end
+end
+-- The screen: how many are on the monitor, and what is written on it.
+screens, written_on = 0, nil
+FText = function(text) return text end
+StaticConstructObject = function()
+    local part = object("part", {Font = {}, Image = {ImageSize = {}, TintColor = {}, OutlineSettings = {}}})
+    function part:AddChildToCanvas() return object("slot") end
+    function part:SetFont() end
+    function part:SetBrushResourceObject(picture) seen_on = picture end
+    function part:SetColorAndOpacity() end
+    function part:SetText(text) written_on = text end
+    function part:AddToViewport() screens = screens + 1 end
+    function part:RemoveFromParent() screens = screens - 1 end
+    return part
+end
+function context:GetControlRotation() return turned end
+function context:SetControlRotation(value) turned = value end
+local function run(count)
+    for _ = 1, count or 1 do
+        curtain.tick(now + 20)
+        landing.tick(context, brno.safe(), brno.waiting(), now + 20)
+        tick()
+    end
+end
+local function free() return not curtain.up() and screens == 0 and not frozen and blind == 0 and deaf == 0 and not brno.waiting() end
+local function held() return curtain.up() and screens == (missing and 0 or 1) and frozen and blind == 1 and deaf == 1 end
+local function eat()
+    run(600)
+    assert(shown("nabízí"), "he offers one")
+    pressed = "E"
+    run(2)
+end
+-- Until it is over, how long it took in ms.
+local function wait(most)
+    local from = now
+    while brno.waiting() do
+        run()
+        assert(now - from < most, "it takes too long")
+    end
+    return now - from
+end
+here = {X = 0, Y = 0, Z = 84}
+run(20)
+assert(free() and not brno.leads(true), "without the square nobody goes there")
+local built, settled, wanted, inside, gone, made = false, true, 0, false, 0, nil
+local broken = false
+local seat = {point = {x = 3000000, y = -3000000, z = 10100}, rotation = {pitch = 0, yaw = 90, roll = 0},
+    basket = {point = {x = 2999900, y = -3000000, z = 10100}, rotation = {pitch = 0, yaw = 0, roll = 0}}}
+brno.use({failed = function() return broken end, ready = function() return built end, progress = function() return made and made() end, prepare = function(files) assert(files.folder == "brno/" and curtain.up()) wanted = wanted + 1 end,
+    settled = function() return settled end, entered = function() inside = true end, left = function() inside, built = false, false end,
+    release = function() gone = gone + 1 built = false end, arrival = {point = {x = 3000200, y = -3000000, z = 10084}, yaw = 180}, forager = seat})
+extra = true
+local led = 0
+for _ = 1, 5000 do if brno.leads() then led = led + 1 end end
+assert(led > 800 and led < 1200, "about one in five: " .. led)
+assert(brno.leads(false, 1) and not brno.leads(false, 2) and brno.leads(true, 2))
+local leads = brno.leads
+brno.leads = function() return false end
+eat()
+assert(shown("proměnil v houbu") and not brno.here() and forager.export() ~= "", "mostly it is as before")
+brno.leads = leads
+always = true
+run(230)
+assert(forager.export() == "")
+
+-- A square that cannot be made whole is not shown: he is soon back in Prague and has never left it.
+broken = true
+eat()
+run(200)
+assert(free() and not brno.here() and not inside and gone == 1 and here.X == 0, "nobody comes to half a square")
+broken, wanted, gone = false, 0, 0
+wait(1000)
+run(600)
+
+-- First his words, then nobody moves until the square stands and is alive.
+eat()
+assert(wanted == 0 and shown("začíná působit") and brno.waiting() and not curtain.up() and blind == 0, "first he says something")
+run(120)
+assert(wanted == 1 and held() and not shown("nabízí") and not brno.here() and here.X == 0)
+built, settled = true, false
+run(30)
+assert(inside and brno.here() and here.X == 3000200 and turned.Yaw == 180 and held(), "he is there and sees it later")
+assert(written_on == loading, "the text of the game itself, so in the language of the player")
+local function is_own() return seen_on ~= nil and seen_on.GetFName().ToString() == "brno/zpatky-do-fachy.jpg" end
+assert(is_own(), "the Christmas tram on the way to Brno")
+settled = true
+wait(1000)
+assert(free() and shown("do Brna") and forager.export() == "" and gone == 0)
+-- The way home is for him to find out, so neither the news nor the name of Hóstibař tells it.
+assert(not shown("Prahy") and not shown("Hóstibař"), "nothing gives away the way back")
+eyes = {x = 3001000, y = -3000000, z = 10150}
+run(3)
+assert(not named(), "from afar he has no name there")
+here, eyes = {X = 3000100, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+run(3)
+assert(figures[#figures].pose.point.x == 3000000, "he sits there")
+assert(figures[#figures].sitting, "at the wheel")
+assert(named(), "who has found him sees who it is")
+always = false
+-- Who refuses and stays is told about the town.
+run(600)
+assert(shown("nabízí") and shown("„"))
+pressed = "Q"
+run(300)
+local TOLD = require("ghost_forager_talk").brno_tale
+local told = {}
+for _ = 1, 9000 do
+    run()
+    for number, words in ipairs(TOLD) do if shown(LANG.text(words)) then told[number] = true end end
+end
+assert(#told == #TOLD, "every tale gets its turn")
+-- After the washing the player answers him aloud, and he speaks only when that is over.
+do
+    local chore, talk = require("brno_chore"), require("brno_talk")
+    local WORDS = require("ghost_forager_talk")
+    local state, forgive, answer, takes, asked = chore.state, chore.forgive, talk.answer, 1.2, {}
+    local washed
+    local function heard(kind) for _, words in ipairs(WORDS[kind]) do if shown(LANG.text(words)) then return true end end end
+    chore.state = function() return washed and "done" or nil end
+    chore.forgive = function() washed = nil end
+    talk.answer = function(_, name) asked[#asked + 1] = name return takes end
+    local function refuse()
+        washed = true
+        run(700)
+        assert(heard("brno_forgiven") and shown("nabízí"))
+        pressed = "Q"
+        run()
+        assert(not shown("nabízí"))
+    end
+    refuse()
+    assert(asked[1] == "hrac_nechci" and not heard("brno_refused"), "he waits for the end of the answer")
+    run(50)
+    assert(not heard("brno_refused"))
+    run(15)
+    assert(heard("brno_refused") and #asked == 1)
+    -- Without a recording he answers at once, as before.
+    takes = 0
+    refuse()
+    assert(heard("brno_refused") and #asked == 2)
+    -- An offer without any punishment is not answered aloud.
+    here = {X = 3005000, Y = -3000000, Z = 10084}
+    run(700)
+    here = {X = 3000100, Y = -3000000, Z = 10084}
+    run(700)
+    assert(shown("nabízí"))
+    pressed = "Q"
+    run()
+    assert(heard("brno_refused") and #asked == 2)
+    chore.state, chore.forgive, talk.answer = state, forgive, answer
+end
+here = {X = 3005000, Y = -3000000, Z = 10084}
+run(300)
+
+-- Prague without a floor: he hangs there unseen, and after a minute he is back in Brno.
+here = {X = 3000100, Y = -3000000, Z = 10084}
+always = true
+floor = function(from) return from.X > 1000000 end
+eat()
+run(1000)
+assert(brno.here() and inside and here.X == 0 and held(), "the square stays until he stands")
+assert(seen_on and not is_own(), "the metro on the way to Prague")
+assert(written_on == loading, "the same text on the way back")
+wait(60000)
+assert(free() and brno.here() and inside and here.X == 3000200 and shown("nezabral"))
+-- The floor comes later.
+here = {X = 3005000, Y = -3000000, Z = 10084}
+run(700)
+here = {X = 3000100, Y = -3000000, Z = 10084}
+eat()
+run(200)
+assert(held() and here.X == 0 and brno.here())
+floor = function() return true end
+wait(1500)
+assert(free() and shown("zpátky do Prahy") and not brno.here() and not inside and here.X == 0 and turned.Yaw == 30 and forager.export() == "")
+eyes = {x = 0, y = 0, z = 100}
+
+-- The second mushroom -------------------------------------------------------
+-- Whoever is a mushroom goes to Brno with the next one, whatever he would draw, and comes there as the player.
+do
+    local random, rolls = math.random, 0
+    local function meal() return forager.export():match('^,"mushroom":(%d+)$') end
+    math.random = function() rolls = rolls + 1 return 2 end
+    always = false
+    local function turn()
+        eat()
+        room.mushroom = true
+        run(20)
+        assert(meal() and shown("proměnil v houbu") and not brno.waiting() and not worn[#worn].actor.dead, "the first one is as before")
+        return meal(), worn[#worn]
+    end
+    -- No picture of the game shows him in Brno as a mushroom, neither to himself nor to the others.
+    local function travel(own)
+        while brno.waiting() do
+            run()
+            assert(not (here.X > 1000000 and (meal() or not own.actor.dead)), "a mushroom in Brno")
+        end
+    end
+    local first, own = turn()
+    -- When the way fails before he leaves Prague, he stays what he is and may try again.
+    for _ = 1, 2 do
+        broken = true
+        eat()
+        run(200)
+        assert(free() and not brno.here() and here.X == 0 and meal() == first and not own.actor.dead and shown("nezabral"))
+        broken = false
+    end
+    extra = false
+    run(600)
+    assert(not shown("nabízí") and meal() == first, "the data of Brno are missing")
+    extra = true
+    -- The room is lost on the way.
+    eat()
+    run(120)
+    local kept = room
+    room = nil
+    run(2)
+    assert(free() and not brno.here() and meal() == first)
+    room = kept
+    eat()
+    assert(rolls == 1 and shown("začíná působit") and meal() == first, "it is not drawn again")
+    own = worn[#worn]
+    run(120)
+    -- The others hear it before he moves, and he himself waits for the square as long as it takes.
+    room.mushroom = nil
+    run(600)
+    assert(held() and not meal() and not own.actor.dead and here.X == 0)
+    room.mushroom = true
+    built = true
+    travel(own)
+    assert(free() and brno.here() and own.actor.dead and not meal() and shown("do Brna"))
+    -- The word of the SDK about the old mushroom comes late and changes nothing.
+    run(20)
+    room.mushroom = nil
+    run(300)
+    assert(not meal() and #worn > 0 and worn[#worn].actor.dead)
+    here, eyes = {X = 3000100, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+    eat()
+    wait(5000)
+    assert(free() and not brno.here() and here.X == 0 and not meal() and shown("zpátky do Prahy"), "he stays the player")
+    eyes = {x = 0, y = 0, z = 100}
+    -- After that a mushroom counts as the first one again.
+    local third, other = turn()
+    assert(rolls == 2 and third ~= first and other ~= own)
+    -- Without a floor in Brno he is back in Prague, already as the player.
+    floor = function(from) return from.X < 1000000 end
+    eat()
+    built = true
+    travel(other)
+    assert(rolls == 2 and free() and not brno.here() and not inside and here.X == 0 and not meal() and other.actor.dead)
+    floor = function() return true end
+    room.mushroom = nil
+    run(600)
+    math.random, always = random, true
+end
+
+-- A square that is never finished: after a minute he stands where he was.
+gone = 0
+unreadable = true
+local kept_text = loading
+loading = {ToString = function() return "<MISSING STRING TABLE ENTRY>" end}
+eat()
+local took = wait(62000)
+assert(written_on == "LOADING", "a text the game does not have")
+assert(seen_on and not is_own(), "the one of the game when ours cannot be read")
+unreadable = false
+assert(took > 55000 and free() and not brno.here() and here.X == 0 and gone == 1 and shown("nezabral"))
+-- Neither does it help when there is no floor under him in Brno.
+run(300)
+floor = function(from) return from.X < 1000000 end
+written_on, loading = nil, nil
+eat()
+built = true
+wait(62000)
+assert(written_on == "LOADING", "a text that cannot be read")
+assert(free() and not brno.here() and not inside and here.X == 0 and gone == 2)
+floor = function() return true end
+-- A slow computer makes the square for minutes: he waits as long as it goes on.
+run(300)
+eat()
+local from = now
+made = function() return math.min(now - from, 100000) end
+took = wait(170000)
+assert(took > 155000 and free() and not brno.here() and gone == 3, "a minute after the last piece, " .. took)
+made, gone = nil, 2
+-- When nobody cares for the trip any more, he is let go.
+run(300)
+written_on = nil
+local whole = ue.object
+ue.object = function(path) if not path:find("ST_Menu", 1, true) then return whole(path) end end
+eat()
+run(120)
+assert(held() and written_on == "LOADING", "without the table")
+loading, ue.object = kept_text, whole
+for _ = 1, 130 do now, time = now + 20, time + 0.02 curtain.tick(now) end
+assert(not curtain.up() and screens == 0 and not frozen and blind == 0 and deaf == 0)
+-- The room is gone before the square stands.
+local kept = room
+room = nil
+run(2)
+assert(free() and not brno.here() and gone == 3)
+room = kept
+run(300)
+-- Another map in the middle of it, this time without the picture: rather nothing than a grey grid.
+missing, unreadable = "BIS_81", true
+eat()
+run(120)
+assert(held())
+missing, unreadable = nil, false
+forager.reset() landing.reset()
+blind, deaf, frozen = 0, 0, false
+run(200)
+assert(free() and not brno.here())
+
+-- Who leaves the room in Brno comes home too, he would be there no more.
+eat()
+built = true
+wait(5000)
+assert(brno.here())
+kept = room
+room = nil
+run(2)
+wait(3000)
+assert(not brno.here() and here.X == 0 and free())
+-- A gap in the messages is no end of the room: he stays, walks and everything goes on after it.
+do
+    local told
+    local said, write = {}, print
+    print = function(text) said[#said + 1] = text end
+    local function logged(part)
+        local count = 0
+        for _, text in ipairs(said) do if text:find(part, 1, true) then count = count + 1 end end
+        return count
+    end
+    local real = forager.tick
+    -- ``told`` is what comes instead of the usual message.
+    forager.tick = function(world_, context_, camera_, payload, ...)
+        payload.modes = {multiplayer = true}
+        return real(world_, context_, camera_, told or payload, ...)
+    end
+    -- He walks around, so the player waits for him.
+    local function take()
+        for _ = 1, 4000 do if not shown("nabízí") then run() end end
+        pressed = "E"
+        run(2)
+        assert(brno.waiting())
+    end
+    local function go()
+        told, room = nil, kept
+        here, eyes = {X = 0, Y = 0, Z = 84}, {x = 0, y = 0, z = 100}
+        take()
+        built = true
+        wait(5000)
+        assert(brno.here() and not forager.late())
+        here, eyes = {X = 3005000, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+        run(300)
+    end
+    go()
+    local RETRYING = {generated_ms = 1, player_id = "me", modes = {multiplayer = true}}
+    -- The launcher was busy for 6 s on 2026-12-30: the game knows it after 2.5 s, so 3.5 s are left.
+    for _, late in ipairs({{{}, 0.5}, {{}, 1.5}, {{}, 3.5}, {{}, 7.5}, {{}, 22.5}, {RETRYING, 0.02}, {RETRYING, 6}, {RETRYING, 25}}) do
+        local seat_ = figures[#figures]
+        said = {}
+        told = late[1]
+        for _ = 1, late[2] * 50 do
+            run()
+            assert(brno.here() and not brno.waiting() and free() and inside and forager.late(), "he stays, " .. late[2])
+            assert(forager.room_seconds() and figures[#figures] == seat_ and not seat_.actor.dead, "and so does Hóstibař")
+        end
+        here.X = here.X + 100
+        told = nil
+        run(100)
+        assert(brno.here() and free() and not forager.late() and figures[#figures] == seat_ and here.X % 100 == 0)
+        assert(#said == 2 and logged("the player stays") == 1 and logged(string.format("known again after %.1f s", late[2])) == 1, table.concat(said, "\n"))
+    end
+    -- One gap after another is not one long gap.
+    for _ = 1, 4 do told = {} run(1000) told = nil run(2) end
+    assert(brno.here() and free())
+    -- Whoever wants to go home can go also meanwhile.
+    here = {X = 3000100, Y = -3000000, Z = 10084}
+    told = {}
+    eat()
+    wait(5000)
+    assert(not brno.here() and free() and here.X == 0 and logged("back to Prague, a mushroom") == 1)
+    -- The launcher has crashed, or the server does not come back: he waits half a minute.
+    for _, never in ipairs({{}, RETRYING}) do
+        go()
+        told = never
+        run(1490)
+        assert(brno.here() and not brno.waiting())
+        run(15)
+        assert(brno.waiting(), "but not for ever")
+        assert(logged(never == RETRYING and "back to Prague, the SDK is looking for the room for 30.0 s" or "back to Prague, no message from the SDK for 30.0 s") == 1)
+        wait(5000)
+        run(5)
+        assert(not brno.here() and here.X == 0 and free() and not forager.late())
+    end
+    -- He was sent away, has left the room or closed the SDK: at once.
+    for _, over in ipairs({{generated_ms = 1, modes = {}}, {generated_ms = 1, modes = {telemetry = true, multiplayer = false}}}) do
+        go()
+        told = {}
+        run(100)
+        told = over
+        run()
+        assert(brno.waiting() and not forager.late())
+        assert(logged(over.modes.telemetry and "back to Prague, the SDK is in no room any more" or "back to Prague, the SDK has ended") == 1)
+        told = {}
+        wait(5000)
+        assert(not brno.here() and here.X == 0 and free())
+    end
+    -- In Prague nothing waits, but on the way to Brno it does.
+    told = nil
+    run(300)
+    told = {}
+    run()
+    assert(not forager.room_seconds() and not forager.late())
+    told, eyes = nil, {x = 0, y = 0, z = 100}
+    take()
+    run(120)
+    assert(held())
+    told = {}
+    run(200)
+    assert(held() and forager.late())
+    told, built = nil, true
+    wait(5000)
+    assert(brno.here() and free())
+    room = nil
+    told = {generated_ms = 1, modes = {}}
+    run()
+    wait(5000)
+    told, forager.tick, print = nil, real, write
+    here, eyes = {X = 0, Y = 0, Z = 84}, {x = 0, y = 0, z = 100}
+end
+-- The mod ends while he is there.
+FindFirstOf = function(class) return class == "playerController_C" and context or nil end
+room = kept
+run(300)
+eat()
+built = true
+wait(5000)
+assert(brno.here())
+gone = 0
+forager.release()
+assert(gone == 1 and not brno.here() and not inside and here.X == 0 and free())
+always = nil
+run(600)
+
+-- A new map ----------------------------------------------------------------
+-- He is held at its beginning until there is a floor, also when he already fell a bit.
+local START = {X = 500, Y = 500, Z = 200}
+FindAllOf = function(class) return class == "PlayerStart" and {object("start", {K2_GetActorLocation = function() return START end})} or waves end
+local function step(count) for _ = 1, count or 1 do now, time = now + 20, time + 0.02 landing.tick(context, nil, false, now) end end
+landing.reset()
+floor = function() return false end
+here, falling = {X = 500, Y = 500, Z = 120}, true
+step()
+assert(frozen and here.Z == 200, "back to where the map begins")
+step(200)
+assert(frozen)
+floor = function() return true end
+step(4)
+assert(not frozen)
+-- A map without a floor holds nobody for ever, and one with it nobody at all.
+landing.reset()
+floor = function() return false end
+step(490)
+assert(frozen)
+step(20)
+assert(not frozen)
+landing.reset()
+floor, falling = function() return true end, false
+for _ = 1, 10 do step() assert(not frozen) end
+-- At an edge there is something only under him: three seconds are enough.
+landing.reset()
+floor = function(from) return from.X == here.X and from.Y == here.Y end
+step(100)
+assert(frozen)
+step(60)
+assert(not frozen)
+-- Whoever falls out of the world is put back where he stood; who only jumps down is not.
+floor = function() return true end
+here = {X = 500, Y = 500, Z = 200}
+step(100)
+falling, here = true, {X = 600, Y = 500, Z = -200}
+step(3)
+assert(here.Z == -200, "there is a floor below him")
+floor = function() return false end
+step()
+assert(here.Z > 200 and here.X == 500)
+-- In a train he is left alone.
+landing.reset()
+context.Pawn = object("train", {GetClass = function() return object("BP_Train_8171_C") end, CharacterMovement = pawn.CharacterMovement})
+frozen = false
+step(20)
+assert(not frozen)
+context.Pawn, falling, floor = pawn, false, function() return true end
+step(20)
+here = {X = 0, Y = 0, Z = 84}
+tick(600)
 -- Outside a room there is nobody.
 room = nil
 local last = figures[#figures]

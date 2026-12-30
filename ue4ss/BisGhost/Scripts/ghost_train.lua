@@ -210,6 +210,17 @@ local function swing_door(name, class, actor)
     return {name = swing.name, angle = angle, turned = yaw and motion.angle_delta(yaw, swing.closed) or 0}
 end
 
+-- The slide of a passenger door as the game does it, measured there: 24 places in 2.3 s,
+-- the same way back. The recording of the door is made for it.
+local SLIDE_MS = 2300
+local SLIDE = {0, 0.027, 0.043, 0.051, 0.055, 0.062, 0.083, 0.101, 0.123, 0.142, 0.163, 0.182,
+    0.199, 0.229, 0.274, 0.334, 0.402, 0.477, 0.557, 0.638, 0.717, 0.79, 0.928, 1}
+local function slide(amount)
+    local at = amount * (#SLIDE - 1)
+    local index = math.min(#SLIDE - 1, math.floor(at) + 1)
+    return SLIDE[index] + (SLIDE[index + 1] - SLIDE[index]) * (at - index + 1)
+end
+
 -- How far each leaf of an open passenger door slides, measured in the game.
 local function door_travel(class)
     return class:find("BP_Train_8", 1, true) and 67 or 63.4
@@ -405,6 +416,11 @@ local function blueprint_rows(task, nodes, parent, depth, door, roots_only)
             end
         end
     end
+end
+
+-- A part of the game's own train as it was designed, for its settings.
+function train.component(class, name)
+    return ue.object((ASSETS[class] or ASSETS.BP_Train_8171_C) .. ":" .. name .. "_GEN_VARIABLE")
 end
 
 local function start_blueprint(class, role)
@@ -645,6 +661,7 @@ function train.add_mesh(world, slot)
     end
     ue.call(component, "SetCollisionEnabled", 0)
     ue.call(component, "SetGenerateOverlapEvents", false)
+    ue.call(component, "SetLightingChannels", true, true, false) -- as the game's own trains
     local ok, assigned = ue.call(component, "SetStaticMesh", mesh)
     if not ok or assigned == false then
         ue.destroy(actor)
@@ -834,14 +851,15 @@ function train.update_details(world, slot, details, distance, light, now, dt, bu
         if door.visible then
             local part = door.door
             local target = details[part.door] == true and 1 or 0
-            local old = door.open or 0
-            local amount = math.max(old - dt / 430, math.min(old + dt / 430, target))
-            if amount ~= old then
+            -- A car that comes into sight with its doors open does not open them now.
+            local old = door.open or target
+            local amount = math.max(old - dt / SLIDE_MS, math.min(old + dt / SLIDE_MS, target))
+            if amount ~= (door.open or 0) then
                 local point = part.pose.point
-                local eased = amount * amount * (3 - 2 * amount)
+                local eased = slide(amount)
                 ue.call(door.actor, "K2_SetActorRelativeLocation", {X = point.x + part.travel * eased, Y = point.y, Z = point.z}, false, {}, true)
-                door.open = amount
             end
+            door.open = amount -- also a closed one, or its first opening would be a jump
         end
     end
     swing_doors(slot, details.open_doors or {}, dt)

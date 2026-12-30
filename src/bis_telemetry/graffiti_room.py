@@ -102,6 +102,22 @@ class GraffitiWall:
         self.pieces = [item for item in self.pieces if item is not old] + [piece]
         return piece, dropped
 
+    def scrub(self, player_id: str, value: Any) -> dict[str, Any] | None:
+        """One painting washed off by the player who made it: what is left of it, 0 when it is gone."""
+        if not isinstance(value, dict) or type(value.get("id")) is not int or type(value.get("part")) not in (int, float):
+            return None
+        number, part = value["id"], value["part"]
+        for index, item in enumerate(self.pieces):
+            if item["id"] == number and item["player_id"] == player_id and (part == 0 or 0 < part < item["part"]):
+                left = {**item, "part": part}
+                self.pieces = [*self.pieces[:index], *([left] if part > 0 else []), *self.pieces[index + 1:]]
+                mark, newest = self._marks.get(player_id, (0, 0))
+                if newest == number:
+                    # A late word about the painting must not bring it back.
+                    self._marks[player_id] = (mark, 0)
+                return left
+        return None
+
     def wash(self) -> int:
         count, self.pieces = len(self.pieces), []
         return count
@@ -118,7 +134,8 @@ def received(value: Any) -> list[dict[str, Any]]:
         spot = place(item)
         if (spot is not None and type(item.get("id")) is int and isinstance(item.get("name"), str)
                 and isinstance(item.get("world_id"), str)):
-            result.append({"id": item["id"], "name": item["name"][:128], "world_id": item["world_id"], **spot})
+            painter = {"player_id": item["player_id"][:128]} if isinstance(item.get("player_id"), str) else {}
+            result.append({"id": item["id"], "name": item["name"][:128], "world_id": item["world_id"], **painter, **spot})
     return result[-MAX_PIECES:]
 
 
@@ -195,7 +212,7 @@ class GraffitiFiles:
         listed = []
         for piece in pieces:
             ready = self._ready[piece["name"], "marker" in piece]
-            listed.append({**{key: piece[key] for key in ("id", "world_id", "at", "with", "car") if key in piece},
+            listed.append({**{key: piece[key] for key in ("id", "world_id", "player_id", "at", "with", "car") if key in piece},
                            "image": ready["image"], "width": ready["width"], "stages": graffiti.STAGES,
                            "height": TAG_HEIGHT_CM if "marker" in piece else HEIGHT_CM})
         revision = max(int(time.time() * 1000), (self.revision or 0) + 1)

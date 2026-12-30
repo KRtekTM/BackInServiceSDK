@@ -31,7 +31,7 @@ def voices() -> dict[str, dict[str, object]]:
     """The recorded lines of ghost_forager_talk.lua, such as offer1. The game knows a sound by its length."""
     found: dict[str, dict[str, object]] = {}
     for file in sorted(VOICES_DIR.glob("*.wav")):
-        if not re.fullmatch(r"(offer|eaten|refused)[1-9]", file.stem):
+        if not re.fullmatch(r"(brno_)?(offer|eaten|refused|tale|guilty|working|forgiven)[1-9][0-9]?", file.stem):
             continue
         if spec := recording(file):
             found[file.stem] = spec

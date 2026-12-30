@@ -111,6 +111,33 @@ cycle()
 run(2000)
 assert(current().dead and not state() and lamp.at.Y == 0, "the torch is back in the right hand")
 
+-- From the wall on to where nothing is seen: the tag ends there as it is, and goes on when he comes back.
+local real_nothing, void, written = spray.nothing, false, sounds.write
+spray.nothing = function(_, _, _, _, tool) assert(tool == "marker") return void end
+run(6000)
+cycle()
+run(5000)
+held.RightMouseButton, struck.RightMouseButton = true, true
+run(600)
+local part = tonumber(spray.export():match('"part":([%d.]+)'))
+assert(state() == 5 and part > 0.1 and part < 0.5)
+void = true
+run(200)
+local ended = tonumber(spray.export():match('"part":([%d.]+)'))
+written = sounds.write
+run(1500)
+assert(state() == 4 and ended < part + 0.1 and tonumber(spray.export():match('"part":([%d.]+)')) == ended and sounds.write == written, "it only ends")
+void, held.RightMouseButton = false, nil
+run(100)
+held.RightMouseButton, struck.RightMouseButton = true, true
+run(3000)
+assert(spray.export():find('"part":1.000', 1, true))
+held.RightMouseButton = nil
+spray.nothing = real_nothing
+cycle() cycle()
+run(5000)
+assert(not state())
+
 -- Quick presses end with the thing that was asked for last.
 cycle() cycle() cycle() cycle()
 run(5000)

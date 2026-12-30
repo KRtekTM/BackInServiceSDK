@@ -4,6 +4,7 @@ local motion = require("ghost_motion")
 local ride = require("ghost_ride")
 local can = require("ghost_can")
 local window = require("ghost_window")
+local wall = require("brno_wall")
 local graffiti = {}
 
 -- Paintings of all players on walls and trains. The SDK draws the pictures and
@@ -31,6 +32,7 @@ function graffiti.reset()
     -- The components belong to the old world, which destroys them itself.
     revision, pieces, order, cursor, next_read, next_load = nil, {}, {}, 1, 0, 0
     window.reset()
+    wall.reset()
 end
 
 function graffiti.setup(feed_path)
@@ -40,7 +42,7 @@ end
 local function wipe(piece)
     if ue.valid(piece.decal) then ue.call(piece.decal, "K2_DestroyComponent", piece.decal) end
     for _, item in ipairs(piece.sheets or {}) do ue.destroy(item.actor) end
-    piece.decal, piece.material, piece.sheets, piece.glazed, piece.glass_at = nil, nil, nil, nil, nil
+    piece.decal, piece.material, piece.sheets, piece.glazed, piece.glass_at, piece.deep = nil, nil, nil, nil, nil, nil
 end
 
 function graffiti.release()
@@ -80,16 +82,32 @@ local function read(now)
             and number(at[4], 360) and number(at[5], 360) and number(at[6], 360) then
             local piece = pieces[item.id]
             if not piece then
-                piece = {id = item.id, key = tostring(item.id):gsub("%.0$", ""), stages = tonumber(item.stages) or 1, image = item.image, width = item.width, height = number(item.height, 500) and item.height or HEIGHT_CM, world_id = item.world_id, with = item.with, car = item.car,
+                piece = {id = item.id, key = tostring(item.id):gsub("%.0$", ""), stages = tonumber(item.stages) or 1, by = item.player_id, image = item.image, width = item.width, height = number(item.height, 500) and item.height or HEIGHT_CM, world_id = item.world_id, with = item.with, car = item.car,
                     place = {point = {x = at[1], y = at[2], z = at[3]}, rotation = {pitch = at[4], yaw = at[5], roll = at[6]}}}
             end
-            piece.layer = piece.layer or piece.car and layer_of(piece) or 0
+            piece.layer = piece.layer or (piece.car or wall.here(piece.place.point)) and layer_of(piece) or 0
             fresh[item.id], seen[item.id] = piece, true
             order[#order + 1] = piece
         end
     end
     for id, piece in pairs(pieces) do if not seen[id] then wipe(piece) end end
     pieces, revision = fresh, list.revision
+end
+
+-- A painting in Brno with nothing to see behind it, made by an older version: it hangs nowhere,
+-- so it is not shown and nobody has to wash it.
+local function void(piece)
+    if piece.void == nil then
+        piece.void = not piece.car and wall.unseen(piece.place, piece.height / 2 * piece.width / PICTURE_HEIGHT, piece.height)
+    end
+    return piece.void == true
+end
+
+-- What this player has painted and can be seen, the oldest first.
+function graffiti.of(player_id)
+    local list = {}
+    for _, piece in ipairs(order) do if piece.by == player_id and not void(piece) then list[#list + 1] = piece end end
+    return list
 end
 
 -- The rotation of a decal on a surface: it looks into the wall, and the game's
@@ -138,13 +156,18 @@ local function show(world, piece, stage, body, now)
     piece.retry = now + 2000
     local texture = picture(world, piece, stage)
     if not texture then return end
-    local size = {X = piece.car and TRAIN_DEPTH_CM or WALL_DEPTH_CM, Y = piece.height / 2, Z = piece.height / 2 * piece.width / PICTURE_HEIGHT}
+    local half = piece.height / 2 * piece.width / PICTURE_HEIGHT
+    local size = {X = piece.car and TRAIN_DEPTH_CM or WALL_DEPTH_CM, Y = piece.height / 2, Z = half}
     local place = piece.place
     local decal
     if piece.car then
         decal = ue.result(statics, "SpawnDecalAttached", base, size, body, FName("None"), ue.xyz(place.point), ue.pyr(place.rotation), 0, 0)
     else
-        local p, into = place.point, ue.rotate(ue.quaternion(place.rotation), {x = WALL_INTO_CM, y = 0, z = 0})
+        local middle = WALL_INTO_CM
+        -- In Brno what is seen can lie deeper: the decal then reaches as far behind it as elsewhere.
+        piece.deep = wall.depth(place, half, piece.height)
+        if piece.deep then size.X, middle = piece.deep / 2 + wall.BEFORE_CM, piece.deep / 2 end
+        local p, into = place.point, ue.rotate(ue.quaternion(place.rotation), {x = middle, y = 0, z = 0})
         decal = ue.result(statics, "SpawnDecalAtLocation", world, base, size, {X = p.x + into.x, Y = p.y + into.y, Z = p.z + into.z}, ue.pyr(place.rotation), 0)
     end
     if not ue.valid(decal) then return end
@@ -177,6 +200,17 @@ local function glaze(world, piece, pose, body, look, now)
     piece.glazed = not gap
 end
 
+-- Paint on the shop windows of Brno and on all else there that shows no decal.
+local function lay(world, piece, look, now)
+    piece.glass_at = now + GLASS_AGAIN_MS
+    local texture = ue.result(piece.material, "K2_GetTextureParameterValue", FName("Albedo Texture"))
+    if type(look) ~= "table" or not ue.valid(texture) then return end
+    local mesh = wall.mesh(piece.place, piece.height / 2 * piece.width / PICTURE_HEIGHT, piece.height, piece.deep, window.above(piece.layer))
+    local made = mesh and window.lay(world, look, texture, piece.place, mesh, now)
+    if made then piece.sheets = {made} end
+    piece.glazed = made ~= nil or not mesh
+end
+
 -- The picture that shows so much of a painting: 0 is a bare wall.
 local function stage_of(piece, painting)
     local part = type(painting) == "table" and tonumber(painting[piece.key]) or 1
@@ -193,6 +227,8 @@ function graffiti.tick(world, level, payload, ghosts, context, point, now)
         next_read = now + 100
         read(now)
     end
+    if not wall.here(point) then wall.reset() end
+    local laid = false
     for _ = 1, math.min(CHECKS_PER_FRAME, #order) do
         cursor = cursor < #order and cursor + 1 or 1
         local piece = order[cursor]
@@ -203,9 +239,15 @@ function graffiti.tick(world, level, payload, ghosts, context, point, now)
         -- A car can be replaced by another one of the same name.
         if piece.decal and (not near or not ue.valid(piece.decal) or piece.body ~= (body and ue.key(body))) then wipe(piece) end
         local stage = stage_of(piece, payload.painting)
-        if near and not piece.decal and stage > 0 then show(world, piece, stage, body, now) end
+        if near and not piece.decal and stage > 0 and not void(piece) then show(world, piece, stage, body, now) end
         if piece.decal and body and not piece.glazed and now >= (piece.glass_at or 0)
             and motion.distance_squared(pose.point, point) < GLASS_CM ^ 2 then glaze(world, piece, pose, body, payload.spray, now) end
+        -- One in a frame, for all of them are there at once when the player comes to Brno.
+        if piece.decal and not piece.car and not piece.glazed and not laid and now >= (piece.glass_at or 0) and wall.here(piece.place.point)
+            and motion.distance_squared(piece.place.point, point) < GLASS_CM ^ 2 then
+            lay(world, piece, payload.spray, now)
+            laid = true
+        end
     end
     for _, piece in ipairs(order) do
         local stage = piece.decal and stage_of(piece, payload.painting)

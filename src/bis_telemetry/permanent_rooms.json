@@ -1,0 +1,14 @@
+[
+  {"id": "ostry-provoz", "name": "Ostrý provoz", "max_players": 35,
+   "rules": {"disable_ai_trains": true, "train_collisions": true, "tunnel_lights": true, "ars_limits": true,
+             "shared_passengers": true, "buy_equipment": true, "radio_chat": true, "radio_actions": true}},
+  {"id": "klidna-smena", "name": "Klidná směna", "max_players": 35,
+   "rules": {"disable_ai_trains": true, "train_collisions": false, "tunnel_lights": true, "ars_limits": true,
+             "shared_passengers": true, "buy_equipment": true, "radio_chat": true, "radio_actions": true}},
+  {"id": "tvrdy-naraz", "name": "Tvrdý náraz - pozor na AI vlaky!", "max_players": 35,
+   "rules": {"disable_ai_trains": false, "train_collisions": true, "tunnel_lights": false, "ars_limits": false,
+             "shared_passengers": false, "buy_equipment": true, "radio_chat": true, "radio_actions": false}},
+  {"id": "volna-trat", "name": "Volná trať", "max_players": 35,
+   "rules": {"disable_ai_trains": true, "train_collisions": false, "tunnel_lights": true, "ars_limits": false,
+             "shared_passengers": false, "buy_equipment": false, "radio_chat": true, "radio_actions": true}}
+]

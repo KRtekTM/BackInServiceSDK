@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .i18n import text as worded
 from .install import GHOST_MOD, TELEMETRY_MOD, UE4SS_VERSION, InstallStatus, ue4ss_log_path
 from .live import find_shipping_pid, process_info
 from .paths import mp_remote_file
@@ -38,8 +39,6 @@ class LoadCheck:
 
 
 UNKNOWN = LoadCheck()
-NOT_LOADED = "Hra běží, ale SDK se v ní nenačetlo"
-NOT_READING = "Hra běží, ale nečte data z launcheru"
 
 
 def _entries(log: Path) -> list[str]:
@@ -95,9 +94,8 @@ def check_loaded(status: InstallStatus, *, now: float | None = None) -> LoadChec
     if not same_copy:
         return LoadCheck(
             False,
-            NOT_LOADED,
-            f"Hra běží ze složky {Path(exe).parent}, ale SDK je v jiné kopii hry. "
-            "Zavři ji a spusť ji tlačítkem Spustit hru.",
+            worded("loadcheck.not_loaded"),
+            worded("loadcheck.other_copy", folder=Path(exe).parent, button=worded("launcher.launch")),
         )
 
     log = ue4ss_log_path(win64)
@@ -120,23 +118,25 @@ def check_loaded(status: InstallStatus, *, now: float | None = None) -> LoadChec
     # What to do comes first, the details are for whoever helps the player.
     other_version = status.ue4ss_current is False
     if status.missing_libraries and not written:
-        advice = "Klikni tady na Stáhnout Visual C++, nainstaluj ho a spusť hru znovu."
+        advice = worded("loadcheck.get_vc", button=worded("launcher.install.vc"))
     elif other_version:
-        advice = f"Zavři hru a klikni na Přeinstalovat UE4SS. SDK potřebuje UE4SS {UE4SS_VERSION}."
+        advice = worded("loadcheck.reinstall", button=worded("launcher.install.reinstall"), needed=UE4SS_VERSION)
     elif status.telemetry_mod_outdated or status.ghost_mod_outdated:
-        advice = "Zavři hru a pak klikni tady na tlačítko Aktualizovat."
+        advice = worded("loadcheck.update")
     else:
-        advice = "Zavři hru, klikni na Odinstalovat a pak nainstaluj SDK znovu."
+        advice = worded("loadcheck.install_again", button=worded("launcher.install.uninstall"))
     error = started_error or _error_of(entries, missing[0])
     if status.missing_libraries and not written:
-        why = f"UE4SS se ve hře nespustilo a v počítači chybí {status.missing_libraries[0]}, kterou potřebuje."
+        why = worded("loadcheck.no_library", library=status.missing_libraries[0])
     elif not written:
-        why = "UE4SS se ve hře vůbec nespustilo, možná ho blokuje antivirus."
+        why = worded("loadcheck.not_started")
     elif error:
-        why = f"UE4SS hlásí: {error}"
+        why = worded("loadcheck.said", error=error)
+    elif len(missing) > 1:
+        why = worded("loadcheck.mods_not_started", first=missing[0], second=missing[1])
     else:
-        why = f"UE4SS běží, ale nespustilo mod {' ani '.join(missing)}."
-    return LoadCheck(False, NOT_LOADED, f"{advice} {why}")
+        why = worded("loadcheck.mod_not_started", name=missing[0])
+    return LoadCheck(False, worded("loadcheck.not_loaded"), f"{advice} {why}")
 
 
 def _check_feed(status: InstallStatus, read_from: str | None) -> LoadCheck:
@@ -148,10 +148,7 @@ def _check_feed(status: InstallStatus, read_from: str | None) -> LoadCheck:
     if not written_to.isascii() or not read_from.isascii() or _same_path(read_from, written_to):
         return loaded
     if status.ghost_mod_outdated:
-        reason = "Ve hře jsou skripty z jiné verze SDK. Zavři hru a pak klikni tady na tlačítko Aktualizovat."
+        reason = worded("loadcheck.other_scripts")
     else:
-        reason = (
-            "Zavři hru i Steam a pak spusť hru znovu. "
-            f"Hra čte data ze složky {Path(read_from).parent}, launcher je zapisuje do {Path(written_to).parent}."
-        )
-    return LoadCheck(False, NOT_READING, reason)
+        reason = worded("loadcheck.other_folder", reads=Path(read_from).parent, writes=Path(written_to).parent)
+    return LoadCheck(False, worded("loadcheck.not_reading"), reason)

@@ -1,4 +1,5 @@
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local data = require("ghost_map_data")
 local canvas = require("ghost_map_canvas")
 local panel = require("ghost_map_panel")
@@ -50,7 +51,7 @@ map.release = map.reset
 local function open(world)
     panel.fit(world)
     picture = canvas.create(world, panel.MAP_WIDTH, panel.MAP_HEIGHT)
-    window = picture and panel.create(world, picture)
+    window = picture and panel.create(world, picture, canvas.signs(world, picture))
     if not window then close() return end
     scale, close_scale, whole, chosen, x, y = CLOSE_UP, CLOSE_UP, false, nil, nil, nil
     next_draw, next_tell, last_draw, free, last_move = 0, 0, 0, nil, nil
@@ -152,7 +153,7 @@ local function names()
     return out
 end
 
-local function labels(numbers, people, followed)
+local function labels(numbers, people, followed, me, you)
     local out, taken = {}, {}
     local width, height = panel.MAP_WIDTH, panel.MAP_HEIGHT
     local function put(px, py, text, ink)
@@ -166,15 +167,19 @@ local function labels(numbers, people, followed)
         return true
     end
     local function place(px, py) return (px - x) * scale + width / 2, (py - y) * scale + height / 2 end
+    if me and you then
+        local px, py = place(me.x, me.y)
+        put(px + 12, py - 20, lang.text("game.map.you", {name = you}), ME)
+    end
     for _, train in ipairs(list) do
         if train.kind == "player" then
             local px, py = place(trains.middle(train))
-            put(px + 12, py + 14, train.name or "Hráč", train == followed and ME or PLAYER)
+            put(px + 12, py + 14, train.name or lang.text("game.map.player"), train == followed and ME or PLAYER)
         end
     end
     for _, person in ipairs(people) do
         local px, py = place(person.x, person.y)
-        put(px + 10, py + 4, person.name or "Hráč", PLAYER)
+        put(px + 10, py + 4, person.name or lang.text("game.map.player"), PLAYER)
     end
     for _, station in ipairs(data.stations) do
         if not station.part then
@@ -197,8 +202,18 @@ end
 
 local function door(value)
     if value == nil then return "?" end
-    return value == true and "otevřené" or "zavřené"
+    return value == true and lang.text("game.map.open") or lang.text("game.map.closed")
 end
+
+local function doors(left, right)
+    if left == right then return door(left) end
+    local function short(value) return value == nil and "?" or value == true and lang.text("game.map.open_short") or lang.text("game.map.closed_short") end
+    return lang.text("game.map.doors_differ", {left = short(left), right = short(right)})
+end
+
+local function kmh(speed) return lang.text("game.map.kmh", {speed = string.format("%.0f", speed)}) end
+
+local FAR_AWAY = 50000 -- metres from any station: only the square in Brno is there
 
 local function nearest_station(px, py)
     local best, distance
@@ -213,39 +228,66 @@ local function known(text)
     return type(text) == "string" and text ~= "" and text ~= "None" and text or "—"
 end
 
-local function tell(followed, me, people)
-    local title, rows = "Tvoje poloha", {}
+-- The signs of a player: a crown for who made the room, a star for who runs it now.
+local function signs(room, id)
+    local out = {}
+    if id and id == room.founder_id then out[#out + 1] = "crown" end
+    if id and id == room.admin_id then out[#out + 1] = "star" end
+    return out
+end
+
+-- Without the build of the game before it. Older SDKs do not tell their version.
+local function version(sdk)
+    local own = type(sdk) == "string" and sdk:match("^%d+%.(%d+%.%d+%.%d+)$")
+    return " · " .. (own or lang.text("game.map.older_sdk")) .. " · "
+end
+
+local function tell(followed, me, people, room, own_id)
+    local title, rows = lang.text("game.map.your_place"), {}
     if followed then
         local about = trains.about(followed)
         title = about.title
-        rows = {{"CÍL", known(about.destination)}, {"STANICE", STATIONS[tostring(about.station)] or "—"},
-            {"RYCHLOST", about.speed and string.format("%.0f km/h", about.speed) or "—"},
-            {"POVOLENÁ RYCHLOST", about.limit and about.limit < NO_LIMIT and string.format("%.0f km/h", about.limit) or "—"},
-            {"DVEŘE", door(about.left) == door(about.right) and door(about.left) or ("levé " .. door(about.left):sub(1, 4) .. ". pravé " .. door(about.right):sub(1, 4) .. ".")},
-            {"EVIDENČNÍ ČÍSLO", known(about.evc)}, {"POČET VOZŮ", tostring(about.cars)}}
+        rows = {{lang.text("game.map.destination"), known(about.destination)}, {lang.text("game.map.station"), STATIONS[tostring(about.station)] or "—"},
+            {lang.text("game.map.speed"), about.speed and kmh(about.speed) or "—"},
+            {lang.text("game.map.limit"), about.limit and about.limit < NO_LIMIT and kmh(about.limit) or "—"},
+            {lang.text("game.map.doors"), doors(about.left, about.right)},
+            {lang.text("game.map.number"), known(about.evc)}, {lang.text("game.map.cars"), tostring(about.cars)}}
     elseif me then
         local name, distance = nearest_station(me.x, me.y)
-        rows = {{"NEJBLIŽŠÍ STANICE", name}, {"VZDÁLENOST", string.format("%.0f m", distance)}}
+        rows = distance > FAR_AWAY and {{lang.text("game.map.place"), lang.text("game.map.brno")}}
+            or {{lang.text("game.map.nearest"), name}, {lang.text("game.map.distance"), lang.text("game.map.metres", {distance = string.format("%.0f", distance)})}}
     end
-    local players = {}
+    local players, others = {}, {}
+    if room and me then
+        local driven
+        for _, train in ipairs(list) do if train.id == riding then driven = train end end
+        players[1] = {text = lang.text("game.map.you", {name = room.you or lang.text("game.map.player")}) .. version(room.sdk) .. (driven and nearest_station(trains.middle(driven)) or lang.text("game.map.on_foot")),
+            signs = signs(room, own_id), me = true}
+    end
+    room = room or {}
     for _, train in ipairs(list) do
         if train.kind == "player" then
-            players[#players + 1] = (train.name or "Hráč") .. " · " .. nearest_station(trains.middle(train))
+            players[#players + 1] = {text = (train.name or lang.text("game.map.player")) .. version(train.sdk) .. nearest_station(trains.middle(train)), signs = signs(room, train.player)}
+        end
+        others[train.player or 0] = true
+    end
+    for _, person in ipairs(people) do
+        if not others[person.player] then
+            players[#players + 1] = {text = (person.name or lang.text("game.map.player")) .. version(person.sdk) .. lang.text("game.map.on_foot"), signs = signs(room, person.player)}
         end
     end
-    for _, person in ipairs(people) do players[#players + 1] = (person.name or "Hráč") .. " · pěšky" end
     local most = panel.PLAYERS
     if #players > most then
         local more = #players - most + 1
         for index = #players, most, -1 do players[index] = nil end
-        players[most] = "a další (" .. more .. ")"
+        players[most] = {text = lang.text("game.map.more", {number = more}), signs = {}}
     end
-    if #players > 0 then table.insert(players, 1, "HRÁČI") end
     panel.tell(window, title, rows, players)
-    panel.write(window.mode, free and "VOLNÝ POHLED" or whole and "CELÁ MAPA" or chosen and "SLEDUJEŠ SOUPRAVU" or followed and "JEDEŠ TADY" or "JSI TADY")
+    panel.write(window.mode, free and lang.text("game.map.mode_free") or whole and lang.text("game.map.mode_whole") or chosen and lang.text("game.map.mode_following")
+        or followed and lang.text("game.map.mode_riding") or lang.text("game.map.mode_here"))
 end
 
-local function draw(world, context, ghosts, signals, now)
+local function draw(world, context, ghosts, signals, room, own_id, now)
     local people, me, inside
     list, me, inside, people = trains.collect(world, context, ghosts, now)
     riding = inside and inside.id
@@ -278,15 +320,16 @@ local function draw(world, context, ghosts, signals, now)
     if not x then return end
     local numbers = canvas.draw(world, picture, x, y, scale, signals, list, people, not inside and me or nil, followed)
     panel.show_river(window, river.letters(x, y, scale, panel.MAP_WIDTH, panel.MAP_HEIGHT, names()))
-    panel.show_labels(window, labels(numbers, people, followed))
+    panel.show_labels(window, labels(numbers, people, followed, me, room and (room.you or lang.text("game.map.player"))))
     if now >= next_tell then
         next_tell = now + TELL_MS
-        tell(followed, me, people)
+        tell(followed, me, people, room, own_id)
     end
 end
 
 -- ``writing`` says that the keys belong to a text just now.
-function map.tick(world, level, context, ghosts, signals, writing, now)
+-- ``room`` tells who is who in it, nil outside a room.
+function map.tick(world, level, context, ghosts, signals, writing, now, room, own_id)
     if level ~= LEVEL then return end
     if window and (not panel.valid(window) or not canvas.valid(picture)) then close(true) end
     -- The menu, the journal and the like have the mouse and lie under the map.
@@ -306,7 +349,7 @@ function map.tick(world, level, context, ghosts, signals, writing, now)
         if not writing then controls(context, now) end
         if now < next_draw then return end
         next_draw = now + DRAW_MS
-        draw(world, context, ghosts, signals, now)
+        draw(world, context, ghosts, signals, type(room) == "table" and room or nil, own_id, now)
     end)
     if not ok then
         -- Without the map the rest of the mod has to go on.

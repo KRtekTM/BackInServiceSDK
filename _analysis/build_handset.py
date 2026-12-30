@@ -7,7 +7,8 @@ metalness, handset_normal.png the relief. Across is the way around the body from
 the middle of its back over the left side (as seen from the front), the front and
 the right side. The rows above BODY are its height, below them are plain
 patches for the parts that are not printed. screen.png shines: the display, the
-two colors of the lamp, and below them the light behind the signs of the keys.
+two colors of the lamp, and below them the light behind the signs of the keys;
+screen_brno.png is the same for the channel of Brno.
 """
 import math
 import random
@@ -160,7 +161,7 @@ def normals(relief, strength=0.020):
     return result
 
 
-def screen():
+def screen(channel="KANÁL A", whom="VŠEM NA TRATI"):
     """Rows 0 to 120: 256 columns of the display, then a green and a red patch.
     From row 128: the front from -2.25 to 2.25 and from 4.8 down to 0.8 cm."""
     wide, tall = 320, 416
@@ -183,8 +184,8 @@ def screen():
     paint(box(244, 13, 4, 8), ink)
     paint(box(215, 11, 26, 12), back)
     paint(box(216, 12, 19, 10), ink)
-    paint(write("KANÁL 1", 128, 66, 28), ink)
-    paint(write("VŠEM NA TRATI", 128, 102, 16), ink)
+    paint(write(channel, 128, 66, 28), ink)
+    paint(write(whom, 128, 102, 16), ink)
     paint(box(256, 0, 32, 120), (60, 255, 90))
     paint(box(288, 0, 32, 120), (255, 40, 24))
     for x, z, _, _, label, *rest in KEYS:
@@ -201,3 +202,4 @@ if __name__ == "__main__":
     (target / "handset_orm.png").write_bytes(sheet.orm.png())
     (target / "handset_normal.png").write_bytes(normals(sheet.relief).png())
     (target / "screen.png").write_bytes(screen().png())
+    (target / "screen_brno.png").write_bytes(screen("KANÁL B", "VŠEM VE ŠTATLU").png())

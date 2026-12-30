@@ -10,8 +10,9 @@ local function object(fields)
     return item
 end
 local screen_x, screen_y = 0, 0
+local view_width, on_screen = 1920, nil
 local layout = object({
-    GetViewportSize = function() return {X = 1920, Y = 1080} end,
+    GetViewportSize = function() return {X = view_width, Y = 1080} end,
     GetViewportScale = function() return 2 end, -- so the screen is 960 x 540
     ProjectWorldLocationToWidgetPosition = function(_, _, _, screen)
         screen.X, screen.Y = screen_x, screen_y
@@ -29,6 +30,7 @@ StaticConstructObject = function()
         item[name] = function() end
     end
     function item:GetDesiredSize() return self.size end
+    function item:AddToViewport() on_screen = self.WidgetTree.RootWidget.WrapTextAt or false end
     return item
 end
 
@@ -56,4 +58,18 @@ widget.show(text, true)
 assert(not shown(480, 200))
 widget.remove(text)
 assert(shown(480, 200), "the text is gone")
+-- The name over somebody of the square is seen only from near, always the same one.
+local over = widget.name_over(nil, object(), camera, "Lojzek", {x = 0, y = 0, z = 0}, 500 ^ 2, widget.IN_BRNO_CM)
+assert(over and over.visible and over.text == "Lojzek")
+assert(widget.name_over(over, object(), camera, "Lojzek", {x = 0, y = 0, z = 0}, 700 ^ 2, widget.IN_BRNO_CM) == over and not over.visible)
+assert(widget.name_over(nil, object(), camera, "Lojzek", {x = 0, y = 0, z = 0}, 700 ^ 2, widget.IN_BRNO_CM) == nil)
+-- The game reads the width of a line only when the text comes on the screen.
+local function line(width, options)
+    view_width = width
+    assert(widget.create(object(), "A long story", options))
+    return on_screen
+end
+assert(line(3840, {size = 24, wrap = true}) == 900, "a line of the usual width")
+assert(math.abs(line(1280, {size = 24, wrap = true}) - 0.92 * 640) < 0.001, "narrower than the window")
+assert(line(1280, {size = 24}) == false, "a name is not broken")
 io.write("BisGhost widget harness passed\n")

@@ -1,9 +1,13 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local widget = require("ghost_widget")
 local avatars = require("ghost_avatar")
 local mushroom = require("ghost_mushroom")
 local voice = require("ghost_forager_voice")
+local brno = require("ghost_brno")
+local chore = require("brno_chore")
+local talk = require("brno_talk")
 local forager = {}
 
 -- Hóstibař picks mushrooms in the grass around the Hostivař depot and offers
@@ -14,15 +18,19 @@ local LEVEL = "Metromap_03_23"
 local WALK_CM_S = 95
 local STEP_CM = 50
 local DRAW_CM, KEEP_CM = 30000, 32000
-local LABEL_CM = 12000
 local OFFER_CM, FORGET_CM, AGAIN_CM = 300, 480, 1200
 local GREET_CM = 700        -- standing still, he turns to a player this near
 local TURN_DEG_S = 150
 local NEWS_MS, BYE_MS = 11000, 5000
+local TALE_MS = 9000         -- between two tales in Brno
 local CONFIRM_MS, ABSENT_MS = 4000, 30000
+-- So long a player in Brno waits for a lost room. The SDK itself gives up 30 s after it
+-- has said that the connection is lost (SEARCH_S - CUT_S in peer_room.py), a server is
+-- tried again every 4 s, and a launcher that is busy goes on in a few seconds.
+local HOLD_MS = 30000
 local ACCEPT, REFUSE = "E", "Q"
-local OFFER = "Hóstibař ti nabízí čerstvý hříbek.\n[E]  přijmout a sníst        [Q]  odmítnout"
-local NEWS = "Hříbek tě proměnil v houbu!\nPostavou budeš zase, až se odpojíš z multiplayeru a znovu připojíš."
+-- How to get home again he has to find out himself.
+local SOON = "game.forager.soon"
 local TALK = require("ghost_forager_talk")
 -- The way around, measured on the ground in the game: x, y, z and how long he
 -- stops there to look around, in seconds.
@@ -31,10 +39,13 @@ local ROUTE = require("ghost_forager_route")
 local BASKET = {bone = "spine_03", point = {x = 0.97, y = 20.81, z = -16.49}, rotation = {pitch = -76.58, yaw = -76.09, roll = -14.35}}
 
 local figure, basket, label, retry, shown_yaw, shift, last_generated, shown_seconds
-local offer, refused, news, news_ends
+local in_place              -- true for the figure that sits in Brno
+local offer, refused, news, news_ends, tale_at, scolded
+local pardon, reply             -- the offer after the washing, and what he says once the player has answered it
 local body, body_pawn, body_retry
 -- The eaten mushroom lasts through a change of the map, until the room is left.
 local meal, meal_at, room_seen, digested
+local known, missed, late, why  -- the last message with a room, for how long there has been none, whether that one still counts, and why nothing is known
 local KEYS = {}
 
 local function key(name)
@@ -100,16 +111,20 @@ function forager.reset()
     widget.remove(offer)
     widget.remove(news)
     figure, basket, label, retry, shown_yaw, shift, last_generated = nil, nil, nil, 0, nil, nil, nil
-    offer, refused, news, news_ends = nil, false, nil, nil
+    offer, refused, news, news_ends, tale_at, scolded = nil, false, nil, nil, nil, nil
+    pardon, reply = nil, nil
     shown_seconds = nil
+    known, missed, late = nil, 0, false
     body, body_pawn, body_retry = nil, nil, 0
     mushroom.reset()
     voice.reset()
+    brno.reset()
 end
 
--- For the SDK, which tells the others and answers in ``room.mushroom``.
+-- For the SDK, which tells the others and answers in ``room.mushroom``. Where the player
+-- is they hear another way, so before he comes to Brno he is no mushroom for them.
 function forager.export()
-    return meal and string.format(',"mushroom":%d', meal) or ""
+    return meal and not brno.leaving() and string.format(',"mushroom":%d', meal) or ""
 end
 
 -- The clock of the world runs smoothly; only its distance from the clock of the
@@ -126,6 +141,7 @@ end
 -- For the fireworks: the same time, and whether his offer is on the screen.
 function forager.room_seconds() return shown_seconds end
 function forager.offering() return offer ~= nil end
+function forager.talking() return offer ~= nil or news ~= nil end
 
 local function turn_to(yaw, dt)
     if not shown_yaw then shown_yaw = yaw end
@@ -157,10 +173,18 @@ local function hang_basket(world, look, pose, now)
     return {actor = actor, component = component, parts = 0}
 end
 
+-- In Brno he sits at the wheel and his basket stands on the floor.
+local function put_basket(world, pose)
+    local actor, component = mushroom.empty(world, pose)
+    return actor and {actor = actor, component = component, parts = 0} or nil
+end
+
 -- The basket is dressed one part in a frame, so that no frame gets long.
 local PARTS = {"basket", "harvest1", "harvest2"}
 local function show(world, camera, look, pose, standing, viewer, player, now, dt)
     local distance = motion.distance_squared(viewer, pose.point)
+    if figure and in_place ~= (pose.basket ~= nil) then put_away() end
+    in_place = pose.basket ~= nil
     if distance > (figure and KEEP_CM or DRAW_CM) ^ 2 then
         if figure then put_away() end
         return
@@ -180,10 +204,10 @@ local function show(world, camera, look, pose, standing, viewer, player, now, dt
     else
         ue.move(figure, drawn)
     end
-    avatars.animate(figure, drawn.point, false, false, dt, now)
+    avatars.animate(figure, drawn.point, pose.basket ~= nil, false, dt, now)
     if not basket and now >= (figure.basket_retry or 0) then
         figure.basket_retry = now + 1000
-        basket = hang_basket(world, look, drawn, now)
+        basket = pose.basket and put_basket(world, pose.basket) or hang_basket(world, look, drawn, now)
     elseif basket and basket.parts < #PARTS and now >= (basket.retry or 0) and mushroom.ready(PARTS[basket.parts + 1]) then
         if mushroom.add(world, look, basket.actor, basket.component, basket.parts, PARTS[basket.parts + 1], now) then
             basket.parts = basket.parts + 1
@@ -191,16 +215,9 @@ local function show(world, camera, look, pose, standing, viewer, player, now, dt
             basket.retry = now + 1000
         end
     end
-    if label and not widget.valid(label) then label = nil end
-    if distance > LABEL_CM ^ 2 then
-        if label then widget.show(label, false) end
-    else
-        label = label or widget.create(world, NAME, {size = 18, order = -5, alignment = {X = 0.5, Y = 1}})
-        if label then
-            local far = math.max(0, math.min(1, (math.sqrt(distance) - 1500) / (LABEL_CM - 1500)))
-            widget.place(label, camera, {x = pose.point.x, y = pose.point.y, z = pose.point.z + 204}, 1 - 0.45 * far, 1 - 0.5 * far)
-        end
-    end
+    -- In Brno the name would tell from afar and through the houses where to look for him.
+    label = widget.name_over(label, world, camera, NAME, {x = pose.point.x, y = pose.point.y, z = pose.point.z + (pose.basket and 150 or 204)},
+        distance, pose.basket and widget.IN_BRNO_CM)
 end
 
 local function walking(context)
@@ -211,20 +228,63 @@ end
 
 -- What he says, another line every time, and the plain words below it.
 local said = {}
-local function middle_text(world, kind, text, distance)
+local function middle_text(world, kind, text, distance, in_brno)
+    if in_brno == nil then in_brno = brno.here() end
+    if in_brno then kind = "brno_" .. kind end
     said[kind] = (said[kind] or os.time()) + 1
     local number = said[kind] % #TALK[kind] + 1
     local spoken_ms = 1000 * voice.say(kind, number, distance) + 500
-    text = "„" .. TALK[kind][number] .. "“" .. (text and "\n\n" .. text or "")
-    return widget.create(world, text, {size = 24, order = 100, centered = true,
+    text = lang.text("game.said", {text = lang.text(TALK[kind][number])}) .. (text and "\n\n" .. text or "")
+    return widget.create(world, text, {size = 24, order = 100, centered = true, wrap = true,
         anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}}), spoken_ms
 end
 
-local function offer_mushroom(world, context, pose, player, may_eat, now)
+-- He answers what the player chose. After a pardon the player says it aloud, so he waits.
+local function respond(world, kind, text, distance, in_brno, least_ms, now)
+    widget.remove(news)
+    news = nil
+    local seconds = pardon and talk.answer(world, kind == "eaten" and "hrac_gampl" or "hrac_nechci", now) or 0
+    pardon = nil
+    if seconds > 0 then voice.stop() end
+    reply = {kind = kind, text = text, distance = distance, in_brno = in_brno, least = least_ms, at = now + seconds * 1000}
+end
+local function reply_now(world, now)
+    if not reply or now < reply.at then return end
+    widget.remove(news)
+    news, news_ends = middle_text(world, reply.kind, reply.text, reply.distance, reply.in_brno)
+    news_ends = now + math.max(reply.least, news_ends)
+    reply = nil
+end
+
+local function offer_mushroom(world, context, pawn, look, pose, player, may_eat, now)
     local distance = player and math.sqrt(motion.distance_squared(player, {x = pose.point.x, y = pose.point.y, z = pose.point.z + 84}))
-    if not distance or distance > AGAIN_CM then refused = false end
+    if not distance or distance > AGAIN_CM then refused, scolded = false, nil end
+    -- Who has scrawled on Brno gets no mushroom until he has washed it off himself.
+    local guilt = brno.here() and chore.state() or nil
+    if guilt == "guilty" or guilt == "working" then
+        widget.remove(offer)
+        offer, refused, tale_at = nil, false, nil
+        if distance and distance < OFFER_CM and scolded ~= guilt and not brno.waiting() then
+            scolded = guilt
+            widget.remove(news)
+            news, news_ends = middle_text(world, guilt, nil, distance)
+            news_ends = now + math.max(BYE_MS, news_ends)
+        end
+        return
+    end
+    if guilt == "done" then refused = false end
+    if brno.here() and refused and not news and distance and distance < FORGET_CM then
+        tale_at = tale_at or now + TALE_MS
+        if now >= tale_at then
+            tale_at = nil
+            news, news_ends = middle_text(world, "tale", nil, distance)
+            news_ends = now + math.max(BYE_MS, news_ends)
+        end
+    else
+        tale_at = nil
+    end
     local near = distance and distance < (offer and FORGET_CM or OFFER_CM)
-    if not near or refused or not may_eat or ue.get(context, "bShowMouseCursor") == true then
+    if not near or refused or not may_eat or brno.waiting() or ue.get(context, "bShowMouseCursor") == true then
         if offer and distance and not near and distance < AGAIN_CM and may_eat then
             -- Whoever leaves without an answer hears something too, and is offered one again.
             widget.remove(news)
@@ -232,29 +292,38 @@ local function offer_mushroom(world, context, pose, player, may_eat, now)
             news_ends = now + math.max(BYE_MS, news_ends)
         end
         widget.remove(offer)
-        offer = nil
+        offer, pardon = nil, nil
         return
     end
     if not offer and news then return end
     if not offer or not widget.valid(offer) then
-        offer = middle_text(world, "offer", OFFER, distance)
+        offer = middle_text(world, guilt == "done" and "forgiven" or "offer", lang.text("game.forager.offer"), distance)
         if not offer then return end
+        pardon = pardon or guilt == "done"
+        chore.forgive()
     end
     if ue.result(context, "WasInputKeyJustPressed", key(REFUSE)) == true then
         refused = true
-        widget.remove(news)
-        news, news_ends = middle_text(world, "refused", nil, distance)
-        news_ends = now + math.max(BYE_MS, news_ends)
+        respond(world, "refused", nil, distance, nil, BYE_MS, now)
     elseif ue.result(context, "WasInputKeyJustPressed", key(ACCEPT)) == true then
-        meal, meal_at = os.time() * 1000 + math.floor(now) % 1000, os.clock()
-        widget.remove(news)
-        news, news_ends = middle_text(world, "eaten", NEWS, distance)
-        news_ends = now + math.max(NEWS_MS, news_ends)
+        local text, in_brno = "game.forager.turned", brno.here()
+        if brno.here() then
+            if not brno.back(now, false, "a mushroom") then return end
+            text = SOON
+        elseif brno.eat(now, look.brno, meal ~= nil) then
+            text = SOON
+        elseif meal then
+            return
+        else
+            meal, meal_at = os.time() * 1000 + math.floor(now) % 1000, os.clock()
+        end
+        respond(world, "eaten", lang.text(text), distance, in_brno, NEWS_MS, now)
     else
         return
     end
     widget.remove(offer)
     offer = nil
+    reply_now(world, now)
 end
 
 -- Joining the room again turns the player back; the SDK then does not confirm
@@ -267,7 +336,7 @@ local function digest(room)
     if type(room) == "table" then room_seen = time end
     if not meal then return end
     meal_at, room_seen = meal_at + pause, room_seen and math.min(time, room_seen + pause)
-    if type(room) == "table" and room.mushroom == true then meal_at = time end
+    if type(room) == "table" and room.mushroom == true or brno.leaving() then meal_at = time end
     if time - meal_at > CONFIRM_MS / 1000 and type(room) == "table" or time - (room_seen or meal_at) > ABSENT_MS / 1000 then
         meal = nil
     end
@@ -303,18 +372,52 @@ local function wear(world, look, pawn, now, dt)
     ue.call(body.component, "SetCastHiddenShadow", true)
 end
 
+-- What is known about the room. In Brno, and on the way there and back, the last message
+-- counts for a while when none comes or when the SDK is just looking for the room again.
+-- Without multiplayer the room has surely ended: the player has left, was sent away or has
+-- closed the SDK. A game that stood still itself has not waited, hence the frames and no clock.
+local function current(payload, dt)
+    local before = late
+    late = false
+    if type(payload.forager) == "table" then
+        if before then print(string.format("[BisGhost] Brno: the room is known again after %.1f s", missed / 1000)) end
+        known, missed = payload, 0
+        return payload
+    end
+    local modes = type(payload.modes) == "table" and payload.modes or {}
+    local silent = next(payload) == nil
+    local over = not silent and modes.multiplayer ~= true
+    missed = missed + dt
+    if brno.here() then
+        why = over and (modes.telemetry == true and "the SDK is in no room any more (left or sent away)" or "the SDK has ended")
+            or string.format("%s for %.1f s", silent and "no message from the SDK" or "the SDK is looking for the room", missed / 1000)
+    end
+    if over or missed >= HOLD_MS or not (brno.here() or brno.waiting()) then known = nil end
+    late = known ~= nil
+    if late and not before then print("[BisGhost] Brno: " .. (silent and "no message from the SDK" or "the SDK is looking for the room") .. ", the player stays") end
+    return known or payload
+end
+
 function forager.tick(world, context, camera, payload, level, viewer, now, dt)
+    payload = current(payload, dt)
     digest(payload.room)
     local look = type(payload.forager) == "table" and payload.forager or nil
     if news and now >= news_ends then
         widget.remove(news)
         news = nil
     end
+    reply_now(world, now)
     local pawn, player = walking(context)
+    if not (look and places and level == LEVEL and room_seconds(payload, now)) then brno.cancel() end
+    local trip = brno.travel(world, context, pawn, now)
+    -- Under the loading screen a mushroom comes to Brno as the player again.
+    if brno.here() then meal = nil end
     if look or body then wear(world, look, look and pawn, now, dt) end
     if look then mushroom.work(world) end
     local seconds = look and places and level == LEVEL and room_seconds(payload, now)
     shown_seconds = seconds or nil
+    -- Without him nobody could give the player the mushroom that leads back.
+    if not seconds and brno.here() and pawn then brno.back(now, true, level == LEVEL and why or "another map") end
     if not seconds then
         if figure then put_away() end
         widget.remove(offer)
@@ -322,19 +425,34 @@ function forager.tick(world, context, camera, payload, level, viewer, now, dt)
         voice.release()
         return
     end
+    if trip == "there" then
+        widget.remove(news)
+        news, news_ends = widget.create(world, lang.text("game.forager.to_brno"), {size = 24, order = 100, centered = true, wrap = true,
+            anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}}), now + NEWS_MS
+    elseif trip then
+        widget.remove(news)
+        news, news_ends = widget.create(world, trip == "back" and lang.text("game.forager.to_prague") or lang.text("game.forager.nothing"), {size = 24, order = 100, centered = true, wrap = true,
+            anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}}), now + BYE_MS
+    end
     local pose, standing = forager.at(places, seconds)
+    if brno.forager() then pose, standing = brno.forager(), false
+    end
     show(world, camera, look, pose, standing, viewer, player, now, dt)
     -- He is heard as long as his words can be read.
     if not offer and not news then voice.stop() end
     if figure then voice.tick(world, look.voices, pose.point, math.sqrt(motion.distance_squared(viewer, pose.point)), now) else voice.release() end
-    -- Only a player of the room can be seen as a mushroom by the others.
-    offer_mushroom(world, context, pose, player, figure ~= nil and not meal and type(payload.player_id) == "string", now)
+    -- Only a player of the room can be seen as a mushroom by the others. For a mushroom only the way to Brno is left.
+    offer_mushroom(world, context, pawn, look, pose, player, figure ~= nil and (not meal or type(look.brno) == "table") and type(payload.player_id) == "string", now)
 end
 
 -- Whether his question is in the middle of the screen.
 function forager.offering() return offer ~= nil end
 
+-- Whether the player is kept in Brno although nothing is heard of his room.
+function forager.late() return late end
+
 function forager.release()
+    brno.release()
     put_away()
     voice.release()
     if body then ue.destroy(body.actor) end

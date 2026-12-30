@@ -9,6 +9,7 @@ import threading
 import time
 from typing import Any
 
+from .i18n import text
 from .mapdata import world_to_lonlat
 from .model import (
     ClockTelemetry,
@@ -33,8 +34,9 @@ SHIPPING_EXE = "backinservice-win64-shipping.exe"
 FNAME_POOL_RVA = 0x8856948
 # Back in Service build 25714832, UE 5.5.4: FTransform3d on USceneComponent.
 COMPONENT_TO_WORLD_OFFSET = 0x1D0
+OUTER_OFFSET, WORLD_BYTES = 0x20, 0x1000
 BODY_ABOVE_TRACK_CM = 15.0  # measured the same on the Ečs and the 81-71
-COMPONENT_FLAGS = {"bVisible"}
+COMPONENT_FLAGS = {"bVisible", "bIsActive"}
 TRAIN_CLASSES = {
     "BP_Train_8171_C",
     "BP_Train_8172_C",
@@ -58,6 +60,15 @@ TRAIN_SPEED_FIELDS = {
     "current_speed": "current_speed",
     "AbsoluteSpeed": "absolute_speed",
 }
+HOOT_S = 0.25  # the shortest hoot for the other players
+# What else the game plays in the driven car: the component, its bit for the others and
+# whether it is only a short click, which has to last long enough to get to them. The air
+# and the brake handle play more recordings, each with a bit of its own (``_cab_sound``).
+CAB_SOUNDS = (
+    ("ARSalert", 1, False), ("bzucak_aler", 2, False), ("hasler_bern", 4, False), ("air", 8, False),
+    ("crash_sound", 64, True), ("lever_sound", 128, True), ("pneumatic_lever_sound", 256, True),
+    ("button_press", 512, True), ("button_press_out", 512, True), ("sitdown_sound", 1024, True),
+)
 TRAIN_FLOATS = {
     "speedLIMIT": "speed_limit",
     "trakcni_napeti": "traction_voltage",
@@ -147,6 +158,18 @@ def point_by_table(keys: list[SplineKey], table: list[tuple[float, float]], dist
     place = start + (end - start) * (distance - before) / (after - before)
     at = min(int(place), len(keys) - 2)
     return between_keys(keys[at], keys[at + 1], place - at)
+
+
+def world_time_offset(before: bytes, after: bytes, elapsed: float) -> int | None:
+    """Where a world keeps its times: with pauses and without, real and of the sound, one after another."""
+    if len(before) != len(after):
+        return None
+    for offset in range(0, len(before) - 31, 8):
+        old, new = struct.unpack_from("<4d", before, offset), struct.unpack_from("<4d", after, offset)
+        if (all(0 < a < 1e7 and abs(b - a - elapsed) < 0.25 for a, b in zip(old, new))
+                and new[0] <= new[1] + 1e-6 and new[0] <= new[2] + 1e-6):
+            return offset
+    return None
 
 
 def sound_table(table: list[tuple[float, float]], points: int) -> bool:
@@ -433,11 +456,17 @@ class LiveReader:
         self.pool_cursor = -1
         self.pool_read = (0, 0)  # block and offset up to which the names are known
         self.props_cache: dict[int, dict[str, tuple[int, int]]] = {}
+        self._world_time_offset: int | None = None
+        self._world_before: tuple[int, float, bytes] | None = None
         self.flag_bits: dict[tuple[int, str], tuple[int, int]] = {}
         self.player_controller = 0
         self.clock_actor = 0
         self.timetable_actor = 0
         self.train_actors: list[int] = []
+        # More trains are read one after another, so each has its own.
+        self.hooted: dict[int, float] = {}  # when the horn of a train was heard last
+        self.speakers: dict[int, dict[str, Any]] = {}  # what is announced in a train
+        self.cab_sounds: dict[int, dict[str, dict[str, Any]]] = {}
         self.last_scan = 0.0
         self.spline_cache: dict[int, dict[str, Any]] = {}
         self._front_spline_actor = 0
@@ -511,7 +540,7 @@ class LiveReader:
                 source="live",
                 timestamp_ms=now_ms,
                 connected=False,
-                notes=["Hra Back in Service neběží."],
+                notes=[text("note.no_game")],
             )
         try:
             self._refresh_names_if_needed()
@@ -535,15 +564,15 @@ class LiveReader:
             timetable = self._read_timetable(train)
             player_name = self._read_player_name()
             notes = [
-                "Rychlosti speed/current_speed/absolute_speed/speedometer/desired_speed/positive_speed jsou v km/h; speed_cm_s je surová hodnota Speed.",
-                "Poloha je z train_location; u zadní kabiny se XY srovná podle vozů soupravy.",
-                "Mapa používá world_position ze spline a Front Whell Distance, převedené na map_lon/map_lat.",
-                "Dveře left_door_open/right_door_open se berou z posunu křídel; is Door Open? samo o sobě stav dveří neukazuje.",
+                text("note.speeds"),
+                text("note.place"),
+                text("note.map"),
+                text("note.doors"),
             ]
             if train.class_name is None:
-                notes.append("Hráč právě neřídí vlak, nebo se kabina nenašla.")
+                notes.append(text("note.not_driving"))
             if timetable.station_name is None and not timetable.arrivals:
-                notes.append("Instance jízdního řádu se v této relaci nenašla.")
+                notes.append(text("note.no_timetable"))
             connected = train.class_name is not None or clock.current_time is not None or bool(trains)
             return TelemetrySnapshot(
                 schema="bis.telemetry.v1",
@@ -568,21 +597,21 @@ class LiveReader:
                 source="live",
                 timestamp_ms=now_ms,
                 connected=False,
-                notes=[f"Živé čtení selhalo: {exc}"],
+                notes=[text("note.read_failed", error=exc)],
             )
 
     def _ensure_attached(self) -> None:
         pid = find_shipping_pid()
         if pid is None:
             self.close()
-            raise RuntimeError("Hra Back in Service neběží.")
+            raise RuntimeError(text("note.no_game"))
         if self.handle and self.pid == pid:
             if self.read(self.base, 2) == b"MZ":
                 return
             self.close()
         handle = self.k32.OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, False, pid)
         if not handle:
-            raise RuntimeError("Nelze otevřít proces hry pro čtení paměti.")
+            raise RuntimeError(text("note.no_access"))
         self.handle = handle
         self.pid = pid
         self.base, self.image_size = self._module_base(pid)
@@ -598,7 +627,7 @@ class LiveReader:
     def _module_base(self, pid: int) -> tuple[int, int]:
         snap = self.k32.CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid)
         if snap == w.HANDLE(-1).value:
-            raise RuntimeError("Nelze načíst moduly procesu hry.")
+            raise RuntimeError(text("note.no_modules"))
         try:
             entry = MODULEENTRY32W()
             entry.dwSize = ctypes.sizeof(MODULEENTRY32W)
@@ -609,7 +638,7 @@ class LiveReader:
                 ok = self.k32.Module32NextW(snap, ctypes.byref(entry))
         finally:
             self.k32.CloseHandle(snap)
-        raise RuntimeError("Shipping modul hry se nenašel.")
+        raise RuntimeError(text("note.no_shipping"))
 
     def _load_fnames(self) -> None:
         self.fnames = {}
@@ -617,15 +646,15 @@ class LiveReader:
         self.pool_read = (0, 0)
         self._read_new_names(*self._pool_end())
         if self.fnames.get(0) != "None":
-            raise RuntimeError("FNamePool neodpovídá očekávanému layoutu.")
+            raise RuntimeError(text("note.names_layout"))
 
     def _pool_end(self) -> tuple[int, int]:
         meta = self.read(self.base + FNAME_POOL_RVA, 8)
         if len(meta) != 8:
-            raise RuntimeError("FNamePool se nepodařilo načíst.")
+            raise RuntimeError(text("note.names_unread"))
         block, cursor = struct.unpack("<II", meta)
         if block > 512 or cursor > 0x20000:
-            raise RuntimeError("FNamePool má neočekávaný tvar.")
+            raise RuntimeError(text("note.names_shape"))
         return block, cursor
 
     def _read_new_names(self, current_block: int, cursor: int) -> None:
@@ -633,7 +662,7 @@ class LiveReader:
         first_block, first_offset = self.pool_read
         raw = self.read(self.base + FNAME_POOL_RVA + 8, 8 * (current_block + 1))
         if len(raw) != 8 * (current_block + 1):
-            raise RuntimeError("FNamePool se nepodařilo načíst.")
+            raise RuntimeError(text("note.names_unread"))
         for block_index in range(first_block, current_block + 1):
             start = first_offset if block_index == first_block else 0
             block = struct.unpack_from("<Q", raw, block_index * 8)[0]
@@ -739,6 +768,127 @@ class LiveReader:
             return None
         intensity = self.f32(component + cprops["Intensity"][0]) if "Intensity" in cprops else None
         return bool(raw & bits[1]), intensity or 0.0
+
+    def _sounding(self, actor: int, props: dict[str, tuple[int, int]], name: str) -> bool:
+        component = self.u64(actor + props[name][0]) if name in props else None
+        parsed = self._uobj(component) if component else None
+        if not parsed:
+            return False
+        self._class_props(parsed["class_ptr"])
+        bits = self.flag_bits.get((parsed["class_ptr"], "bIsActive"))
+        return bool(bits and (self.u8(component + bits[0]) or 0) & bits[1])
+
+    def _train_sound(self, actor: int, props: dict[str, tuple[int, int]]) -> list[float] | None:
+        """The numbers the game makes the outside sound of the train from.
+
+        The same as in ``sound_engine`` of its trains: volume of the motors,
+        braking and turning. The fourth is the horn, 1 while it is held, the fifth
+        the air: the pitch of its hiss while it sounds, 2 when the parking brake lets
+        go and about 1 when the train stops, otherwise 0. The sixth is ``_cab_sounds``.
+        """
+        def value(name: str) -> float:
+            number = self.f64(actor + props[name][0]) if name in props else None
+            return number if number is not None and math.isfinite(number) else 0.0
+
+        wanted = "desired zrychleni/zpomaleni"
+        if wanted not in props:
+            return None
+        load = min(1.0, max(0.25, abs((value(wanted) + 40.0) / 62.5 * 2.0 - 1.0)))
+        brake = value("zrychleni/zpomaleni") + 1.5 * value("parkovaci_brzda") + value("pneumaticka_brzda")
+        # Nobody knows what the flag says before the first use, so it has to sound too.
+        held = "houkacka_released" in props and self.u8(actor + props["houkacka_released"][0]) == 0
+        horn = held and (self._sounding(actor, props, "houkacka_entry") or self._sounding(actor, props, "houkacka_loop"))
+        # Players far away get a train only about ten times a second: not even the shortest
+        # hoot may fall between two messages.
+        if horn:
+            self.hooted[actor] = time.monotonic()
+        elif time.monotonic() - self.hooted.get(actor, -HOOT_S) < HOOT_S:
+            horn = True
+        return [round(load, 2), round(brake, 2), round(1.5 * value("BoogieTurnAngle"), 2), 1 if horn else 0,
+                self._hiss(actor, props), self._cab_sounds(actor, props)]
+
+    def _cab_sounds(self, actor: int, props: dict[str, tuple[int, int]]) -> int:
+        """What else sounds in the driven car, one bit for each of ``CAB_SOUNDS``."""
+        states, now, mask = self.cab_sounds.setdefault(actor, {}), time.monotonic(), 0
+        for name, bit, short in CAB_SOUNDS:
+            state = states.setdefault(name, {"used": False, "until": 0.0, "bit": 0})
+            on = self._sounding(actor, props, name)
+            # Nobody knows what the flag says before the first use: an alarm that would ring
+            # for the others all the time is worse than one that starts to with the next.
+            state["used"] = state["used"] or not on
+            if not state["used"]:
+                continue
+            if on:
+                state["until"], state["bit"] = now + (HOOT_S if short else 0), self._cab_sound(actor, props, name) or bit
+            if on or now < state["until"]:
+                mask |= state["bit"]
+        return mask
+
+    def _cab_sound(self, actor: int, props: dict[str, tuple[int, int]], name: str) -> int | None:
+        """The bit of a component that plays more recordings."""
+        if name not in ("air", "pneumatic_lever_sound"):
+            return None
+        component = self.u64(actor + props[name][0])
+        parsed = self._uobj(component) if component else None
+        inside = self._class_props(parsed["class_ptr"]) if parsed else {}
+        wave = self.u64(component + inside["Sound"][0]) if "Sound" in inside else None
+        recording = str(((self._uobj(wave) if wave else None) or {}).get("name") or "")
+        if name == "pneumatic_lever_sound":
+            return 2048 if recording.endswith("_inverse") else 256
+        if "release" in recording:
+            return 32
+        if "suction" not in recording:
+            return 8
+        volume = self.f32(component + inside["VolumeMultiplier"][0]) if "VolumeMultiplier" in inside else None
+        return 4096 if (volume or 0) > 1.5 else 16
+
+    def _hiss(self, actor: int, props: dict[str, tuple[int, int]]) -> float:
+        if not self._sounding(actor, props, "hiss"):
+            return 0
+        component = self.u64(actor + props["hiss"][0])
+        parsed = self._uobj(component) if component else None
+        pitch = self._class_props(parsed["class_ptr"]).get("PitchMultiplier") if parsed else None
+        number = self.f32(component + pitch[0]) if pitch else None
+        return round(min(4.0, max(0.1, number)), 2) if number is not None and math.isfinite(number) else 1.0
+
+    def _announcement(self, actor: int, props: dict[str, tuple[int, int]]) -> list[Any] | None:
+        """The last announcement in the train: its name in the game and when it began (ms).
+
+        The recordings stay in the game, every player has them there under the same name.
+        """
+        said = self.speakers.get(actor)
+        on = self._sounding(actor, props, "Hlasic")
+        component = self.u64(actor + props["Hlasic"][0]) if on else None
+        parsed = self._uobj(component) if component else None
+        place = self._class_props(parsed["class_ptr"]).get("Sound") if parsed else None
+        wave = self.u64(component + place[0]) if place else None
+        if said is None:
+            # Nobody knows how long it has been playing already.
+            self.speakers[actor] = {"wave": wave}
+            return None
+        # Every playback of a recording is a new copy of it, only the gong is always the same.
+        if wave and wave != said["wave"] and (code := self._announcement_code(actor, props, wave)):
+            said["told"] = [code, int(time.time() * 1000)]
+        said["wave"] = wave
+        return said.get("told")
+
+    def _announcement_code(self, actor: int, props: dict[str, tuple[int, int]], wave: int) -> str | None:
+        if (self._uobj(wave) or {}).get("name") == "GONG":
+            return "GONG"
+        if "current_hlaseni" not in props or "Soundpack Out" not in props:
+            return None
+        original = self.u64(actor + props["current_hlaseni"][0])
+        # TMap<FName, USoundWave*>: its elements have 24 bytes, name and wave first.
+        header = self.read(actor + props["Soundpack Out"][0], 16)
+        data, count, _ = struct.unpack("<Qii", header) if len(header) == 16 else (0, 0, 0)
+        if not original or not data or not 0 < count <= 256:
+            return None
+        table = self.read(data, count * 24)
+        for at in range(0, len(table) - 23, 24):
+            index, number, target = struct.unpack_from("<IIQ", table, at)
+            if target == original and (name := self.fnames.get(index)):
+                return f"{name}_{number - 1}" if number else name
+        return None
 
     def _next_speed_limit(self, actor: int, props: dict[str, tuple[int, int]]) -> float | None:
         """Speed blinking on the ARS panel for the next section, in km/h.
@@ -1165,6 +1315,8 @@ class LiveReader:
         if "headlight_state" in tprops:
             train.headlight_state = self.u8(pawn + tprops["headlight_state"][0])
         train.next_speed_limit = self._next_speed_limit(pawn, tprops)
+        train.sound = self._train_sound(pawn, tprops)
+        train.announcement = self._announcement(pawn, tprops)
         for dest, value in self._read_lights(pawn, tprops).items():
             if hasattr(train, dest):
                 setattr(train, dest, value)
@@ -1242,6 +1394,51 @@ class LiveReader:
         trains.sort(key=lambda item: (not bool(item.possessed), item.name or ""))
         return trains
 
+    def _car_addresses(self, pawn: int) -> list[int]:
+        parsed = self._uobj(pawn) if pawn else None
+        props = self._class_props(parsed["class_ptr"]) if parsed else {}
+        key = "Vagons" if "Vagons" in props else "parent_Vagons" if "parent_Vagons" in props else None
+        raw = self.read(pawn + props[key][0], 16) if key else b""
+        ptr, num = struct.unpack_from("<Qi", raw) if len(raw) == 16 else (0, 0)
+        data = self.read(ptr, num * 8) if ptr and 0 < num <= 16 else b""
+        return [addr for (addr,) in struct.iter_unpack("<Q", data)] if len(data) == num * 8 else []
+
+    def car_poses(self, pawn: int) -> tuple[float | None, list[tuple[str, Vec3, Vec3]]]:
+        """The clock of the game and the places of the cars, nothing else, so it takes only a moment."""
+        for _ in range(3):
+            game_s, poses = self._game_seconds(pawn), []
+            for addr in self._car_addresses(pawn):
+                item = self._uobj(addr) if addr else None
+                if item:
+                    poses.append((item["name"], *self._car_pose(addr, self._class_props(item["class_ptr"]))))
+            if self._game_seconds(pawn) == game_s:  # no new frame has begun meanwhile
+                break
+        return game_s, poses
+
+    def _car_pose(self, addr: int, props: dict[str, tuple[int, int]]) -> tuple[Vec3, Vec3]:
+        position, rotation = self._train_render_pose(addr, props)
+        if "Back Whell Distance" in props:
+            position, rotation = body_on_track(*self._bogies(addr, props), position, rotation, BODY_ABOVE_TRACK_CM)
+        return position, rotation
+
+    def _game_seconds(self, actor: int) -> float | None:
+        """``TimeSeconds`` of the world the actor is in. The place in it is found by its running."""
+        level = self.u64(actor + OUTER_OFFSET)
+        world = self.u64(level + OUTER_OFFSET) if level else 0
+        if not world:
+            return None
+        if self._world_time_offset is not None:
+            value = self.f64(world + self._world_time_offset)
+            return value if value is not None and 0 < value < 1e7 else None
+        now = time.monotonic()
+        first = self._world_before
+        if first is None or first[0] != world or not 0 <= now - first[1] < 5:
+            self._world_before = (world, now, self.read(world, WORLD_BYTES))
+        elif now - first[1] > 1:
+            self._world_time_offset = world_time_offset(first[2], self.read(world, WORLD_BYTES), now - first[1])
+            self._world_before = None
+        return None
+
     def _read_consist(self, pawn: int, possessed_actor: int = 0) -> list[ConsistVehicle]:
         parsed = self._uobj(pawn) if pawn else None
         if not parsed:
@@ -1268,10 +1465,7 @@ class LiveReader:
                 continue
             vehicle = ConsistVehicle(name=item["name"], class_name=item["class_name"])
             props = self._class_props(item["class_ptr"])
-            vehicle.render_position, vehicle.render_rotation = self._train_render_pose(addr, props)
-            if "Back Whell Distance" in props:
-                vehicle.render_position, vehicle.render_rotation = body_on_track(
-                    *self._bogies(addr, props), vehicle.render_position, vehicle.render_rotation, BODY_ABOVE_TRACK_CM)
+            vehicle.render_position, vehicle.render_rotation = self._car_pose(addr, props)
             if "train_location" in props:
                 vehicle.position = self._aligned_location(addr, props)
             vehicle.world_position = self._train_world_position(addr, props)
@@ -1559,22 +1753,27 @@ class LiveReader:
         if not parsed:
             return None
         props = self._class_props(parsed["class_ptr"])
+        direction = next((key for key in props if key.startswith("Door_Timeline__Direction_")), None)
+        closing = None if direction is None else self.u8(door + props[direction][0]) != 0
         moved = False
         checked = False
         for leaf_name, default_name in (
             ("DoorLeft", "doorLeft_default_loc"),
             ("DoorRight", "doorRight_default_loc"),
         ):
-            if leaf_name not in props or default_name not in props:
+            if leaf_name not in props or default_name not in props and direction is None:
                 continue
             leaf = self.u64(door + props[leaf_name][0])
             current = self._component_location(leaf)
-            default = self._vec3(door + props[default_name][0])
+            # The doors that tell the direction do not tell the closed place, it is their origin.
+            default = self._vec3(door + props[default_name][0]) if default_name in props else Vec3(0.0, 0.0, 0.0)
             if current is None or default.x is None or default.y is None or default.z is None:
                 continue
             checked = True
             delta = math.dist(current, (default.x, default.y, default.z))
-            if delta > 8.0:
+            # They start slowly: only the direction of the slide tells an opening door from
+            # a closing one, and right from its first move.
+            if delta > (8.0 if closing is None else 0.05) and not closing:
                 moved = True
         if not checked:
             return None
@@ -1751,6 +1950,9 @@ class LiveSource:
 
     def read_train(self, address: int) -> TelemetrySnapshot:
         return self._reader.snapshot_for_train(address)
+
+    def car_poses(self, address: int) -> tuple[float | None, list[tuple[str, Vec3, Vec3]]]:
+        return self._reader.car_poses(address)
 
     def world_on_spline(self, spline_name: str | None, distance: float | None) -> Vec3:
         return self._reader.world_on_spline(spline_name, distance)

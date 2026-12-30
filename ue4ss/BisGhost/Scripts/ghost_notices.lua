@@ -1,5 +1,6 @@
 local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
+local panel = require("ghost_welcome")
 local notices = {}
 
 -- Messages about the other players, under the status line, and the messages of
@@ -9,12 +10,12 @@ local MAX_LINES = 6
 local POLL_MS = 250
 local MAX_SAID = 8
 local MENU_LEVEL = "StartMenu"
-local WELCOME = "Vítej v multiplayeru."
-local NEEDS_CAB = "Ostatní hráči uvidí tvoji soupravu, až usedneš do její kabiny.\nAktivní soupravu poznáš na dashboardu."
 local WELCOME_AFTER_MS = 3000 -- the game may seat the player right after loading
 local WELCOME_SHOW_MS = 15000
-local item, retry_at, next_poll, on_screen
-local welcome_item, welcome_since, welcome_ends, needed_cab, told
+local AGAIN = "F1"           -- the welcome once more; the game and the other mods do not use this key
+local item, retry_at, next_poll, on_screen, top
+local welcome_item, welcome_since, welcome_ends, needed_cab, told, drawn
+local again_key
 local lines, last_id = {}, 0
 local said, counter = {}, os.time() * 1000
 
@@ -29,17 +30,12 @@ function notices.reset()
     welcome_item, welcome_since, welcome_ends, needed_cab, told = nil, nil, nil, nil, nil
 end
 
-local function settings(config)
-    if type(config) ~= "table" then return "" end
-    return "\n\nAI vlaky: " .. (config.disable_ai_trains and "vypnuté" or "jezdí")
-        .. "\nKolize souprav: " .. (config.train_collisions and "zapnuté" or "vypnuté")
-        .. "\nLimity ARS: " .. (config.ars_limits == false and "vypnuté" or "zapnuté")
-        .. "\nSpoleční cestující: " .. (config.shared_passengers and "zapnutí" or "vypnutí")
-        .. "\nPřímé interakce vysílačkou: " .. (config.radio_actions and "zapnuté" or "vypnuté")
-        .. "\nOsobní vybavení: " .. (config.buy_equipment and "k nákupu v obchodě" or "má každý")
+-- The words come from the SDK, the same as in the list of rooms, see room_list.py.
+local function settings(rules)
+    return type(rules) == "table" and #rules > 0 and "\n\n" .. table.concat(rules, "\n") or ""
 end
 
--- A large text in the middle of the screen, once after the world has loaded.
+-- A panel in the middle of the screen, once after the world has loaded.
 -- The main menu is a world as well, but nobody has entered the game there yet.
 local function welcome(world, payload, now, level)
     local room = payload.room
@@ -48,25 +44,44 @@ local function welcome(world, payload, now, level)
         welcome_item, welcome_since, welcome_ends = nil, nil, nil
         return
     end
-    local cab, rules = room.needs_cab == true, settings(payload.config)
+    local cab, rules = room.needs_cab == true, settings(room.rules)
     if cab ~= needed_cab then
         -- Whoever sits down wants to see the track, and has read the rest.
         widget.remove(welcome_item)
         welcome_item, welcome_since, welcome_ends, needed_cab = nil, nil, nil, cab
     end
     welcome_since = welcome_since or now
-    local text = WELCOME .. rules .. (cab and "\n\n" .. NEEDS_CAB or "")
     if welcome_ends and now >= welcome_ends then
         widget.remove(welcome_item)
         welcome_item = nil
     elseif not welcome_ends and now - welcome_since >= WELCOME_AFTER_MS and (cab or rules ~= told) then
-        welcome_item = widget.create(world, text, {size = 28, order = 100, centered = true, front = true,
-            anchor = {X = 0.5, Y = 0.42}, alignment = {X = 0.5, Y = 0.5}})
-        if welcome_item then welcome_ends, told = now + WELCOME_SHOW_MS, rules end
+        welcome_item, drawn = panel.create(world, room), panel.key(room)
+        if welcome_item then
+            welcome_ends, told = now + WELCOME_SHOW_MS, rules
+        else
+            welcome_since = now -- not again in every look
+        end
     elseif widget.valid(welcome_item) then
-        widget.set_text(welcome_item, text)
+        if panel.key(room) ~= drawn then
+            local fresh = panel.create(world, room)
+            if fresh then
+                widget.remove(welcome_item)
+                welcome_item, drawn = fresh, panel.key(room)
+            end
+        end
         told = rules
     end
+end
+
+-- The key shows the panel at any time and puts it away again.
+local function again(world, room, now)
+    if widget.valid(welcome_item) then
+        widget.remove(welcome_item)
+        welcome_item, welcome_ends = nil, now
+        return
+    end
+    welcome_item, drawn = panel.create(world, room), panel.key(room)
+    if welcome_item then welcome_ends, told = now + WELCOME_SHOW_MS, settings(room.rules) end
 end
 
 local function hud(context)
@@ -110,12 +125,14 @@ function notices.export()
     return #parts > 0 and ',"messages":[' .. table.concat(parts, ",") .. "]" or ""
 end
 
-local function show(world, now)
+local function show(world, now, below)
     local time, kept, texts = clock(), {}, {}
     for _, line in ipairs(lines) do
         if not line.ends or time < line.ends then kept[#kept + 1], texts[#texts + 1] = line, line.text end
     end
     lines = kept
+    if item and top ~= below then widget.remove(item) item, retry_at = nil, 0 end
+    top = below
     if item and not widget.valid(item) then item = nil end
     if #lines == 0 then
         if item then widget.show(item, false) end
@@ -127,25 +144,37 @@ local function show(world, now)
         widget.show(item, true)
     elseif now >= retry_at then
         retry_at = now + 1000
-        item = widget.create(world, text, {size = 11, order = 100, position = {X = 4, Y = 18}})
+        item = widget.create(world, text, {size = 11, order = 100, position = {X = 4, Y = top}})
     end
     if item then for _, line in ipairs(lines) do line.ends = line.ends or time + SHOW_MS end end
 end
 
+-- Something that only this player is to read.
+function notices.say(text)
+    lines[#lines + 1] = {text = text}
+    if #lines > MAX_LINES then table.remove(lines, 1) end
+end
+
 -- ``writing``: the player reads or writes a message of the radio at that place.
-function notices.tick(world, context, payload, now, writing, level)
+-- ``held``: the map is open or somebody asks the player something.
+-- ``below``: how high the text of the SDK in the same corner reaches.
+function notices.tick(world, context, payload, now, writing, level, below, held)
     for _, notice in ipairs(type(payload.notices) == "table" and payload.notices or {}) do
         if type(notice.id) == "number" and notice.id > last_id and type(notice.text) == "string" then
             last_id = notice.id
-            lines[#lines + 1] = {text = notice.text}
-            if #lines > MAX_LINES then table.remove(lines, 1) end
+            notices.say(notice.text)
         end
     end
     if now >= next_poll then
         next_poll = now + POLL_MS
         if type(payload.room) == "table" then listen(context) else on_screen = nil end
         welcome(world, payload, now, level)
-        show(world, now)
+        show(world, now, below or 18)
+    end
+    again_key = again_key or {KeyName = FName(AGAIN)}
+    if type(payload.room) == "table" and level ~= MENU_LEVEL and not writing and not held
+        and ue.result(context, "WasInputKeyJustPressed", again_key) == true and ue.get(context, "bShowMouseCursor") ~= true then
+        again(world, payload.room, now)
     end
     if widget.valid(welcome_item) then widget.show(welcome_item, not writing) end
 end

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from bis_telemetry import __version__
 from bis_telemetry.mapdata import lonlat_to_world, world_on_game_track, world_to_lonlat
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, TrainTelemetry, Vec3
@@ -90,6 +91,7 @@ def test_player_stats_reach_the_player_list_and_older_players_have_none() -> Non
     state = extract_local_state(snapshot, "a", "Adam")
     record = player_record(player_id="a", state=expand_state(json.loads(json.dumps(StatePacker().pack(state)))))
     assert record["stats"] == {"level": 0, "experience": 71946, "money": 3677}
+    assert record["sdk"] == __version__
     # They travel only with a full state, which a new value causes.
     before = state_static_signature(state)
     snapshot.player_stats["money"] += 10
@@ -101,6 +103,10 @@ def test_player_stats_reach_the_player_list_and_older_players_have_none() -> Non
     assert extract_local_state(snapshot, "a", "Adam")["stats"] == {}
     old = {key: value for key, value in state.items() if key != "stats"}
     assert player_record(player_id="a", state=old)["stats"] == {}
+    # An older SDK does not tell its version, and nothing strange gets on the map.
+    old.pop("sdk")
+    assert player_record(player_id="a", state=old)["sdk"] is None
+    assert player_record(player_id="a", state={**old, "sdk": "<b>1</b>"})["sdk"] is None
     assert player_record(player_id="a", state={"stats": {"money": "<b>", "level": True, "experience": float("nan")}})["stats"] == {}
 
 
@@ -370,11 +376,31 @@ def test_section_of_the_own_train_reaches_the_other_games(tmp_path: Path) -> Non
     # The side panel of the map in the game tells these about the others' trains.
     assert shown["train"]["evc"] == "45456669"
     assert {"station_id", "speed_limit"} <= shown["train"].keys()
+    assert shown["sdk"] == __version__
     assert shown["train"]["traffic"] == {"section": 8004, "head": 4500, "busy": ["80"]}
     feed.stop()
     snapshot.multiplayer_train_owned = False
     # On foot at a phone: no train, but the dispatcher may be setting a route.
     assert extract_local_state(snapshot, "guest", "Guest")["train"]["traffic"] == {"section": None, "head": 4500, "busy": ["80"]}
+
+
+def test_way_back_to_the_depot_reaches_the_other_games(tmp_path: Path) -> None:
+    from bis_telemetry.mp import GhostFeed
+    from bis_telemetry.radio import depot_call, marks, tones
+    from bis_telemetry.wire import StatePacker, expand_state
+
+    data = {**mock_snapshot(now=1_700_000_000.0).to_dict(), "connected": True}
+    for told, expected in (({"track": 3, "call": 17}, {"track": 3, "call": 17}), ({"track": 3, "text": "x"}, {"track": 3}),
+                           ({"track": 9, "call": 17}, None), ({"call": 17}, None), ("x", None), (None, None)):
+        state = extract_local_state(TelemetrySnapshot.from_dict({**data, "depot": told}), "guest", "Guest")
+        feed = GhostFeed(tmp_path / "feed.json")
+        feed.publish([expand_state(json.loads(json.dumps(StatePacker().pack(state))))], own_id="host")
+        shown = json.loads((tmp_path / "feed.json").read_text(encoding="utf-8"))
+        assert shown["peers"][0]["train"]["traffic"].get("depot") == expected
+        # The words of the call come from the own SDK, not from the room.
+        assert shown["depot"] == json.loads(json.dumps(depot_call())) and shown["depot"]["tones"] == json.loads(json.dumps(tones()))
+        feed.stop()
+    assert not any("depot" in mark for mark in marks()), "nobody can send it by radio"
 
 
 def test_handset_of_a_player_reaches_the_other_games(tmp_path: Path) -> None:
@@ -442,6 +468,78 @@ def test_guest_controls_survive_host_change_and_reach_late_joiner() -> None:
         guest.stop()
         late.stop()
         relay.stop()
+
+
+def test_two_drivers_and_the_signals_of_one_who_left(monkeypatch) -> None:
+    monkeypatch.setattr("bis_telemetry.mp.SIGNAL_REQUEST_S", 0.5)
+    monkeypatch.setattr("bis_telemetry.mp.ROUTE_KEEP_S", 1.0)
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    host, eva, jan = (MpClient("127.0.0.1", relay.port, name, name) for name in ("host", "eva", "jan"))
+    world = {"epoch": 0, "world_id": "Metromap_03_23", "signals": {"1503": 5, "1520": 5}, "gates": {}}
+
+    def shows(**signals) -> dict:
+        """The game of the administrator publishes; what it is asked for then."""
+        host.publish_world({**world, "signals": {**world["signals"], **{key[1:]: value for key, value in signals.items()}}})
+        time.sleep(0.15)
+        return host.world_state()
+
+    def drives(player, section) -> None:
+        player.publish({"type": "state", "player_id": player.player_id, "name": player.name, "world_id": "Metromap_03_23", "consist": [],
+                        "train": {"class_name": "BP_Train_C", "traffic": {"section": section, "head": None, "busy": []}}})
+    try:
+        for player in (host, eva, jan):
+            player.start()
+            _wait(lambda: player.connected)
+        shows()
+        # Jan is already behind signal 1503, so Eva's route there comes too late; the other one is free.
+        drives(jan, 1503)
+        time.sleep(0.3)
+        eva.publish_signal_changes("Metromap_03_23", {"1503": 3, "1520": 3})
+        _wait(lambda: eva.world_state().get("signal_refusals"))
+        told = eva.world_state()
+        assert told["signal_refusals"]["1503"][1] == "eva" and list(told["signal_requests"]) == ["1520"]
+        assert jan.world_state()["signal_refusals"] == told["signal_refusals"], "all games know the same"
+        shows(s1520=3)
+        # Whoever has the route is not refused later, for example after the administrator's pause.
+        drives(jan, 1520)
+        time.sleep(0.6)
+        eva.publish_signal_changes("Metromap_03_23", {"1520": 3})
+        _wait(lambda: host.world_state()["signal_requests"].get("1520", [0])[0] > told["signal_requests"]["1520"][0])
+        assert not host.world_state()["signal_refusals"]
+        time.sleep(0.6)
+        # A short dropout keeps the route.
+        eva.stop()
+        time.sleep(0.4)
+        eva = MpClient("127.0.0.1", relay.port, "eva", "eva")
+        eva.start()
+        _wait(lambda: eva.connected)
+        time.sleep(1.0)
+        assert shows(s1520=3)["signal_requests"] == {}
+        # Who does not come back gives it back, and the room asks until it is so.
+        eva.stop()
+        time.sleep(0.5)
+        assert shows(s1520=3)["signal_requests"] == {}
+        time.sleep(0.8)
+        shows(s1520=3)
+        assert shows(s1520=3)["signal_requests"]["1520"][1:] == [5, 1]
+        time.sleep(0.6)
+        shows(s1520=3)
+        assert shows(s1520=3)["signal_requests"]["1520"][1:] == [5, 1]
+        shows()
+        time.sleep(0.6)
+        assert shows(s1520=3)["signal_requests"] == {}, "a new route there is not Eva's"
+    finally:
+        for player in (host, eva, jan):
+            player.stop()
+        relay.stop()
+
+
+def _wait(ready) -> None:
+    deadline = time.monotonic() + 5
+    while not ready() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert ready()
 
 
 def test_relay_coalesces_backlogged_state_without_blocking_on_peer_socket() -> None:
@@ -702,6 +800,17 @@ def test_mp_http_and_remote_file(tmp_path: Path, monkeypatch) -> None:
         assert payload["players"][0]["name"] == "Demo strojvedoucí"
         remote = json.loads((tmp_path / "mp_remote.json").read_text(encoding="utf-8"))
         assert remote["peers"][0]["name"] == "Demo strojvedoucí"
+        assert "loading" not in remote
+        monkeypatch.setenv("BIS_NACITANI", "0")
+        for _ in range(40):
+            time.sleep(0.05)
+            try:
+                remote = json.loads((tmp_path / "mp_remote.json").read_text(encoding="utf-8"))
+            except ValueError:
+                continue  # just being written
+            if "loading" in remote:
+                break
+        assert remote["loading"] is False
         write_remote_file({"ok": True}, tmp_path / "other.json")
         assert (tmp_path / "other.json").exists()
     finally:
@@ -900,6 +1009,7 @@ def test_ghost_feed_publishes_modes_and_config(tmp_path: Path) -> None:
     payload = json.loads(path.read_text(encoding="utf-8"))
     assert payload["modes"] == {"telemetry": True, "multiplayer": True}
     assert payload["config"] == {"disable_ai_trains": True, "train_collisions": True}
+    assert payload["language"] == "cs", "for the first moments, before the game tells its own"
 
 
 def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) -> None:
@@ -911,6 +1021,10 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
     class FakeClient:
         connected = False
         last_error = None
+        steam_name = None
+
+        def room(self) -> None:
+            return None
 
         def start(self) -> None: ...
         def stop(self) -> None: ...
@@ -927,7 +1041,17 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return []
         def graffiti(self) -> list:
             return []
+        def route_owners(self) -> None:
+            return None
+        def seen_peers(self) -> list:
+            return []
+        def vanished(self) -> tuple:
+            return {}, None
         def tv(self) -> None:
+            return None
+        def note(self) -> None:
+            return None
+        def organ(self) -> None:
             return None
         def admin(self) -> None:
             return None
@@ -1051,6 +1175,40 @@ def test_administrator_role_passes_to_longest_connected_player_without_a_time_ju
         assert 57600.0 <= third.world_state()["game_time_sec"] < 57606.0
         assert third.world_state()["clock_behind"] is True
         assert third.world_state()["events"] == ["12"]
+    finally:
+        for client in clients:
+            client.stop()
+        relay.stop()
+
+
+@pytest.mark.parametrize(("place", "expected"), [("Metromap_03_23", 57600.0), ("StartMenu", 28800.0)])
+def test_new_administrator_who_reports_late_sets_the_time_only_from_the_menu(monkeypatch, place: str, expected: float) -> None:
+    def wait_for(predicate) -> None:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not predicate():
+            time.sleep(0.01)
+        assert predicate()
+
+    monkeypatch.setattr("bis_telemetry.roomclock.SILENCE_S", 0.2)
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    clients = [MpClient("127.0.0.1", relay.port, f"room-{name}", name) for name in ("Adam", "Bára", "Cyril")]
+    first, second, third = clients
+    try:
+        for client in clients:
+            client.start()
+            wait_for(lambda: client.connected)
+        first.publish_world({"epoch": first.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 57600.0,
+                             "signals": {"1": 3}, "gates": {}})
+        second.publish({**extract_local_state(mock_snapshot(), "room-Bára", "Bára"), "world_id": place})
+        wait_for(lambda: any(peer.get("world_id") == place for peer in third.peers().values()) and third.world_state())
+        first.stop()
+        wait_for(second.is_world_authority)
+        time.sleep(0.4)
+        second.publish_world({"epoch": second.world_epoch(), "world_id": "Metromap_03_23", "game_time_sec": 28800.0,
+                              "signals": {"1": 4}, "gates": {}})
+        wait_for(lambda: third.world_state()["signals"] == {"1": 4})
+        assert expected <= third.world_state()["game_time_sec"] < expected + 15
     finally:
         for client in clients:
             client.stop()
@@ -1207,3 +1365,17 @@ def test_ghost_feed_is_complete_json_after_growing_and_shrinking(tmp_path: Path)
         assert len(payload["peers"]) == count
         assert payload["room"] == {"admin": True, "admin_name": "Žofie"}
     feed.stop()
+
+
+def test_the_game_reads_every_named_part_of_a_player() -> None:
+    """main.lua copies the parts one by one: one left out there never reaches the game."""
+
+    from bis_telemetry.mp import GhostFeed
+
+    source = (Path(__file__).parents[1] / "ue4ss/BisGhost/Scripts/main.lua").read_text(encoding="utf-8")
+    copied = source.split("return {head = head, head_text = text,", 1)[1].split("}", 1)[0]
+    peer = {"player_id": "p1", "name": "Karel", "world_id": "w", "sdk": __version__, "paint": {"a": 1}, "passengers": {"a": 1},
+            "crowd": {"station": 1, "looks": [], "people": []}}
+    row = json.loads(GhostFeed._row(peer))
+    missing = [key for key in row if key not in ("motion", "people", "sound") and f"{key} = head.{key}" not in copied]
+    assert {"sdk", "paint", "crowd"} <= set(row) and missing == []

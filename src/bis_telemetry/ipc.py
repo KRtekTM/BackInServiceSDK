@@ -8,6 +8,8 @@ import time
 from ctypes import WinDLL, byref, get_last_error, wintypes
 from typing import Any
 
+from .i18n import text
+
 PIPE_ACCESS_INBOUND = 0x00000001
 PIPE_ACCESS_OUTBOUND = 0x00000002
 PIPE_ACCESS_DUPLEX = 0x00000003
@@ -78,7 +80,7 @@ def _create_pipe(name: str, access: int) -> int:
         None,
     )
     if handle == INVALID_HANDLE_VALUE or handle is None:
-        raise OSError(get_last_error(), f"Named pipe {name} se nepodařilo vytvořit.")
+        raise OSError(get_last_error(), text("runtime.pipe_failed", name=name))
     return handle
 
 

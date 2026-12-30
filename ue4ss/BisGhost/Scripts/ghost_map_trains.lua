@@ -1,7 +1,9 @@
 local motion = require("ghost_motion")
 local own = require("ghost_own")
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local data = require("ghost_map_data")
+local place = require("brno_place")
 local trains = {}
 
 -- Everything that moves on the map: trains of this game, the trains of the other
@@ -13,10 +15,16 @@ local HALF_LENGTH_CM, HALF_WIDTH_CM, ABOVE_CM, BELOW_CM = 1020, 160, 350, 100
 local JUMP_M, LONGEST_MS = 400, 6500
 -- Between the middles of two cars, on the map.
 local SPACING_M, SLACK_M = 20.5 * 0.834, 2
-local cars, next_find, shown, ranks, ranked
+local cars, next_find, shown, ranks, ranked, tracks
+-- Trains of the other players come thirty times in a second from near, but only ten or
+-- three times from far away. The map shows them a little later than they are, always
+-- between two places it already knows, all the cars at the same moment. So they neither
+-- stop and jump nor get longer and shorter in a bend.
+-- Two lost messages do not stop them either.
+local LEAST_DELAY_MS, MOST_DELAY_MS, SPARE, LOST, SPARE_MS, PAUSE_MS, GAPS = 80, 1000, 1.2, 3.2, 30, 800, 9
 
 function trains.reset()
-    cars, next_find, shown = {}, 0, {}
+    cars, next_find, shown, tracks = {}, 0, {}, {}
     trains.rank()
 end
 
@@ -25,8 +33,15 @@ function trains.rank()
     ranks, ranked = {}, 0
 end
 
+-- Brno stands in the world of the game only a few kilometres from the tracks. On the map
+-- it is where it belongs, 185 km away to the south-east, and nothing is drawn there.
+local BRNO_CM, BRNO_X, BRNO_Y = 150000, 129560, 82100
 function trains.place(point)
-    local t = data.transform
+    local t, o = data.transform, place.origin
+    local dx, dy = point.x - o.x, point.y - o.y
+    if dx * dx + dy * dy < BRNO_CM * BRNO_CM then
+        return t.ax * dx + t.ay * dy + BRNO_X, t.bx * dx + t.by * dy + BRNO_Y
+    end
     return t.ax * point.x + t.ay * point.y + t.a0, t.bx * point.x + t.by * point.y + t.b0
 end
 
@@ -73,6 +88,60 @@ local function glide(key, x, y, now)
     return item.x, item.y
 end
 
+local function first_place(poses)
+    local _, pose = next(poses)
+    return pose and pose.point
+end
+
+-- The poses of all cars of another player for the map. ``now`` is the clock of the samples.
+function trains.steady(id, samples, now)
+    local newest = samples and samples[#samples]
+    if not newest then return nil end
+    local track = tracks[id]
+    local last = track and track[#track]
+    if last and newest.at < last.at then track = nil end
+    if not track then
+        track = {gaps = {}}
+        tracks[id], last = track, nil
+    end
+    for _, sample in ipairs(samples) do
+        if not last or sample.at > last.at then
+            local a, b = last and first_place(last.poses), first_place(sample.poses)
+            if a and b and (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 > (JUMP_M * 100) ^ 2 then
+                for index = #track, 1, -1 do track[index] = nil end
+                track.shown = nil
+            elseif last and sample.at - last.at <= PAUSE_MS then
+                table.insert(track.gaps, sample.at - last.at)
+                if #track.gaps > GAPS then table.remove(track.gaps, 1) end
+            end
+            track[#track + 1], last = sample, sample
+        end
+    end
+    local sorted = {table.unpack(track.gaps)}
+    table.sort(sorted)
+    local longest, usual = sorted[#sorted] or 0, sorted[(#sorted + 1) // 2] or 0
+    local wanted = math.max(LEAST_DELAY_MS, math.min(MOST_DELAY_MS, math.max(longest * SPARE, usual * LOST) + SPARE_MS))
+    -- A sudden change of the delay would itself be a jerk.
+    local step = math.max(0, now - (track.asked or now)) * 0.1
+    track.delay = track.delay and math.max(track.delay - step, math.min(track.delay + step, wanted)) or wanted
+    track.asked, track.seen = now, now
+    local target = math.max(track.shown or -math.huge, now - track.delay)
+    track.shown = target
+    while track[2] and track[2].at <= target do table.remove(track, 1) end
+    local from, to = track[1], track[2]
+    if not to or target <= from.at then return from.poses end
+    local part, poses = (target - from.at) / (to.at - from.at), {}
+    for key, b in pairs(to.poses) do
+        local a = from.poses[key]
+        poses[key] = a and {
+            point = {x = a.point.x + (b.point.x - a.point.x) * part, y = a.point.y + (b.point.y - a.point.y) * part,
+                z = a.point.z + (b.point.z - a.point.z) * part},
+            rotation = {pitch = b.rotation.pitch, roll = b.rotation.roll,
+                yaw = a.rotation.yaw + motion.angle_delta(b.rotation.yaw, a.rotation.yaw) * part}} or b
+    end
+    return poses
+end
+
 -- Whether a walking player stands in the car.
 local function aboard(walker, pose)
     if not walker then return false end
@@ -85,7 +154,7 @@ end
 
 local function add(train, key, pose, now)
     local x, y = trains.place(pose.point)
-    x, y = glide(key, x, y, now)
+    if key then x, y = glide(key, x, y, now) end
     train.cars[#train.cars + 1] = {x = x, y = y, angle = trains.angle(pose.rotation.yaw)}
 end
 
@@ -118,6 +187,7 @@ function trains.collect(world, context, ghosts, now)
         next_find = now + FIND_MS
         find(world)
         for key, item in pairs(shown) do if now - item.seen > 10000 then shown[key] = nil end end
+        for id, track in pairs(tracks) do if now - track.seen > 10000 then tracks[id] = nil end end
     end
     local pawn = ue.get(context, "Pawn")
     pawn = ue.valid(pawn) and pawn or nil
@@ -144,15 +214,15 @@ function trains.collect(world, context, ghosts, now)
     for _, train in ipairs(list) do couple(train) end
     local people = {}
     for id, ghost in pairs(ghosts) do
-        local poses = motion.at(ghost.motion, now)
+        local poses, real = trains.steady(id, ghost.motion.samples, now), motion.at(ghost.motion, now)
         if poses and next(poses) then
-            local train = {id = "player:" .. id, kind = "player", name = ghost.name, ghost = ghost, cars = {}}
+            local train = {id = "player:" .. id, player = id, kind = "player", name = ghost.name, sdk = ghost.sdk, ghost = ghost, cars = {}}
             for key, pose in pairs(poses) do
                 local details = ghost.metadata[key]
                 if details then
-                    add(train, id .. "/" .. key, pose, now)
+                    add(train, nil, pose, now)
                     train.cars[#train.cars].index = details.index
-                    if aboard(walker, pose) then inside = train end
+                    if aboard(walker, real and real[key] or pose) then inside = train end
                 end
             end
             table.sort(train.cars, function(a, b) return a.index < b.index end)
@@ -160,7 +230,7 @@ function trains.collect(world, context, ghosts, now)
         end
         if ghost.on_foot and ghost.world_place then
             local x, y = trains.place(ghost.world_place.point)
-            people[#people + 1] = {id = "player:" .. id .. ":foot", name = ghost.name, x = x, y = y}
+            people[#people + 1] = {id = "player:" .. id .. ":foot", player = id, name = ghost.name, sdk = ghost.sdk, x = x, y = y}
         end
     end
     local order = {own = 1, player = 2, game = 3}
@@ -213,14 +283,14 @@ end
 function trains.about(train)
     if train.kind == "player" then
         local peer = type(train.ghost.peer) == "table" and type(train.ghost.peer.train) == "table" and train.ghost.peer.train or {}
-        return {title = train.name or "Hráč", destination = peer.destination, station = peer.station_id,
+        return {title = train.name or lang.text("game.map.player"), destination = peer.destination, station = peer.station_id,
             speed = number(speed_of(train.ghost.motion)), limit = number(peer.speed_limit), left = peer.left_door_open, right = peer.right_door_open,
             evc = peer.evc, cars = #train.cars}
     end
     local loco = train.loco
-    if not ue.valid(loco) then return {title = "Souprava", cars = #train.cars} end
+    if not ue.valid(loco) then return {title = lang.text("game.map.train"), cars = #train.cars} end
     local speed = number(ue.get(loco, "Speed"))
-    return {title = train.kind == "own" and "Tvoje souprava" or "Souprava", destination = text_of(ue.get(loco, "Destinace")),
+    return {title = train.kind == "own" and lang.text("game.map.your_train") or lang.text("game.map.train"), destination = text_of(ue.get(loco, "Destinace")),
         station = text_of(ue.get(loco, "StaniceID")), speed = speed and math.abs(speed) * 0.036, limit = number(ue.get(loco, "speedLIMIT")),
         left = ue.get(loco, "IsLeftDoorOpen?"), right = ue.get(loco, "IsRightDoorOpen?"),
         evc = text_of(ue.get(loco, "evidencni_cislo")), cars = #train.cars}

@@ -182,6 +182,7 @@ def test_consist_reads_the_distances_of_the_cars() -> None:
 
     class Reader:
         _read_consist = LiveReader._read_consist
+        _car_pose = LiveReader._car_pose
 
         def _uobj(self, address):
             if address == 900:
@@ -219,6 +220,7 @@ def test_consist_reads_the_distances_of_the_cars() -> None:
 def test_consist_highlight_uses_possession_flag_not_duplicate_actor_name() -> None:
     class Reader:
         _read_consist = LiveReader._read_consist
+        _car_pose = LiveReader._car_pose
         _read_lights = LiveReader._read_lights
         _component_state = LiveReader._component_state
         possession_flags = {}
@@ -295,6 +297,41 @@ def test_hand_operated_doors_are_open_from_the_start_of_the_swing() -> None:
     props = {name: (index * 16, 8) for index, name in enumerate(Reader.names)}
     assert LiveReader._swing_doors_open(Reader(), 0, props) == ["front", "back"]
     assert LiveReader._swing_doors_open(Reader(), 0, {}) is None
+
+
+def test_passenger_doors_are_open_from_the_first_move_of_the_slide() -> None:
+    class Door:
+        def __init__(self, shift: float, direction: int | None) -> None:
+            self.shift, self.direction = shift, direction
+
+        def _uobj(self, _address):
+            return {"class_ptr": 1}
+
+        def _class_props(self, _class_ptr):
+            if self.direction is None:
+                return {"DoorLeft": (0, 8), "doorLeft_default_loc": (8, 24)}
+            return {"DoorLeft": (0, 8), "Door_Timeline__Direction_72AE": (40, 1)}
+
+        def u8(self, _address):
+            return self.direction
+
+        def u64(self, _address):
+            return 2000
+
+        def _component_location(self, _leaf):
+            return (self.shift, 0.0, 0.0)
+
+        def _vec3(self, _address):
+            return Vec3(0.0, 0.0, 0.0)
+
+    def is_open(shift: float, direction: int | None) -> bool | None:
+        return LiveReader._door_leaves_open(Door(shift, direction), 1000)
+
+    assert is_open(0.3, 0) and is_open(63.4, 0)
+    assert not is_open(0.0, 0), "a door nobody has opened yet"
+    assert not is_open(63.0, 1) and not is_open(0.0, 1)
+    # A door that does not tell the direction has to move further.
+    assert is_open(9.0, None) and not is_open(5.0, None)
 
 
 def test_consist_pose_uses_visible_body_component_world_transform() -> None:

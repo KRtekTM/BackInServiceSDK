@@ -179,7 +179,7 @@ local camera = object("Camera", {
     GetCameraLocation = function() return vector(22000) end,
     GetCameraRotation = function() return angles() end,
 })
-local controller = object("playerController_C", {PlayerCameraManager = camera, GetWorld = function() return world end})
+local controller = object("playerController_C", {PlayerCameraManager = camera, GetWorld = function() return world end, GetClass = function() return class("playerController_C") end})
 sources.playerController_C = {controller}
 local game_instance = object("GameInstance")
 local viewport = {}
@@ -260,8 +260,10 @@ io.open = function(_, mode)
     assert(mode == "rb")
     return {read = function() return payload end, close = function() end, setvbuf = function() end, seek = function() return 0 end}
 end
+local before_map
+RegisterLoadMapPreHook = function(callback) before_map = callback end
 dofile(script_path)
-assert(captured_tick)
+assert(captured_tick and before_map)
 -- Where the parts of the front door of the first train are, as X, Y and yaw.
 local function front_parts()
     local found = {}
@@ -354,29 +356,134 @@ assert(turned_sign and body_count == 212 and class_counts[cab .. "_body"] == 29 
 assert(lit and sign and avatar and collision and czech_sign and number)
 assert(labels["SDK běží: telemetrie + multiplayer"] and labels["Hráč 1"] and labels["Hráč 30"])
 local faint = 0
-for item in pairs(viewport) do if item.opacity == 0.45 then faint = faint + 1 end end
+for item in pairs(viewport) do if item.opacity == 0.6 then faint = faint + 1 end end
 assert(faint == 1, "only the SDK status is translucent")
+
+-- The bucket and the vest of who washes Brno go away in the same frame as his figure, however it goes.
+-- The engine calls a destroyed actor valid until its memory is cleaned, so that cannot tell it.
+do
+    local kit, place, build, load = require("brno_chore_kit"), require("brno_place"), require("brno_build"), dofile
+    local folder, done, bucket, model, before = place.folder, build.done, kit.bucket, build.model, payload
+    local things = {}
+    local function thing()
+        local item = object("thing", {lies = true})
+        function item:K2_DestroyActor() self.lies = false end
+        things[#things + 1] = item
+        return item
+    end
+    place.folder, build.done, kit.bucket, build.model = "", true, function() return {thing()} end, thing
+    dofile = function() return {vest = {}} end
+    local function lying()
+        local count = 0
+        for _, item in ipairs(things) do if item.lies then count = count + 1 end end
+        return count
+    end
+    local x, mode = 20820, '"mode":"onfoot","chore":1'
+    local function go(frames)
+        for _ = 1, frames do
+            payload = before:gsub('{"player_id":"walk".*$', function() return '{"player_id":"walk","player_avatar":{' .. mode .. '},"consist":[],"train":{},"motion":[' .. walking(x) .. ']}\n]}\n' end)
+                :gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
+            now = now + 16
+            captured_tick()
+        end
+    end
+    local function figure()
+        for index = #spawned, 1, -1 do
+            local actor = spawned[index]
+            if actor.kind == "SkeletalMeshActor" and actor.alive and not actor.parent then return actor end
+        end
+    end
+    for _, how in ipairs({"far away", "no body", "mushroom", "gone"}) do
+        x, mode = 20820, '"mode":"onfoot","chore":1'
+        go(90)
+        local body = figure()
+        assert(body and lying() > 0, how .. ": he has the bucket")
+        body.IsValid = function() return true end
+        if how == "far away" then x = 9000000 elseif how == "no body" then mode = '"mode":"none","chore":1' elseif how == "mushroom" then mode = mode .. ',"mushroom":true' end
+        if how == "gone" then
+            payload = before:gsub(',\n{"player_id":"walk".*$', "\n]}\n"):gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
+            for _ = 1, 100 do now = now + 16 captured_tick() if not body.alive or body.hidden then break end end
+        else
+            for _ = 1, 100 do go(1) if not body.alive then break end end
+        end
+        assert(not body.alive or body.hidden, how .. ": the figure is gone")
+        assert(lying() == 0, how .. ": nothing of his stays")
+    end
+    place.folder, build.done, kit.bucket, build.model, dofile, payload = folder, done, bucket, model, load, before
+    for _ = 1, 90 do
+        payload = before:gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
+        now = now + 16
+        captured_tick()
+    end
+end
 
 local saved_count = #spawned
 now = now + 300
 captured_tick()
 assert(#spawned == saved_count)
-payload = '{"peers":[]}'
--- The train under a passenger waits half a minute for its driver.
+-- The game itself stood still for five seconds, the client wrote on: what it says now counts at once,
+-- not in the next look, or a player in Brno would be sent home.
+do
+    local ars, time = require("ghost_ars"), os.time
+    local tick, told = ars.tick, nil
+    ars.tick = function(...) told = select(2, ...) return tick(...) end
+    os.time = function() return time() + 5 end
+    payload = payload:gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
+    now = now + 1
+    captured_tick()
+    assert(told ~= nil, "a stop of the game is no silence of the client")
+    os.time, ars.tick = time, tick
+    payload = payload:gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
+    now = now + 300
+    captured_tick()
+end
+-- Everything in Brno gets an empty message as long as the player is only kept there, see ghost_forager.lua.
+do
+    local forager, square = require("ghost_forager"), require("ghost_brno_square")
+    local tick, late, given = square.tick, forager.late, nil
+    square.tick = function(...) given = select(5, ...) end
+    for _, waits in ipairs({true, false}) do
+        forager.late = function() return waits end
+        now = now + 16
+        captured_tick()
+        assert((next(given) == nil) == waits)
+    end
+    square.tick, forager.late = tick, late
+end
+payload = '{"room":{},"peers":[]}'
+-- The train under a passenger waits ten seconds for its driver, see ghost_vanish_harness.lua for what follows.
 local ride = require("ghost_ride")
 local host = ride.host
 ride.host = function() return "p1" end
-for _ = 1, 1800 do captured_tick(); now = now + 16 end
+for _ = 1, 600 do captured_tick(); now = now + 16 end
 local kept = 0
 for _, actor in ipairs(spawned) do
     if actor.alive and actor.kind == "StaticMeshActor" and not actor.parent then kept = kept + 1 end
 end
 assert(kept == 3, "only the three cars of the passenger's driver stay")
-for _ = 1, 210 do captured_tick(); now = now + 16 end
+for _ = 1, 610 do captured_tick(); now = now + 16 end
 for _, actor in ipairs(spawned) do assert(not actor.alive, "but not for ever") end
 ride.host = host
 for _ = 1, 210 do captured_tick(); now = now + 16 end
 for _, actor in ipairs(spawned) do assert(not actor.alive) end
 assert(next(viewport) == nil, "labels and overlay must disappear with the feed")
+-- A new map begins under a loading screen, and one tick later it is still wanted.
+local veil, curtain = require("ghost_veil"), require("ghost_curtain")
+local shown = curtain.shown
+curtain.shown = function() return curtain.up() end
+assert(not veil.up())
+before_map()
+captured_tick()
+assert(veil.up() and curtain.up(), "the new map begins under it")
+now = now + 16
+captured_tick()
+assert(veil.up())
+payload = '{"generated_ms":' .. os.time() * 1000 .. ',"loading":false,"peers":[]}'
+for _ = 1, 3 do now = now + 16 captured_tick() end
+assert(not veil.up() and not curtain.up(), "turned off by the SDK")
+before_map()
+captured_tick()
+assert(not veil.up())
+curtain.shown = shown
 io.open = read_file
 io.write("BisGhost harness passed\n")

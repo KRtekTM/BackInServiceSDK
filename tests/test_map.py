@@ -289,8 +289,10 @@ const script = html.split("<script>")[1].split("</script>")[0];
 const start = script.indexOf("    // What the lamps of a signal show");
 const end = script.indexOf("    // A line of the real network belongs", start);
 assert(start >= 0 && end > start, "drawSignals() was not found");
+const texts = JSON.parse(fs.readFileSync("src/bis_telemetry/locales/cs.json", "utf8"));
 let fills = [];
 const context = {
+  t: (key, values = {}) => texts["dashboard." + key].replace("{number}", values.number), esc: String,
   mapData: { game_signals: [
     { key: "1505", id: 1505, world_x: 100, world_y: 100, heading: 0 },
     { key: "8502", id: 8502, world_x: 300, world_y: 300, axis: 90 },

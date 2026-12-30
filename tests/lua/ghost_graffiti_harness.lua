@@ -132,6 +132,58 @@ payload.painting = {}
 tick()
 assert(decals[1].material.texture.name == "a.png" and decals[3].material.texture.name == "a.png")
 
+assert(decals[3].size.X == 22 and math.abs(decals[3].at.X - 9) < 1e-9 and #sheets == 4, "a wall in Prague is as it was")
+
+-- Brno: what lies deep gets a longer decal, what shows none a sheet, once and only when near.
+local place, wall = require("brno_place"), require("brno_wall")
+local real_depth, real_mesh, laid = wall.depth, wall.mesh, {}
+wall.depth = function(pose) return pose.point.y > place.origin.y + 50 and 130 or nil end
+wall.mesh = function(pose, half, height, deep, above) laid[#laid + 1] = {deep = deep, above = above, height = height} return pose.point.y > place.origin.y + 150 and {} or nil end
+window.above = function(layer) return layer end
+function window.lay() return window.create(nil, nil, nil, nil, nil, nil, {}, 0) end
+local function at(id, y) return ('{"id":%d,"at":[950001,%d,10003,0,0,90],"image":"a.png","width":500,"stages":4,"height":24}'):format(id, y) end
+write('{"revision":9,"pieces":[' .. at(21, -950000) .. "," .. at(22, -949900) .. "," .. at(23, -949800) .. "," .. at(24, -949799) .. "]}")
+payload.graffiti, payload.painting = 9, {["23"] = 0.5}
+local before, count, viewer = #decals, #sheets, {x = 950000, y = -950000, z = 10000}
+local function look(times) for _ = 1, times do now = now + 100 graffiti.tick({}, "here", payload, {}, {}, viewer, now) end end
+payload.spray = nil
+look(8)
+assert(#decals == before + 4 and #sheets == count, "without the pictures of the can only the decals")
+-- They are made from the place where the turn of checking is, not from the first one.
+local function made_at(y) for n = before + 1, #decals do if math.abs(decals[n].at.Y - y) < 0.5 then return decals[n] end end end
+assert(made_at(-950000).size.X == 22 and math.abs(made_at(-950000).at.X - 950009) < 1e-6)
+assert(made_at(-949900).size.X == 79 and math.abs(made_at(-949900).at.X - 950066) < 1e-6, "14 cm before the wall and 14 behind what is seen")
+payload.spray = {}
+now = now + 2500
+look(1) assert(#sheets <= count + 1, "one in a frame")
+look(40)
+assert(#sheets == count + 2 and #laid == 4, "once for each " .. #laid)
+local deep, highest = 0, -1
+for _, item in ipairs(laid) do deep, highest = deep + (item.deep == 130 and 1 or 0), math.max(highest, item.above) end
+assert(deep == 3 and highest == 3, "a newer one lies above")
+payload.painting = {["23"] = 0.25}
+look(1)
+local first, second = sheets[count + 1], sheets[count + 2]
+if first.texture == nil then first, second = second, first end
+assert(first.texture.name == "a-1.png" and second.texture == nil, "washed off the glass as off the wall")
+write('{"revision":10,"pieces":[' .. at(21, -950000) .. "," .. at(24, -949799) .. "]}")
+payload.graffiti = 10
+look(4)
+assert(first.actor.dead and not second.actor.dead)
+viewer = {x = 0, y = 0, z = 0}
+look(8)
+assert(second.actor.dead and made_at(-949799).dead, "nothing stays when he leaves Brno")
+-- Written to where nothing is seen by an older version: not shown and nobody has to wash it.
+local real_unseen, known = wall.unseen, nil
+wall.unseen = function(pose) if not known then return nil end return pose.point.y < place.origin.y + 50 end
+write('{"revision":11,"pieces":[' .. at(31, -950000):gsub('"width"', '"player_id":"me","width"') .. "," .. at(32, -949900):gsub('"width"', '"player_id":"me","width"') .. "]}")
+payload.graffiti, viewer = 11, {x = 950000, y = -950000, z = 10000}
+known = true
+before = #decals
+look(8)
+assert(#decals == before + 1 and made_at(-949900) and #graffiti.of("me") == 1 and graffiti.of("me")[1].id == 32)
+wall.depth, wall.mesh, wall.unseen = real_depth, real_mesh, real_unseen
+
 -- Washed, and the other player is gone from the room.
 write('{"revision":8,"pieces":[]}')
 payload.graffiti = 8

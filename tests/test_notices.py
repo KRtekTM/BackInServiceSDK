@@ -20,7 +20,7 @@ from bis_telemetry.notices import (
 
 @pytest.mark.parametrize(("text", "expected"), [
     ("Vlak narazil!", {"kind": "crashes"}),
-    ("Zásah ARS\r\nZtrácíte 500 zkušenostních bodů", {"kind": "violations", "text": "Zásah ARS"}),
+    ("Zásah ARS\r\nZtrácíte 500 zkušenostních bodů", {"kind": "violations", "text": "Zásah ARS", "mark": "ars"}),
     ("Perfektní zastavení!\r\nZískáváte 100 zkušenostních bodů", {"kind": "messages", "text": "Perfektní zastavení!"}),
     ("Neprojel/a jste dostatek stanic!", {"kind": "messages", "text": "Neprojel/a jste dostatek stanic!"}),
     ("Kabinu nelze přepnout za jízdy.", None),
@@ -31,6 +31,31 @@ from bis_telemetry.notices import (
 ])
 def test_game_messages_are_sorted_by_what_they_mean_for_others(text: str, expected) -> None:
     assert game_message(text) == expected
+
+
+@pytest.mark.parametrize(("language", "crash", "ars", "slow", "hint"), [
+    ("cs", "Vlak narazil!", "Zásah ARS", "Zpomal!", "Není aktivní žádný úkol pro nápovědu."),
+    ("en", "The train has crashed!", "ARS intervention", "Slow down!", "There are no active tasks for help."),
+    ("de", "\u00adDer Zug hatte einen Unfall!", "ARS-Einsatz", "Langsam fahren!", "Für diesen Hinweis ist keine Aufgabe aktiv."),
+    ("ru", "Поезд разбился!", "Вмешательство ARS", "Сбавьте скорость!", "Ни одно задание помощи не активно."),
+    ("uk", "Поїзд зіткнувся!", "Втручання ARS", "Зменшіть швидкість!", "Немає активного завдання для підказки."),
+])
+def test_game_messages_are_recognised_in_every_language(language, crash, ars, slow, hint) -> None:
+    assert game_message(crash, language) == {"kind": "crashes"}
+    assert game_message(f"{ars}\r\nZtrácíte 500 zkušenostních bodů", language) == {"kind": "violations", "text": "Zásah ARS", "mark": "ars"}
+    assert game_message(slow, language) == {"kind": "messages", "text": "Zpomal!", "mark": "slow_down"}
+    assert game_message(hint, language) is None
+
+
+@pytest.mark.parametrize("language", ["en", "de", "ru", "uk", None])
+def test_unknown_message_of_a_game_in_another_language_stays_private(language) -> None:
+    assert game_message("You do not have enough money.", language) is None
+    assert game_message("Perfektní zastavení!", language) is None
+    # The game has some texts in Czech only.
+    assert game_message("Vlak narazil!", language) == {"kind": "crashes"}
+    assert game_message("Nemáte dostatek peněz.", language) is None
+    assert game_message("Projetí návěstidla\nZtrácíte 500 zkušenostních bodů", language) == {"kind": "violations", "text": "Projetí návěstidla"}
+    assert game_message("ARS intervention\nYou lose 500 points", language) == {"kind": "violations", "text": "Zásah ARS", "mark": "ars"}
 
 
 def snapshot(**changes):
@@ -57,10 +82,25 @@ def test_watcher_reports_only_what_happens_during_the_session() -> None:
     assert watcher.update(snapshot(messages=[old], crash={"with": "eva", "count": 1}), 0) == []
     ars = {"id": 6, "text": "Zásah ARS\nZtrácíte 500 zkušenostních bodů"}
     assert watcher.update(snapshot(messages=[old, ars], crash={"with": "eva", "count": 1}), 1) == [
-        {"kind": "violations", "text": "Zásah ARS"}]
+        {"kind": "violations", "text": "Zásah ARS", "mark": "ars"}]
     assert watcher.update(snapshot(messages=[old, ars], crash={"with": "eva", "count": 2}), 2) == [
         {"kind": "crashes", "with": "eva"}]
     assert watcher.update(snapshot(messages=[old, ars], crash={"with": "eva", "count": 2}), 3) == []
+
+
+def test_watcher_does_not_repeat_old_events_after_the_main_menu() -> None:
+    watcher = NoticeWatcher()
+    old = {"id": 5, "text": "Vlak narazil!"}
+    for world_id in ("StartMenu", None):
+        assert watcher.update(snapshot(world_id=world_id), 0) == []
+    game = {"world_id": "Metromap_03_23"}
+    assert watcher.update(snapshot(**game, messages=[old], crash={"with": "eva", "count": 1}), 1) == []
+    assert watcher.update(snapshot(**game, messages=[old], crash={"with": "eva", "count": 2}), 2) == [{"kind": "crashes", "with": "eva"}]
+    # The first thing that happens in a new game is not old.
+    fresh = NoticeWatcher()
+    assert fresh.update(snapshot(**game), 0) == []
+    assert fresh.update(snapshot(**game, messages=[old], crash={"with": "eva", "count": 1}), 1) == [
+        {"kind": "crashes"}, {"kind": "crashes", "with": "eva"}]
 
 
 def test_watcher_reports_speeding_of_the_own_train_once() -> None:
@@ -119,7 +159,8 @@ def test_board_follows_the_choice_and_limits_a_noisy_player() -> None:
     assert board.reported("a", "Adam", {"kind": "arrivals", "text": "Muzeum"}, 0) is None
     assert board.reported("a", "Adam", {"kind": "admin", "text": "já"}, 0) is None
     assert board.reported("a", "Adam", {"kind": "violations", "speed": 83}, 0) == {
-        "kind": "violations", "text": "Hráč Adam překročil povolenou rychlost (83 km/h)."}
+        "kind": "violations", "text": "Hráč Adam překročil povolenou rychlost (83 km/h).",
+        "mark": "speeding_at", "values": {"name": "Adam", "speed": 83}}
     told = [board.reported("a", "Adam", {"kind": "violations", "text": f"č. {i}"}, 1) for i in range(20)]
     assert sum(item is not None for item in told) == 7
     assert board.reported("a", "Adam", {"kind": "violations", "text": "x"}, 20) is not None
@@ -212,3 +253,55 @@ def test_relay_command_takes_the_kinds_of_notices():
     assert parser.parse_args(["mp-relay", "--notices", "joins,arrivals"]).notices == {"joins", "arrivals"}
     with pytest.raises(SystemExit):
         parser.parse_args(["mp-relay", "--notices", "nonsense"])
+
+
+def test_everybody_reads_the_notices_in_their_own_language(monkeypatch) -> None:
+    board, log = NoticeBoard(NOTICE_KINDS), NoticeLog()
+    board.reported("a", "Adam", {"kind": "crashes", "with": "b"}, 0)
+    board.reported("c", "Cyril", {"kind": "crashes", "with": "b"}, 0)
+    told = [board.joined("{names}"), board.reported("a", "Adam", {"kind": "arrivals", "text": "Hradčanská"}, 0),
+            board.reported("a", "Adam", {"kind": "violations", "text": "ARS-Einsatz"}, 0),
+            *board.due(1, {"a": "Adam", "b": "Bára", "c": "Cyril"}), {"kind": "messages", "text": "Něco nového", "mark": "from_the_future"}]
+    assert [item["text"] for item in told] == ["Hráč {names} se připojil.", "Hráč Adam přijel do stanice Hradčanská.", "Hráč Adam: Zásah ARS",
+                                               "Srazily se soupravy hráčů Adam, Bára a Cyril.", "Něco nového"], "older versions read Czech"
+    for item in told:
+        log.add(item, 0, 1000)
+    monkeypatch.setenv("BIS_LANGUAGE", "uk")
+    assert [item["text"] for item in log.latest(1)] == [
+        "Гравець {names} приєднався.", "Гравець Adam прибув на станцію Градчанська (Hradčanská).", "Гравець Adam: Втручання ARS",
+        "Зіткнулися поїзди гравців Adam, Bára та Cyril.", "Něco nového"]
+
+
+@pytest.mark.parametrize("notice", [
+    {"mark": "joined"}, {"mark": "joined", "values": []}, {"mark": "joined", "values": {"name": ["Eva"]}}, {"mark": "joined", "values": {"name": " \n"}},
+    {"mark": "speeding_at", "values": {"name": "Eva", "speed": "83"}}, {"mark": "speeding_at", "values": {"name": "Eva", "speed": True}},
+    {"mark": "speeding_at", "values": {"name": "Eva", "speed": 10**9}}, {"mark": "crash_together", "values": {"names": "Eva"}},
+    {"mark": "crash_together", "values": {"names": ["Eva", 5]}}, {"mark": "crash_together", "values": {"names": ["Eva"] * 500}},
+    {"mark": ["joined"], "values": {"name": "Eva"}}, {"mark": "../radio.thanks"}, {"mark": "x" * 100000},
+])
+def test_marks_from_the_network_are_not_trusted(notice, monkeypatch) -> None:
+    monkeypatch.setenv("BIS_LANGUAGE", "de")
+    log = NoticeLog()
+    log.add({**notice, "text": "Přiložená věta"}, 0, 1000)
+    log.add({"mark": "joined", "values": {"name": "E\n" * 500, "other": {}}}, 0, 1000)
+    first, second = log.latest(1)
+    assert first["text"] == "Přiložená věta"
+    assert second["text"].startswith("Spieler E E") and len(second["text"]) <= 240 and "\n" not in second["text"]
+
+
+def test_hint_of_an_older_player_in_another_language_is_not_passed_on() -> None:
+    board = NoticeBoard(NOTICE_KINDS)
+    assert board.reported("a", "Adam", {"kind": "messages", "text": "Help activated."}, 0) is None
+    assert board.reported("a", "Adam", {"kind": "messages", "text": "Kabinu nelze přepnout za jízdy."}, 0) is None
+
+
+def test_watcher_uses_the_language_the_game_tells(monkeypatch) -> None:
+    def said(language, text):
+        watcher = NoticeWatcher()
+        watcher.update(snapshot(language=language), 0)
+        return watcher.update(snapshot(language=language, messages=[{"id": 1, "text": text}]), 1)
+
+    assert said("en", "You do not have enough money.") == [] and said("en", "The train has crashed!") == [{"kind": "crashes"}]
+    assert said(None, "Perfektní zastavení!") == [{"kind": "messages", "text": "Perfektní zastavení!"}], "from the saved settings"
+    monkeypatch.setattr("bis_telemetry.notices.game_language", lambda: None)
+    assert said(None, "Perfektní zastavení!") == []

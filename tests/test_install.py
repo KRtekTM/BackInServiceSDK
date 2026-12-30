@@ -1,4 +1,5 @@
 import hashlib
+import io
 import zipfile
 from pathlib import Path
 
@@ -253,3 +254,35 @@ def test_missing_libraries_are_looked_for_like_windows_does(tmp_path: Path, monk
     (game / first).write_bytes(b"dll")
     (other / second).write_bytes(b"dll")
     assert install.missing_libraries(game) == ()
+
+
+@pytest.mark.parametrize("counted", [False, True])
+def test_game_starts_also_while_steam_counts_it_as_running(tmp_path, monkeypatch, counted) -> None:
+    from bis_telemetry import install
+
+    (tmp_path / "BackInService.exe").write_bytes(b"")
+    started = []
+    monkeypatch.setattr(install, "find_shipping_pid", lambda: None)
+    monkeypatch.setattr(install, "find_game_root", lambda: tmp_path)
+    monkeypatch.setattr(install, "steam_counts_game_as_running", lambda: counted)
+    monkeypatch.setattr(install.os, "startfile", started.append, raising=False)
+    monkeypatch.setattr(install.subprocess, "Popen", lambda command, **options: started.append((command, options["env"]["SteamAppId"])))
+    install.launch_game()
+    assert started == ([([str(tmp_path / "BackInService.exe"), "-DX11"], "3331320")] if counted else ["steam://rungameid/3331320"])
+
+
+def test_ue4ss_is_downloaded_with_the_certificates_that_work(monkeypatch, tmp_path) -> None:
+    """An expired certificate kept by Windows must not stop a clean installation."""
+    body, trusted, used = b"archive", object(), []
+
+    def urlopen(request, timeout, context=None):
+        used.append((request.full_url, context))
+        return io.BytesIO(body)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(install, "tls_context", lambda: trusted, raising=False)
+    monkeypatch.setattr(install, "UE4SS_ZIP_SHA256", hashlib.sha256(body).hexdigest())
+    monkeypatch.setattr(install, "cached_zip_path", lambda: tmp_path / "cache" / "ue4ss.zip")
+    told = []
+    target = install.ensure_ue4ss_zip(tell=told.append)
+    assert target.read_bytes() == body and used == [(install.UE4SS_ZIP_URL, trusted)] and told == ["download"]

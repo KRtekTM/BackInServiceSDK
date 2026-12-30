@@ -1,12 +1,12 @@
 local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
+local lang = require("ghost_lang")
 local ask = {}
 
 -- What the players ask the administrator of the room for, in the middle of the
 -- screen like the offer of Hóstibař. Not with his keys: the administrator may be
 -- driving, and there Q puts the lever to neutral. The game uses neither of these.
 local ACCEPT, REFUSE = "U", "X"
-local KEYS = "\n[U]  umožnit        [X]  odmítnout"
 local shown, shown_id, answered
 local names = {}
 
@@ -29,7 +29,7 @@ function ask.tick(world, context, question, held)
     if not id or id == answered then return ask.reset() end
     if held or ue.get(context, "bShowMouseCursor") == true then return ask.reset() end
     if not shown then
-        shown = widget.create(world, question.text .. KEYS, {size = 24, order = 100, centered = true,
+        shown = widget.create(world, question.text .. "\n" .. lang.text("game.radio.ask_keys"), {size = 24, order = 100, centered = true,
             anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 0.5}})
         shown_id = id
         return nil

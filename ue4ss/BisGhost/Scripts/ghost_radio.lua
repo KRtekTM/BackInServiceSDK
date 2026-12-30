@@ -1,10 +1,12 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local widget = require("ghost_widget")
+local lang = require("ghost_lang")
 local handset = require("ghost_handset")
 local fireworks = require("ghost_fireworks")
 local voice = require("ghost_radio_voice")
 local ask = require("ghost_radio_ask")
+local recording = require("ghost_recording")
 local radio = {}
 
 -- The chat over the radio. Who sits in the cab, looks at the radio and is not
@@ -17,19 +19,19 @@ local SHOW_MS, SOUND_MS, SOUND_FADE_S = 10000, 600, 0.25
 local LOOK_MS, FOCUS_MS, GIVE_UP_MS = 100, 300, 2000
 local GAP_MS = 3000                  -- between two messages of this player
 local LATE_MS = 45000                -- older ones were said before this game was here
-local MAX_TEXT, MAX_SAID = 120, 4
+local VOICE_LATE_MS = 5000           -- and these while it was loading: read, but not heard any more
+local MAX_TEXT, MAX_SAID = 120, 5
+local KEEP_MS = 900000               -- then a message is gone, also from the panel
 local MOVING_CM_S = 30
 local FIRE_HINT_MS = 8000
 local NOISE = "/Game/Monosynth/source/phone/S_radio_noise.S_radio_noise"
-local HINT, HINT_ACTIONS = "Enter: napsat ostatním přes vysílačku", "Enter: použít vysílačku"
-local HINT_FIRE = "Enter: odpálit ohňostroj vysílačkou"
 -- The upper row of a Czech keyboard writes these instead of digits.
 local DIGITS = {["+"] = 1, ["ě"] = 2, ["š"] = 3, ["č"] = 4, ["ř"] = 5, ["ž"] = 6, ["ý"] = 7, ["á"] = 8, ["í"] = 9, ["é"] = 0}
 local HIT_TEST_VISIBLE, NO_CURSOR, DO_NOT_LOCK = 0, 0, 0
 
 local enter
 local hint, log, panel, next_look, offered, sound, reached_at, pressed
-local lines, last_id = {}, 0
+local lines, last_id, channel, place = {}, 0, nil, nil
 local said, counter, next_send = {}, os.time() * 1000, 0
 
 -- The clock of the world starts again with every map.
@@ -114,8 +116,9 @@ local function put(item)
     if #said > MAX_SAID then table.remove(said, 1) end
 end
 
-local function say(text, preset)
-    put({text = text, preset = preset})
+-- ``mark`` names a prepared message, so that everybody reads it in their own language.
+local function say(text, preset, mark)
+    put({text = text, preset = preset, mark = mark})
     next_send = clock() + GAP_MS
 end
 
@@ -123,7 +126,8 @@ function radio.export()
     local parts = {}
     for index, item in ipairs(said) do
         local text = (item.text or ""):gsub('[%c"\\]', function(char) return string.format("\\u%04x", char:byte()) end)
-        parts[index] = item.ask and string.format('{"id":%d,"ask":%d,"yes":%s}', item.id, item.ask, tostring(item.yes)) or string.format('{"id":%d,"text":"%s"%s}', item.id, text, item.preset and ',"preset":' .. item.preset or "")
+        parts[index] = item.ask and string.format('{"id":%d,"ask":%d,"yes":%s}', item.id, item.ask, tostring(item.yes)) or string.format('{"id":%d,"text":"%s"%s%s}', item.id, text, item.preset and ',"preset":' .. item.preset or "",
+            item.mark and ',"mark":"' .. item.mark .. '"' or "")
     end
     return #parts > 0 and ',"radio":[' .. table.concat(parts, ",") .. "]" or ""
 end
@@ -164,7 +168,7 @@ local function length(text) return utf8.len(text) or #text end
 local function empty_box() ue.call(panel.box, "SetText", FText("")) end
 
 local function waits()
-    return next_send > clock() and string.format("Další zpráva půjde poslat za %d s.", math.ceil((next_send - clock()) / 1000)) or nil
+    return next_send > clock() and lang.text("game.radio.wait", {seconds = math.ceil((next_send - clock()) / 1000)}) or nil
 end
 
 -- One prepared message by the last character typed.
@@ -175,7 +179,7 @@ local function choose(set, typed)
     empty_box()
     if number == 0 and wait then
         if wait > 0 then
-            panel.note = string.format("Kompakty ještě dohořívají, znovu půjdou odpálit za %d s.", wait)
+            panel.note = lang.text("game.radio.still_burning", {seconds = wait})
         elseif fireworks.fire() then
             pressed = true
             close()
@@ -184,11 +188,11 @@ local function choose(set, typed)
         panel.writing, panel.note = true, nil
     elseif number and presets[number] then
         if presets[number] == "" then
-            panel.note = "Teď nejsi v žádné stanici."
+            panel.note = lang.text("game.radio.no_station")
         elseif waits() then
             panel.note = waits()
         else
-            say(presets[number], number)
+            say(presets[number], number, type(set.marks) == "table" and set.marks[number] or nil)
             close()
         end
     end
@@ -202,7 +206,7 @@ local function finish()
         say(text)
         close()
     else
-        panel.note = panel.writing and (waits() or "Zpráva je moc dlouhá.") or nil
+        panel.note = panel.writing and (waits() or lang.text("game.radio.too_long")) or nil
         panel.focused = false
         ue.call(panel.box, "SetKeyboardFocus")
     end
@@ -212,22 +216,29 @@ local function describe(set)
     local rows, presets, wait = {}, set.presets, fire_of(set)
     if panel.writing then
         local text = written()
-        rows = {string.format("Zpráva ostatním (%d/%d)", length(text), MAX_TEXT), "", text .. "|", "", "Enter odešle, Esc zavře"}
+        rows = {lang.text("game.radio.writing", {length = length(text), limit = MAX_TEXT}), "", text .. "|", "", lang.text("game.radio.send_keys")}
     else
-        rows[1], rows[2] = set.actions == true and "Co říct do vysílačky?" or "Co poslat ostatním?", ""
+        rows[1], rows[2] = lang.text(set.actions == true and "game.radio.what_to_say" or "game.radio.what_to_send"), ""
         if wait then
-            rows[#rows + 1] = "0   Odpálit ohňostroj" .. (wait > 0 and string.format(" (půjde za %d s)", wait) or "")
+            rows[#rows + 1] = "0   " .. lang.text(wait > 0 and "game.radio.fire_later" or "game.radio.fire", {seconds = wait})
             rows[#rows + 1] = ""
         end
         for index, text in ipairs(presets) do
-            rows[#rows + 1] = index .. "   " .. (text ~= "" and text or "Čekám ve stanici … (teď v žádné nejsi)")
+            rows[#rows + 1] = index .. "   " .. (text ~= "" and text or lang.text("game.radio.waiting_nowhere"))
         end
-        if set.chat ~= false then rows[#rows + 1] = #presets + 1 .. "   Napsat vlastní zprávu" end
+        if set.chat ~= false then rows[#rows + 1] = #presets + 1 .. "   " .. lang.text("game.radio.own_message") end
         rows[#rows + 1] = ""
-        rows[#rows + 1] = "Číslo vybere, Esc zavře"
+        rows[#rows + 1] = lang.text("game.radio.choose_keys")
     end
     if panel.note then rows[#rows + 1] = panel.note end
     return table.concat(rows, "\n")
+end
+
+-- The latest messages above the panel, and a line between them.
+local function recent()
+    local rows = {}
+    for index, line in ipairs(lines) do rows[index] = line.text .. "\n" end
+    return #rows > 0 and table.concat(rows) .. "\n" or ""
 end
 
 local function use(context, set, now)
@@ -251,20 +262,24 @@ local function use(context, set, now)
         panel.asked = now
         ue.call(panel.box, "SetKeyboardFocus")
     end
-    if panel then widget.set_text(panel.text, describe(set)) end
+    if panel then widget.set_text(panel.text, recent() .. describe(set)) end
 end
 
 -- True when the radio should crackle: a message of somebody else that is not spoken.
-local function hear(messages, context, ghosts, point, now)
+local function hear(messages, context, ghosts, point, now, tones)
     local news = false
     for _, message in ipairs(type(messages) == "table" and messages or {}) do
         if type(message.id) == "number" and message.id > last_id and type(message.text) == "string" and type(message.name) == "string" then
             last_id = message.id
-            if message.id > os.time() * 1000 - LATE_MS then
-                lines[#lines + 1] = {text = message.name .. ": " .. message.text}
+            local age = os.time() * 1000 - message.id
+            if age < LATE_MS then
+                local said_at = type(message.time) == "string" and message.time .. " " or ""
+                lines[#lines + 1] = {text = said_at .. message.name .. ": " .. message.text, gone = clock() + KEEP_MS - math.max(0, age)}
                 if #lines > MAX_SAID then table.remove(lines, 1) end
-                local spoken = voice.say(message.voice, context, ghosts, point, now)
-                news = news or message.own ~= true and not spoken
+                if age < VOICE_LATE_MS then
+                    local spoken = voice.say(message.voice, context, ghosts, point, now, tones) and recording.usable(message.voice)
+                    news = news or message.own ~= true and not spoken
+                end
             end
         end
     end
@@ -285,9 +300,10 @@ end
 
 local function show(world, now)
     local texts, time = {}, clock()
+    while lines[1] and time >= lines[1].gone do table.remove(lines, 1) end
     for _, line in ipairs(lines) do
-        -- While writing, the last messages are at hand.
-        if panel or not line.ends or time < line.ends then texts[#texts + 1] = line.text end
+        -- While writing, the last messages are at hand in the panel.
+        if not panel and (not line.ends or time < line.ends) then texts[#texts + 1] = line.text end
     end
     if log and not widget.valid(log) then log = nil end
     if #texts == 0 then
@@ -338,7 +354,14 @@ function radio.tick(world, context, payload, now, ghosts, point, held)
         pressed = false
         voice.say(set.beep, context, ghosts, point, now)
     end
-    if hear(set.messages, context, ghosts, point, now) and voice.listening(context) then crackle(world, now) end
+    -- What was said on the other channel stays there.
+    if set.channel ~= channel then channel, lines = set.channel, {} end
+    -- And in another room; after a dropout it is the same one.
+    if set.room and set.room ~= place then
+        if place then lines = {} end
+        place = set.room
+    end
+    if hear(set.messages, context, ghosts, point, now, set.tones) and voice.listening(context) then crackle(world, now) end
     if panel then
         use(context, set, now)
         next_look = now + FOCUS_MS -- the Enter that has just sent a message opens nothing
@@ -350,7 +373,8 @@ function radio.tick(world, context, payload, now, ghosts, point, held)
     -- Who comes near the fireworks with the radio is told once more.
     if fire_of(set) ~= 0 then reached_at = nil else reached_at = reached_at or now end
     local fire = reached_at and now - reached_at < FIRE_HINT_MS
-    offer(world, offered and (not handset.ready() or handset.fresh(now) or fire == true), fire and HINT_FIRE or set.actions == true and HINT_ACTIONS or HINT)
+    offer(world, offered and (not handset.ready() or handset.fresh(now) or fire == true),
+        lang.text(fire and "game.radio.hint_fire" or set.actions == true and "game.radio.hint_actions" or "game.radio.hint"))
     enter = enter or {KeyName = FName("Enter")}
     if offered and ue.result(context, "WasInputKeyJustPressed", enter) == true then
         offered = false

@@ -7,6 +7,8 @@ local hiss = require("ghost_hiss")
 local graffiti = require("ghost_graffiti")
 local handset = require("ghost_handset")
 local shop = require("ghost_shop")
+local chore = require("brno_chore")
+local wall = require("brno_wall")
 local spray = {}
 
 -- The player's own marker and spray can. Shift+F takes the marker into the right
@@ -19,6 +21,8 @@ local REACH_CM = {can = 330, marker = 85}
 local LEAVE_CM = {can = 60, marker = 20}
 local SPRINT_CM_S = 280     -- Shift is also for running, and a runner wants the torch
 local RAISE_MS = 380
+local HEIGHT_CM = {can = 70, marker = 24}  -- of the picture, as in graffiti_room.py
+local LOOK_MS = 150          -- how often it is checked that there still is something to paint on
 local AGAIN_CM = {can = 90, marker = 40}   -- an unfinished painting this near goes on
 local AWAY = 0.7            -- cosine of the angle at which the player looks away from it
 local TELL_MS = 4000        -- how long the SDK can pick a painting up
@@ -32,12 +36,12 @@ local TORCH_CLASS = "FLASHLIGHT_IITEM_BP_C"
 local TORCH_SIDE_CM, TORCH_DOWN_CM, PASS_MS = -25, -26, 700
 local KEYS = {}
 -- ``out`` is the thing the player wants to hold, ``shown`` the one in the hand.
-local out, shown, item, raised, since, blocked, playing, spraying, piece, piece_until, view, strokes, told, lamp, passed
+local out, shown, item, raised, since, blocked, playing, spraying, piece, piece_until, view, strokes, told, lamp, passed, look_at
 local counter = os.time() * 1000
 
 function spray.reset()
     -- Nothing is destroyed here: the world is going away with everything in it.
-    out, shown, item, raised, since, blocked, playing, spraying, piece, piece_until, view, strokes, told, lamp, passed = "none", nil, nil, 0, 0, nil, nil, false, nil, 0, nil, {}, false, nil, 0
+    out, shown, item, raised, since, blocked, playing, spraying, piece, piece_until, view, strokes, told, lamp, passed, look_at = "none", nil, nil, 0, 0, nil, nil, false, nil, 0, nil, {}, false, nil, 0, 0
 end
 
 local function key(name)
@@ -147,6 +151,23 @@ local function trace(world, pawn, from, rotation, reach)
     return point, {x = normal.X, y = normal.Y, z = normal.Z}, ue.valid(component) and ue.result(component, "GetOwner") or nil, component
 end
 
+local function facing(point, normal, rotation)
+    local heading = math.rad(rotation.yaw)
+    -- On the ground and on a ceiling the letters are turned to their painter.
+    local up = math.abs(normal.z) < 0.8 and {x = 0, y = 0, z = 1}
+        or {x = math.cos(heading) * (normal.z > 0 and 1 or -1), y = math.sin(heading) * (normal.z > 0 and 1 or -1), z = 0}
+    local turned = graffiti.rotation(normal, up)
+    return turned and {point = point, rotation = turned} or nil
+end
+
+-- In Brno: the player went on from the wall to where nothing is seen behind what stops him.
+function spray.nothing(world, pawn, from, rotation, tool)
+    if not wall.here(from) then return false end
+    local point, normal = trace(world, pawn, from, rotation, REACH_CM[tool])
+    local place = point and facing(point, normal, rotation)
+    return place ~= nil and wall.empty(place, HEIGHT_CM[tool])
+end
+
 -- What the right mouse button would paint with the tool, or nil where paint does
 -- not hold.
 function spray.aim(world, pawn, from, rotation, ghosts, player_id, collisions, now, tool)
@@ -154,13 +175,8 @@ function spray.aim(world, pawn, from, rotation, ghosts, player_id, collisions, n
     if not point then return nil end
     local kind = ue.class_name(component)
     if kind and kind:find("Skeletal", 1, true) then return nil end -- people
-    local heading = math.rad(rotation.yaw)
-    -- On the ground and on a ceiling the letters are turned to their painter.
-    local up = math.abs(normal.z) < 0.8 and {x = 0, y = 0, z = 1}
-        or {x = math.cos(heading) * (normal.z > 0 and 1 or -1), y = math.sin(heading) * (normal.z > 0 and 1 or -1), z = 0}
-    local turned = graffiti.rotation(normal, up)
-    if not turned then return nil end
-    local place = {point = point, rotation = turned}
+    local place = facing(point, normal, rotation)
+    if not place or wall.empty(place, HEIGHT_CM[tool]) then return nil end
     if not ue.valid(owner) then return {place = place} end
     local with, car, frame, train = car_of(owner, ghosts, player_id, now)
     if not with then
@@ -265,7 +281,8 @@ end
 
 function spray.tick(world, context, payload, ghosts, collisions, now, dt)
     view = nil
-    local look = type(payload.spray) == "table" and payload.spray or nil
+    -- With the bucket and the brush the hands are full.
+    local look = type(payload.spray) == "table" and not chore.busy() and payload.spray or nil
     local pawn = ue.get(context, "Pawn")
     local on_foot = ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco")) and type(ue.get(pawn, "equip_busy")) == "boolean"
     if not look or not on_foot then
@@ -304,7 +321,12 @@ function spray.tick(world, context, payload, ghosts, collisions, now, dt)
             hiss.stop(playing)
             playing = shown == "can" and hiss.start(from, nil) or nil
         elseif spraying and spraying ~= true then
-            if not reachable(spraying, from, rotation, ghosts, payload.player_id, context, now) then
+            local gone = not reachable(spraying, from, rotation, ghosts, payload.player_id, context, now)
+            if not gone and now >= look_at then
+                look_at = now + LOOK_MS
+                gone = spray.nothing(world, pawn, from, rotation, shown)
+            end
+            if gone then
                 spraying = false
             else
                 spraying.part = math.min(1, spraying.part + dt / (shown == "marker" and graffiti.WRITE_MS or graffiti.SPRAY_MS))

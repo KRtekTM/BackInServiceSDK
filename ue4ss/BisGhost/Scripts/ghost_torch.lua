@@ -250,13 +250,14 @@ local function take(world, item, kind, side, now, look)
     if not posed then return nil end
     local spawn = item.pose.inside and {point = {x = 0, y = 0, z = -100000}, rotation = item.pose.rotation} or item.pose
     local actor, body
-    if kind == "can" then actor = can.create(world, look, spawn, now)
+    if kind == "can" and look.brush then actor = look.brush()
+    elseif kind == "can" then actor = can.create(world, look, spawn, now)
     elseif look then actor, body = handset.create(world, look, spawn, now)
     else actor = ue.result(world, "SpawnActor", model, ue.xyz(spawn.point), ue.pyr(spawn.rotation)) end
     if not ue.valid(actor) then return nil end
     ue.call(actor, "SetActorEnableCollision", false)
     ue.call(posed, "CopyPoseFromSkeletalComponent", item.component)
-    local held = {actor = actor, lift = 0, what = kind == "can" and look.marker and "marker" or body and "handset" or kind, body = body}
+    local held = {actor = actor, lift = 0, what = kind == "can" and look.marker and "marker" or body and "handset" or kind, body = body, brush = look and look.brush}
     if not give(item, held, side) then
         ue.destroy(actor)
         return nil
@@ -347,7 +348,7 @@ local function hold(world, item, kind, side, told, distance, now, dt, budget, lo
     local held = item[kind]
     -- The torch goes down before the radio comes up, and the other way round.
     if held and kind == "torch" and (held.what == "handset") ~= (look ~= nil) then told = nil end
-    if held and look and kind == "can" and (held.what == "marker") ~= (look.marker ~= nil) then
+    if held and look and kind == "can" and ((held.what == "marker") ~= (look.marker ~= nil) or held.brush ~= look.brush) then
         -- The other thing was taken instead: the arm stays where it is.
         local lift = held.lift
         put_away(item, kind)

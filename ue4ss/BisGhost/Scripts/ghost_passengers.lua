@@ -237,6 +237,7 @@ local function create(world, slot, row, model, now)
         return nil
     end
     ue.call(component, "SetCollisionEnabled", 0)
+    ue.call(component, "SetLightingChannels", true, true, false) -- as the train around them
     ue.call(component, "SetAnimInstanceClass", class)
     -- Nobody sees the steps of a passenger outside the view.
     pcall(function() component.VisibilityBasedAnimTickOption = 3 end)

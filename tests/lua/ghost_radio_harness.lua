@@ -55,7 +55,7 @@ local controller = object({Pawn = train, PlayerCameraManager = camera, WasInputK
 end})
 local radio = require("ghost_radio")
 local presets = {"Prosím o rozsvícení", "Prosím o umytí", "Ohňostroj", ""}
-local set, now = {presets = presets, messages = {}}, 0
+local set, now = {presets = presets, marks = {"lights_on", "graffiti", "fireworks", ""}, messages = {}}, 0
 local payload = {room = {radio = set}}
 local function tick(count)
     for _ = 1, count or 1 do now, time = now + 50, time + 0.05; radio.tick(object(), controller, payload, now, nil, nil, held); pressed = false end
@@ -101,7 +101,7 @@ type_text("4")
 assert(shown("nejsi v žádné stanici") and radio.export() == "")
 type_text("ě")
 assert(mode == "game" and box, "the choice closes the menu")
-assert(radio.export():match('^,"radio":%[{"id":%d+,"text":"Prosím o umytí","preset":2}%]$'), radio.export())
+assert(radio.export():match('^,"radio":%[{"id":%d+,"text":"Prosím o umytí","preset":2,"mark":"graffiti"}%]$'), radio.export())
 
 -- An own message -------------------------------------------------------------
 open()
@@ -183,7 +183,7 @@ assert(not offers("Odpálit ohňostroj"))
 type_text("é")
 assert(mode == "ui" and fired == 0, "the fireworks are too far")
 type_text("+")
-assert(mode == "game" and radio.export():find('rozsvícení","preset":1}', 1, true), radio.export())
+assert(mode == "game" and radio.export():find('rozsvícení","preset":1,"mark":"lights_on"}', 1, true), radio.export())
 open()
 type_text("1")
 assert(mode == "ui" and shown("Další zpráva půjde"), "not too often")
@@ -239,11 +239,69 @@ ready = true
 set.messages[5] = {id = wall + 3, name = "Eva", text = "V ruce"}
 tick(1)
 assert(shown("Eva: V ruce") and played == 102)
+-- Said while this game was loading: to be read, not to be heard any more.
+heard = {}
+voice.say = function(spec) heard[#heard + 1] = spec return false end
+set.messages[6] = {id = wall + 4, name = "Eva", text = "Teď", voice = {file = "a.wav", seconds = 1}}
+tick(20)
+assert(#heard == 1 and played % 100 == 3, "once, although it is in every payload")
+local real_time = os.time
+os.time = function() return real_time() + 20 end
+set.messages[7] = {id = wall + 5, name = "Eva", text = "Před chvílí", voice = {file = "b.wav", seconds = 1}}
+tick(20)
+assert(shown("Eva: Před chvílí") and #heard == 1 and played % 100 == 3, "neither the voice nor the crackle comes late")
+os.time, set.messages[6], set.messages[7] = real_time, nil, nil
+voice.say = function() return false end
 ready, controller.Pawn = false, train
 tick(20)
+-- By the clock of the room, and without it from an older SDK; the last five for a quarter of an hour.
+local count = 0
+local function say(text, at)
+    count = count + 1
+    set.messages = {{id = wall + 100 + count, name = "Eva", text = text, time = at}}
+    tick(1)
+end
+for index = 1, 6 do say("zpráva " .. index, index ~= 6 and "12:3" .. index or nil) end
+assert(shown("12:35 Eva: zpráva 5\nEva: zpráva 6") and not shown("zpráva 1"), "the last five, with the time when it is known")
+-- A dropout keeps them, another room does not.
+local kept = payload.room
+set.room = "a"
+tick(1)
+payload.room = nil
+tick(5)
+payload.room = kept
+tick(1)
+local before = shown("Eva: zpráva 6")
+assert(before and before.root.visibility ~= 2)
+set.room, set.messages = "b", {}
+tick(2)
+assert(before.root.visibility == 2, "of the room before")
+count = 60
+for index = 1, 6 do say("zpráva " .. index, index ~= 6 and "12:3" .. index or nil) end
+system.comp_able, train.Loco = looking, nil
+open()
+local above = shown("Číslo vybere").text
+assert(above:find("^12:32 Eva: zpráva 2\n") and above:find("Eva: zpráva 6\n\nCo poslat ostatním?", 1, true), above)
+time = time + 901
+tick(2)
+assert(not (shown("Číslo vybere") or {text = ""}).text:find("zpráva", 1, true))
+system.comp_able, train.Loco = nil, object()
+tick(80)
+set.messages = {{id = wall + 200, name = "Eva", text = "Ahoj"}}
 local label = shown("Eva: Ahoj")
 tick(250)
 assert(radio.export() ~= "")
+
+-- On the way to Brno the messages from Prague stay in Prague, also those still on the screen.
+set.messages = {{id = os.time() * 1000 + 500, name = "Eva", text = "Z Prahy"}}
+tick(20)
+local prague = shown("Eva: Z Prahy")
+assert(prague and prague.root.visibility ~= 2)
+set.channel, set.messages = "B", {}
+tick(2)
+assert(prague.root.visibility == 2, "the channels do not mix")
+set.channel = nil
+tick(2)
 
 -- What the administrator of the room is asked ----------------------------------
 local function asked()

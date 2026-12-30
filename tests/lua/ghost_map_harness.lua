@@ -29,7 +29,7 @@ function rendering:BeginDrawCanvasToRenderTarget(_, _, canvas) opened = opened +
 function rendering:EndDrawCanvasToRenderTarget() closed = closed + 1 end
 
 -- Widgets --------------------------------------------------------------------
-local widgets, labels = {}, {}
+local widgets, labels, images = {}, {}, {}
 StaticConstructObject = function(kind)
     local item = object("widget", {Font = {OutlineSettings = {}}, visible = true})
     function item:AddChildToCanvas(child)
@@ -40,8 +40,9 @@ StaticConstructObject = function(kind)
         function slot:SetAlignment() end
         return slot
     end
-    for _, name in ipairs({"SetColorAndOpacity", "SetFont", "SetBrushResourceObject", "SetRenderTransformAngle", "SetClipping",
+    for _, name in ipairs({"SetColorAndOpacity", "SetFont", "SetRenderTransformAngle", "SetClipping",
         "SetDesiredSizeInViewport", "SetAlignmentInViewport", "SetPositionInViewport", "SetAnchorsInViewport"}) do item[name] = function() end end
+    function item:SetBrushResourceObject(picture) self.picture = picture end
     function item:SetText(text) self.text = text end
     function item:SetVisibility(value) self.visible = value ~= 2 end
     if kind.path:find("InputMappingContext", 1, true) then
@@ -50,7 +51,8 @@ StaticConstructObject = function(kind)
     end
     function item:AddToViewport() self.shown = true end
     function item:RemoveFromParent() self.shown = false end
-    if kind.path:find("UserWidget", 1, true) then widgets[#widgets + 1] = item; labels = {} end
+    if kind.path:find("UserWidget", 1, true) then widgets[#widgets + 1] = item; labels, images = {}, {} end
+    if kind.path:find("Image", 1, true) then images[#images + 1] = item end
     if kind.path:find("TextBlock", 1, true) then labels[#labels + 1] = item end
     return item
 end
@@ -131,10 +133,11 @@ function controller:IsInputKeyDown(key) return down[key.KeyName:ToString()] == t
 
 local map = require("ghost_map")
 local now, ghosts, writing, level_name = 1000, {}, false, "Metromap_03_23"
+local room
 local function tick(key)
     keys = key and {[key] = true} or {}
     now = now + 300
-    map.tick(world, level_name, controller, ghosts, {}, writing, now)
+    map.tick(world, level_name, controller, ghosts, {}, writing, now, room, "me")
     keys = {}
 end
 
@@ -152,13 +155,22 @@ tick("M")
 assert(taken().NumPadTwo and taken().NumPadEight and not taken().NumPadOne, "in the cab 2 and 8 are power and brake")
 assert(window() and map.opened() and opened > 0 and opened == closed)
 assert(written("JSI TADY") and written("Tvoje poloha") and written("NEJBLIŽŠÍ STANICE") and written("0 m"))
+do -- the square in Brno is far from any station
+    local home = walker.at
+    walker.at = {X = 948100, Y = -949400, Z = 10140}
+    tick() tick()
+    assert(written("MÍSTO") and written("Brno, náměstí Svobody") and not written("NEJBLIŽŠÍ STANICE"))
+    walker.at = home
+    tick() tick()
+    assert(written("NEJBLIŽŠÍ STANICE") and not written("MÍSTO"))
+end
 local flora = 0
 for _, item in ipairs(labels) do if item.text == "Flora" then flora = flora + 1 end end
 assert(flora == 2, "the station on the map and in the panel")
 tick("M")
 assert(not window() and not map.opened())
 assert(not taken(), "without the map the keys drive again")
-assert(released == 2, "and the memory of both pictures is free")
+assert(pictures == 4 and released == 4, "and the memory of both pictures and both signs is free")
 local panel = require("ghost_map_panel")
 for _, item in ipairs({{3840, 1080, 1, 2165, 928}, {5120, 1440, 1440 / 1080, 2165, 928}, {2560, 1080, 1, 2165, 928}, {1920, 1080, 1, 1728, 928}, {1280, 720, 720 / 1080, 1728, 928}, {1024, 768, 1, 1250, 660}, {0, 0, 0, 1728, 928}}) do
     screen, shape = {X = item[1], Y = item[2]}, item[3]
@@ -308,10 +320,71 @@ local at = game_place(station("Hradčanská")[1], station("Hradčanská")[2])
 local track = motion.new and motion.new() or {samples = {}}
 ghosts.a = {name = "Karel", motion = track, metadata = {}, on_foot = true, world_place = {point = {x = at.X, y = at.Y, z = 0}}}
 tick("Home") tick()
-assert(written("Karel") and written("HRÁČI\nKarel · pěšky"))
+assert(written("Karel") and written("HRÁČI") and written("Karel · starší SDK · pěšky"))
+-- In a room the player is in the list too, the first one. The crown belongs to who made
+-- the room, the star to who runs it now; one player can have both.
+local function shown_signs(line)
+    local out = {}
+    for _, item in ipairs(images) do
+        if item.visible and item.place and item.picture and item.place.Y == line.place.Y + 1 then out[#out + 1] = item.picture end
+    end
+    return out
+end
+assert(#shown_signs(written("Karel · starší SDK · pěšky")) == 0)
+room = {you = "Eva", sdk = "25714832.0.3.140", founder_id = "me", admin_id = "me"}
+controller.Pawn = walker
+tick() tick()
+local mine, his = written("Eva (ty) · 0.3.140 · Flora"), written("Karel · starší SDK · pěšky")
+assert(mine and his and mine.place.Y < his.place.Y and written("Eva (ty)"), "and by the mark on the map")
+assert(#shown_signs(mine) == 2 and #shown_signs(his) == 0 and mine.place.X > his.place.X, "both signs before the name")
+room = {you = "Eva", sdk = "25714832.0.3.140", founder_id = "me", admin_id = "a"}
+tick() tick()
+assert(#shown_signs(mine) == 1 and #shown_signs(his) == 1 and shown_signs(mine)[1] ~= shown_signs(his)[1], "somebody else runs it now")
+room = {you = "Eva", sdk = "25714832.0.3.140"}
+tick() tick()
+assert(#shown_signs(mine) == 0 and #shown_signs(his) == 0, "an older version says nothing about them")
+room = nil
+tick() tick()
+assert(not written("Eva (ty) · 0.3.140 · Flora") and written("Karel · starší SDK · pěšky") and not written("Eva (ty)"))
 ghosts.a = nil
 tick() tick()
 assert(not written("Karel"), "names of players who left are hidden")
+
+-- A train of another player in a bend, from near and from far away -----------------
+-- 45 km/h round a circle of 300 m; the messages come unevenly and some get lost.
+math.randomseed(7)
+for _, case in ipairs({{33, 5}, {95, 30}, {330, 40}}) do
+    local gap, jitter = case[1], case[2]
+    local speed, radius, spacing = 1250, 30000, 2050
+    local function sample(at)
+        local poses = {}
+        for car = 1, 4 do
+            local turn = (speed * at / 1000 - car * spacing) / radius
+            poses[car] = {point = {x = radius * math.cos(turn), y = radius * math.sin(turn), z = 0}, rotation = {pitch = 0, yaw = math.deg(turn) + 90, roll = 0}}
+        end
+        return {at = at, poses = poses}
+    end
+    local samples, sent, last, slow, fast, short, long = {}, 0, nil, 1e9, 0, 1e9, 0
+    for clock = 1000, 21000, 33 do
+        while sent + gap <= clock do
+            sent = sent + gap
+            if math.random() > 0.03 then samples[#samples + 1] = sample(sent + (math.random() - 0.5) * jitter) end
+            if #samples > 6 then table.remove(samples, 1) end
+        end
+        local poses = trains.steady("bend" .. gap, samples, clock)
+        local a, b = poses[1].point, poses[2].point
+        if last and clock > 5000 then
+            local moved = math.sqrt((a.x - last.x) ^ 2 + (a.y - last.y) ^ 2) / 0.033 / speed
+            slow, fast = math.min(slow, moved), math.max(fast, moved)
+            local apart = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+            short, long = math.min(short, apart), math.max(long, apart)
+        end
+        last = a
+    end
+    print(string.format("map in a bend, a message in %d ms: speed %.2f to %.2f, cars %.1f to %.1f m apart", gap, slow, fast, short / 100, long / 100))
+    assert(short > 2030 and long < 2055, "the train keeps its length")
+    assert(slow > 0.7 and fast < 1.3, "and neither stops nor jumps")
+end
 
 -- Closing by the game ---------------------------------------------------------
 controller.bShowMouseCursor = true
@@ -335,4 +408,14 @@ print = function() end
 tick()
 assert(not window() and opened == closed and not taken())
 map.release()
+-- Brno is on the map where it really lies, though it stands near the tracks in the game.
+do
+    local place = require("ghost_map_trains").place
+    local x, y = place({x = 950000, y = -950000, z = 10000})
+    local x2, y2 = place({x = 950000, y = -940000, z = 10000})
+    local muzeum = station("Muzeum")
+    local far = math.sqrt((x - muzeum[1]) ^ 2 + (y - muzeum[2]) ^ 2) / 0.834 / 1000
+    assert(far > 180 and far < 190 and x > muzeum[1] and y > muzeum[2], "south-east, " .. far .. " km")
+    assert(math.abs(math.sqrt((x2 - x) ^ 2 + (y2 - y) ^ 2) - 83.4) < 0.2, "a step there is a step on the map")
+end
 io.write("BisGhost map harness passed\n")

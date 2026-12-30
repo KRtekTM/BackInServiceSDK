@@ -6,7 +6,12 @@ Needs numpy. The recordings are made by a speech model with invented voices (a
 Czech train driver and, in answer_*.wav, a dispatcher); no recording of a real person
 or of the game was used as its pattern. Here they get the sound of the cab radio:
 the balance of its frequencies, a little distortion, noise and the click of the key.
-The beep of the hand-held radio (beep.wav) is made here as a whole.
+The beeps of the hand-held radio (beep.wav, key_*.wav) are made here as a whole.
+Without a folder only those are made.
+
+    python _analysis/build_radio_voices.py <the same folder> <folder with missed.wav and reply.wav>
+
+makes only the call of the depot (static/depot/*.wav), with the same sound as the others.
 """
 import sys
 import wave
@@ -21,6 +26,7 @@ RATE = 44100
 EDGES = (100, 200, 300, 400, 600, 900, 1300, 1800, 2500, 3200, 4000, 5000, 7000, 11000)
 RADIO = (-5, 0, -5, -2, -2, -13, -16, -26, -28, -28, -31, -36, -46)
 DISPATCHER = (-4, 0, -1, -2, -5, -13, -10, -21, -21, -31, -31, -35, -36)
+DEPOT = Path(__file__).resolve().parents[1] / "src/bis_telemetry/static/depot"
 BEFORE_S, AFTER_S, KEY_S = 0.10, 0.16, 0.012
 NOISE, KEY, DRIVE, LOUD = 0.035, 0.25, 1.8, 0.16
 rng = np.random.default_rng(100)
@@ -92,13 +98,59 @@ def beep():
     return np.concatenate(parts)
 
 
+def key(tones, hiss):
+    """A short beep when the key of the radio goes down, or up after a bit of noise."""
+    noise = np.random.default_rng(3).normal(0, 0.16, int(hiss * RATE))
+    parts = [noise * np.minimum(1, np.arange(len(noise), 0, -1) / 200)] if hiss else []
+    for tone, seconds in tones:
+        t = np.arange(int(seconds * RATE)) / RATE
+        parts.append(0.5 * np.sin(2 * np.pi * tone * t) * np.minimum(1, np.minimum(t, t[-1] - t) / 0.004))
+    return np.concatenate(parts + [np.zeros(int(0.02 * RATE))])
+
+
+def save(name, x, target=TARGET):
+    with wave.open(str(target / f"{name}.wav"), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+def sound_of(voices, answers):
+    """What has to be done with the driver, or with the dispatcher in the answers."""
+    group = [x for name, x in voices.items() if name.startswith("answer_") == answers]
+    return np.clip(np.array(DISPATCHER if answers else RADIO) - bands(group), -20, 24)
+
+
+def depot(folder, voices):
+    DEPOT.mkdir(exist_ok=True)
+    lengths = []
+    for file in sorted(TARGET.glob("*.wav")):
+        with wave.open(str(file)) as sound:
+            lengths.append(sound.getnframes())
+    for name, dispatcher in (("missed", True), ("reply", False)):
+        x = finished(trimmed(read(Path(folder) / f"{name}.wav")), sound_of(voices, dispatcher))
+        while any(abs(len(x) - other) < 0.004 * RATE for other in lengths):
+            x = np.append(x, np.zeros(RATE // 200))
+        lengths.append(len(x))
+        save(name, x, DEPOT)
+        print(name, round(len(x) / RATE, 3), "s, peak", round(float(np.abs(x).max()), 2), "loud", round(float(loudness(x)), 3))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        depot(sys.argv[2], {file.stem: trimmed(read(file)) for file in sorted(Path(sys.argv[1]).glob("*.wav"))})
+        sys.exit()
+    save("key_start", key([(1250, 0.09)], 0))
+    save("key_finish", key([(1250, 0.055), (900, 0.075)], 0.07))
+    if len(sys.argv) < 2:
+        sys.exit()
     voices = {file.stem: trimmed(read(file)) for file in sorted(Path(sys.argv[1]).glob("*.wav"))}
     TARGET.mkdir(exist_ok=True)
     done, lengths, ready = {}, [], []
     for answers in (False, True):
         group = {name: x for name, x in voices.items() if name.startswith("answer_") == answers}
-        gain = np.clip(np.array(DISPATCHER if answers else RADIO) - bands(group.values()), -20, 24)
+        gain = sound_of(voices, answers)
         ready += [(name, finished(x, gain)) for name, x in group.items()]
     ready.append(("beep", 0.6 * finished(beep(), np.zeros(len(RADIO)))))
     for name, x in ready:
@@ -107,10 +159,6 @@ if __name__ == "__main__":
             x = np.append(x, np.zeros(RATE // 200))
         lengths.append(len(x))
         done[name] = x
-        with wave.open(str(TARGET / f"{name}.wav"), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(RATE)
-            file.writeframes((x * 32767).astype("<i2").tobytes())
+        save(name, x)
         print(name, round(len(x) / RATE, 3), "s, peak", round(float(np.abs(x).max()), 2), "loud", round(float(loudness(x)), 3))
     print("bands", bands(done.values()).round().astype(int).tolist(), "wanted", list(RADIO))

@@ -1,5 +1,6 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local widget = require("ghost_widget")
 local mushroom = require("ghost_mushroom")
 local forager = require("ghost_forager")
@@ -22,14 +23,10 @@ local BELOW_CM = 700          -- somebody deeper than this is in a tunnel
 local OFFER_CM, FORGET_CM = 190, 260
 local REMOTE_CM = 5000        -- how far the hand-held radio reaches the device
 local FIRE, REFUSE = "E", "Q"
-local READY = "Ohňostroj je připravený k odpálení.\n[E]  odpálit        [Q]  teď ne"
-local STARTED = "Odpočet běží!\nUstup o pár kroků a dívej se nahoru."
-local STARTED_FAR = "Odpočet běží!\nDívej se nahoru."
-local WAIT = "Kompakty ještě dohořívají.\nZnovu půjdou odpálit za %d s."
 local VOLUME = 0.9
 local STOCK_S = 0.004         -- of every frame until everything is prepared
 
-local own, scene, words, words_kind, refused, speakers, running, remote
+local own, scene, words, words_kind, refused, speakers, running, remote, shots
 local stocked, KEYS = false, {}
 
 local function key(name)
@@ -64,7 +61,7 @@ end
 
 function fireworks.reset()
     widget.remove(words)
-    scene, words, words_kind, refused, speakers, running, remote = nil, nil, nil, false, {}, nil, nil
+    scene, words, words_kind, refused, speakers, running, remote, shots = nil, nil, nil, false, {}, nil, nil, nil
     stocked = false
     sky.reset()
 end
@@ -273,12 +270,12 @@ local function talk(world, context, since, seconds)
     local near = far < (words and FORGET_CM or OFFER_CM)
     if not near then refused = false end
     if since and since < COUNTDOWN_S and own and point then
-        return say(world, far < 1500 and "started" or "far", far < 1500 and STARTED or STARTED_FAR)
+        return say(world, far < 1500 and "started" or "far", far < 1500 and lang.text("game.fireworks.started") or lang.text("game.fireworks.started_far"))
     end
     if not near or refused or forager.offering() or ue.get(context, "bShowMouseCursor") == true then return say(world, nil) end
     if since then
         if since < COUNTDOWN_S + sky.length() then return say(world, nil) end
-        return say(world, "wait", WAIT:format(math.max(1, math.ceil(LOCK_S - since))))
+        return say(world, "wait", lang.text("game.fireworks.wait", {seconds = math.max(1, math.ceil(LOCK_S - since))}))
     end
     if ue.result(context, "WasInputKeyJustPressed", key(REFUSE)) == true and words then
         refused = true
@@ -286,15 +283,15 @@ local function talk(world, context, since, seconds)
     end
     if words and words_kind == "ready" and ue.result(context, "WasInputKeyJustPressed", key(FIRE)) == true then
         own = math.floor(seconds * 1000)
-        return say(world, "started", STARTED)
+        return say(world, "started", lang.text("game.fireworks.started"))
     end
-    say(world, "ready", READY)
+    say(world, "ready", lang.text("game.fireworks.ready"))
 end
 
 function fireworks.tick(world, context, payload, level, viewer, now)
     local look = type(payload.fireworks) == "table" and payload.fireworks or nil
     local seconds = look and level == LEVEL and viewer and forager.room_seconds()
-    remote = nil
+    remote, shots = nil, nil
     if not seconds then
         if scene or words then
             put_away()
@@ -335,6 +332,10 @@ function fireworks.tick(world, context, payload, level, viewer, now)
         end
     end
     local course = start and sky.begin(start) or 1
+    if since then
+        local first, last = sky.span()
+        shots = {since = since - COUNTDOWN_S - first, over = since - COUNTDOWN_S - last}
+    end
     show_device(since)
     -- The smoke stays a while after the last shot.
     local seen = since and distance < SKY_KEEP_CM and since < COUNTDOWN_S + sky.length() + sky.SMOKE_S
@@ -343,6 +344,13 @@ function fireworks.tick(world, context, payload, level, viewer, now)
     sound(start, since, distance, course)
     talk(world, context, since, seconds)
     reach(context, since, seconds)
+end
+
+-- Seconds since the first and since the last shot of the show, nil without one, and where
+-- it is. Below zero they are still to come.
+function fireworks.shots()
+    if shots then return PLACE.point, shots.since, shots.over end
+    return PLACE.point
 end
 
 function fireworks.release()

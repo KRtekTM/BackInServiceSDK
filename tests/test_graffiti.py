@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from bis_telemetry import graffiti
+from bis_telemetry import graffiti, mp
 from bis_telemetry.graffiti_room import MAX_PIECES, MAX_PIECES_OF_PLAYER, GraffitiFiles, GraffitiWall, place, received, unfinished
 from bis_telemetry.mp import MpClient, MpRelay
 
@@ -16,7 +16,7 @@ def painted(mark: int, **more: object) -> dict[str, object]:
 
 
 def wait_for(check) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60  # drawing one name takes seconds on a busy computer
     while not check():
         assert time.monotonic() < deadline
         time.sleep(0.01)
@@ -96,6 +96,23 @@ def test_painting_only_grows_and_only_by_its_painter() -> None:
     assert wall.grow("a", painted(5, part=1)) is None
 
 
+def test_a_painter_washes_only_his_own() -> None:
+    wall = GraffitiWall()
+    first, _ = wall.add("a", "A", "map", painted(5), 0.0) or pytest.fail("not painted")
+    second, _ = wall.add("b", "B", "map", painted(5), 0.0) or pytest.fail("not painted")
+    number = first["id"]
+    wall.grow("a", painted(5, part=1))
+    for bad in (None, {}, {"id": number}, {"id": number, "part": -1}, {"id": number, "part": 1}, {"id": number, "part": float("nan")},
+                {"id": True, "part": 0}, {"id": number, "part": "0"}, {"id": second["id"], "part": 0}):
+        assert wall.scrub("a", bad) is None
+    assert wall.scrub("a", {"id": number, "part": 0.4})["part"] == 0.4
+    assert wall.scrub("a", {"id": number, "part": 0.6}) is None
+    assert wall.grow("a", painted(5, part=1)) is None, "a late word does not bring it back"
+    assert wall.scrub("a", {"id": number, "part": 0})["part"] == 0
+    assert [piece["id"] for piece in wall.pieces] == [second["id"]]
+    assert received(wall.pieces)[0]["player_id"] == "b"
+
+
 def test_graffiti_reaches_everybody_and_is_washed(tmp_path: Path) -> None:
     clients = []
 
@@ -123,8 +140,85 @@ def test_graffiti_reaches_everybody_and_is_washed(tmp_path: Path) -> None:
         painter.publish_graffiti("map", painted(2, marker=True))
         wait_for(lambda: len(late.graffiti()) == 2)
         assert [piece.get("marker") for piece in late.graffiti()] == [None, True]
-        assert relay.wash_graffiti() == 2
+        number = late.graffiti()[0]["id"]
+        other.publish_scrub({"id": number, "part": 0})
+        painter.publish_scrub({"id": number, "part": 0.5})
+        wait_for(lambda: late.graffiti()[0]["part"] == 0.5)
+        painter.publish_scrub({"id": number, "part": 0})
+        wait_for(lambda: all(len(client.graffiti()) == 1 for client in clients))
+        assert relay.wash_graffiti() == 1
         wait_for(lambda: not any(client.graffiti() for client in clients))
+    finally:
+        for client in clients:
+            client.stop()
+        relay.stop()
+
+
+def test_paintings_on_each_other_are_all_washed() -> None:
+    """The game tells what is washed in turns and again until it is gone from the list."""
+    relay = MpRelay("127.0.0.1", 0)
+    relay.start()
+    clients = [MpClient("127.0.0.1", relay.port, name, name) for name in ("painter", "other")]
+    try:
+        for client in clients:
+            client.start()
+            wait_for(lambda: client.connected)
+        painter, other = clients
+        for mark in (1, 2, 3):
+            painter.publish_graffiti("map", painted(mark, part=1))
+            wait_for(lambda: len(other.graffiti()) == len(painter.graffiti()) == mark)
+            time.sleep(0.9)     # MIN_INTERVAL_S
+        first, second, third = (piece["id"] for piece in other.graffiti())
+        sent = []
+
+        class Seen:
+            connected = True
+
+            def publish_scrub(self, scrub):
+                sent.append((scrub["id"], scrub["part"]))
+                if len(sent) > 1:       # the first word gets lost
+                    painter.publish_scrub(scrub)
+
+        class Session:
+            _client = Seen()
+            _sent_scrub, _scrub_sent_at, _washed_sent_at = (None, None), 0.0, {}
+
+        class Report:
+            connected, world_id, paint = True, "map", None
+
+            def __init__(self, number, part):
+                self.scrub = {"id": number, "part": part}
+
+            @property
+            def tv(self):
+                raise StopIteration     # the rest of the report does not matter here
+
+        session, now = Session(), 100.0
+
+        def told(number, part):
+            nonlocal now
+            now += 0.125
+            with pytest.raises(StopIteration):
+                mp.MpSession._publish_world(session, Report(number, part), now)
+
+        for _ in range(2):
+            told(first, 0)
+        assert sent == [(first, 0)], "not in every report"
+        for _ in range(3):
+            for number, part in ((first, 0), (second, 0), (third, 0.5)):
+                for _ in range(2):
+                    told(number, part)
+        assert len(sent) <= 8, "in turns, but not all the time"
+        wait_for(lambda: [(piece["id"], piece["part"]) for piece in other.graffiti()] == [(third, 0.5)])
+        assert [piece["id"] for piece in painter.graffiti()] == [third]
+        # The same words once more change nothing, neither does a painting made at the same place.
+        painter.publish_graffiti("map", painted(4, part=1))
+        wait_for(lambda: len(other.graffiti()) == 2)
+        now += 5
+        told(first, 0)
+        painter.publish_scrub({"id": third, "part": 0.4})
+        wait_for(lambda: other.graffiti()[0]["part"] == 0.4)
+        assert len(other.graffiti()) == 2 and other.graffiti()[1]["part"] == 1
     finally:
         for client in clients:
             client.stop()

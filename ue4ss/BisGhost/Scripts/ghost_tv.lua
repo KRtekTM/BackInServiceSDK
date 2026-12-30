@@ -1,5 +1,6 @@
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
+local lang = require("ghost_lang")
 local can = require("ghost_can")
 local widget = require("ghost_widget")
 local vlak = require("ghost_vlak")
@@ -72,8 +73,6 @@ for index, letter in ipairs({"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "
 end
 local WAYS = {NumPadEight = "U", NumPadFour = "L", NumPadSix = "R", NumPadTwo = "D"}
 local OTHERS = {"NumPadFive", "NumPadNine", "NumPadThree", "NumPadZero"}
-local HINT = "Vlak: 8 4 6 2 řídí, 5 znovu, 9 a 3 mění úroveň, 0 "
-local OFFER = "Numerická 5 přepne televizi na jiný kanál"
 local DONE_TICKS, TOLD_MS, YIELD_MS = 12, 12000, 1500
 local TUNING_MS = 450                -- only grain before another channel comes in
 local KEYS = {}
@@ -402,10 +401,11 @@ end
 
 local function advise(world, near, looking, now)
     if hint and not widget.valid(hint) then hint = nil end
-    local text = near and (state.game and HINT .. (set.monitor and "přepne zpátky na kameru" or "vypne") or set.monitor and OFFER) or nil
+    local offer = lang.text("game.tv.offer")
+    local text = near and (state.game and (set.monitor and lang.text("game.tv.hint_camera") or lang.text("game.tv.hint_off")) or set.monitor and offer) or nil
     -- The keys are told to everybody who comes, then the text does not disturb.
-    if text ~= said and (text ~= OFFER or looking) then said, told_since = text, now end
-    if not text or text ~= said or now - told_since > TOLD_MS or text == OFFER and not looking then
+    if text ~= said and (text ~= offer or looking) then said, told_since = text, now end
+    if not text or text ~= said or now - told_since > TOLD_MS or text == offer and not looking then
         if hint then widget.show(hint, false) end
     elseif hint then
         widget.set_text(hint, text)
