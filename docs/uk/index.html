@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Back in Service: доповнення від спільноти та SDK</title>
+<meta name="description" content="Back in Service: доповнення від спільноти та SDK. Неофіційний проєкт для гри Back in Service: мультиплеєр через Steam або власний сервер, живі дані про поїзд, карта празького метро в браузері та дані JSON для власного обладнання.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://krtektm.github.io/BackInServiceSDK/uk/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="uk_UA">
+<meta property="og:title" content="Back in Service: доповнення від спільноти та SDK">
+<meta property="og:description" content="Back in Service: доповнення від спільноти та SDK. Мультиплеєр через Steam просто з меню гри та живі дані з кабіни метро.">
+<meta property="og:url" content="https://krtektm.github.io/BackInServiceSDK/uk/">
+<meta property="og:image" content="https://krtektm.github.io/BackInServiceSDK/img/og.jpg">
+<link rel="icon" type="image/png" href="../img/icon.png">
+<style>
+  :root {
+    --bg: #f3f5f1; --surface: #fff; --line: #d3d9cd; --text: #171c15; --muted: #566050;
+    --accent: #3b741d; --on-accent: #fff; --rail: #75ac40; --code: #e8ece3;
+    --display: Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111410; --surface: #1a1e18; --line: #30372c; --text: #ecf0e8; --muted: #a2ad9b;
+      --accent: #8cc653; --on-accent: #12180d; --code: #1f241c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--body); overflow-x: hidden; }
+  .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--rail); outline-offset: 3px; border-radius: 4px; }
+  img { display: block; max-width: 100%; height: auto; }
+  h1, h2, h3 { font-family: var(--display); line-height: 1.12; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(2.3rem, 6vw, 4.1rem); font-weight: 700; letter-spacing: -.015em; }
+  h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 700; }
+  h3 { font-size: 1.2rem; font-weight: 600; }
+  p { margin: 0; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--code); padding: .12em .36em; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font: 600 1.05rem var(--display); color: var(--text); text-decoration: none; white-space: nowrap; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  .top nav a { color: var(--muted); text-decoration: none; padding: 6px 0; white-space: nowrap; }
+  .top nav a:hover { color: var(--text); text-decoration: underline; }
+
+  .hero { padding: 60px 0 44px; }
+  .hero p.lead { font-size: 1.2rem; color: var(--muted); margin-top: 20px; max-width: 58ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; margin-bottom: 18px; }
+  .btn { display: inline-block; padding: 12px 20px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+  .btn:hover { border-color: var(--accent); }
+  .btn.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.main:hover { filter: brightness(1.08); }
+  .small { font-size: .93rem; color: var(--muted); }
+  .hero .small { margin-top: 6px; }
+  .after { margin-top: 32px; }
+  .team-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 48px 0 18px; }
+  .team-head h3 { margin: 0; }
+  .team-nav { display: flex; gap: 8px; }
+  .team-nav[hidden], .team-nav [hidden] { display: none; }
+  .team-nav :disabled { opacity: .4; cursor: default; }
+  .team-nav .btn { font: inherit; font-weight: 600; padding: 8px 16px; cursor: pointer; }
+  .team { list-style: none; margin: 0; padding: 0 0 14px; display: grid; grid-auto-flow: column; grid-auto-columns: min(260px, 72vw); gap: 20px; overflow-x: auto; scroll-snap-type: x proximity; }
+  .team.all { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); overflow: visible; }
+  .team li { scroll-snap-align: start; margin: 0; padding: 0; }
+  .team img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+  .team h3 { margin: 12px 0 0; }
+  .team p { margin: 4px 0 0; color: var(--muted); font-size: .93rem; }
+  .team .job { color: var(--text); }
+
+  /* Souprava 81-71 přijíždí po kolejnici v barvě linky A. */
+  .track { border-bottom: 6px solid var(--rail); overflow: hidden; }
+  .track img { width: max(100%, 1100px); max-width: none; animation: arrive 1.8s cubic-bezier(.12,.75,.25,1) both; }
+  @keyframes arrive { from { transform: translateX(-100%); } }
+
+  figure { margin: 0; }
+  figure img { border-radius: 10px; border: 1px solid var(--line); }
+  figcaption { font-style: italic; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .shot { padding-top: 40px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
+  .gallery .wide { grid-column: 1 / -1; }
+  .shot iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 10px; }
+  .gallery img { width: 100%; }
+  .swap div { display: grid; gap: 12px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .swap img { grid-area: 1 / 1; }
+    .swap img + img { animation: lights 10s ease-in-out infinite; }
+  }
+  @keyframes lights { 0%, 30% { opacity: 0; } 45%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+  section { padding-top: 96px; }
+  .intro { color: var(--muted); margin-top: 14px; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 40px; }
+  .facts p { margin-top: 8px; color: var(--muted); }
+
+  .split { display: grid; grid-template-columns: 5fr 6fr; gap: 48px; align-items: center; }
+  .split.top-align { align-items: start; }
+  .split > * { min-width: 0; }
+  .split p + p, .split p + ul, .split ul + p { margin-top: 14px; }
+  .split h2 + p { margin-top: 16px; }
+  ul { margin: 0; padding-left: 1.15em; }
+  li + li { margin-top: 6px; }
+  li::marker { color: var(--accent); }
+
+  .steps { list-style: none; padding: 0; margin: 40px 0 0; }
+  .steps h3 code { padding-inline: 0; }
+  .steps li { position: relative; margin: 0; padding: 0 0 34px 52px; }
+  .steps li::before { content: ""; position: absolute; left: 11px; top: 14px; bottom: -14px; width: 6px; background: var(--rail); }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps li:last-child::before { display: none; }
+  .steps li::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); border: 5px solid var(--rail); }
+  .steps p { margin-top: 6px; color: var(--muted); }
+
+  pre { margin: 0; background: #151914; color: #e3eadd; border: 1px solid #30372c; border-radius: 10px; padding: 18px 20px; overflow-x: auto; font: .88rem/1.6 var(--mono); }
+  pre code { background: none; padding: 0; font: inherit; overflow-wrap: normal; }
+  pre .k { color: #9fd06c; }
+  .cmd { position: relative; margin-top: 18px; }
+  .cmd button { position: absolute; top: 9px; right: 9px; font: 600 .82rem var(--body); color: #e3eadd; background: #2a3126; border: 1px solid #445040; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  .cmd button:hover { background: #364030; }
+  .cmd pre { padding-top: 52px; }
+
+  .scroll { overflow-x: auto; margin-top: 24px; }
+  table { border-collapse: collapse; width: 100%; font-size: .97rem; }
+  th, td { text-align: left; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td code { white-space: nowrap; }
+  th { font-family: var(--display); font-weight: 600; color: var(--muted); }
+
+  details { border-bottom: 1px solid var(--line); }
+  details:first-of-type { margin-top: 28px; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 16px 0; font: 600 1.08rem var(--display); }
+  details p { padding-bottom: 18px; color: var(--muted); }
+
+  footer { margin-top: 110px; border-top: 1px solid var(--line); padding: 32px 0 48px; font-size: .93rem; color: var(--muted); }
+  footer p + p { margin-top: 8px; }
+
+  @media (max-width: 820px) {
+    .top nav a:not(.keep) { display: none; }
+    .hero { padding-top: 32px; }
+    section { padding-top: 72px; }
+    .facts, .split, .gallery { grid-template-columns: 1fr; gap: 28px; }
+  }
+  .to-top {
+    position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 5;
+    display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 10px rgb(0 0 0 / .3); cursor: pointer;
+    opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s;
+  }
+  .to-top.on { opacity: 1; visibility: visible; }
+  .to-top:focus-visible { border-radius: 50%; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .track img { animation: none; }
+  }
+  .lang { display: flex; gap: 10px; font-size: .85rem; }
+  .lang a { color: var(--muted); text-decoration: none; }
+  .lang a[aria-current] { color: var(--text); font-weight: 600; }
+  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
+</style>
+<link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
+<link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
+<link rel="alternate" hreflang="de" href="https://krtektm.github.io/BackInServiceSDK/de/">
+<link rel="alternate" hreflang="ru" href="https://krtektm.github.io/BackInServiceSDK/ru/">
+<link rel="alternate" hreflang="uk" href="https://krtektm.github.io/BackInServiceSDK/uk/">
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="#"><img src="../img/icon.png" width="36" height="36" alt="">Back in Service SDK</a>
+  <nav aria-label="Головна навігація">
+    <a href="#multiplayer">Мультиплеєр</a>
+    <a href="#telemetrie">Телеметрія</a>
+    <a href="#hardware">Обладнання</a>
+    <a href="#zacit">З чого почати</a>
+    <a href="#tym">Команда</a>
+    <a class="keep" href="https://github.com/KRtekTM/BackInServiceSDK">GitHub</a>
+  </nav>
+  <div class="lang"><a href="../" lang="cs" hreflang="cs">CS</a><a href="../en/" lang="en" hreflang="en">EN</a><a href="../de/" lang="de" hreflang="de">DE</a><a href="../ru/" lang="ru" hreflang="ru">RU</a><a href="../uk/" lang="uk" hreflang="uk" aria-current="page">UK</a></div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>Back in Service: доповнення від спільноти та SDK</h1>
+    <p class="lead">Мультиплеєр і жива телеметрія для Back in Service. Кімнату обираєш просто в меню гри, на коліях зустрічаєш поїзди інших гравців, а швидкість, двері й положення свого поїзда бачиш у браузері або на власному пульті.</p>
+    <div class="actions">
+      <a class="btn main" data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">Завантажити SDK</a>
+      <a class="btn" href="#zacit">З чого почати</a>
+    </div>
+    <p class="small" id="downloads" hidden></p>
+    <p class="small">Працює у Windows з версією гри зі Steam, збірка 25714832. Це неофіційний проєкт, не пов’язаний із розробником чи видавцем гри.</p>
+    <p class="small">Увесь SDK запрограмований за допомогою ШІ й говорить п’ятьма мовами.</p>
+  </div>
+
+  <div class="track"><img src="../img/81-71.svg" width="3195" height="88" alt="Вигляд збоку п’ятивагонного поїзда метро 81-71"></div>
+
+  <section class="wrap" id="multiplayer">
+    <h2>Води поїзди метро разом з іншими гравцями</h2>
+    <p class="intro">SDK додає в гру мультиплеєр. Кожен веде свій поїзд у своїй грі й бачить інших гравців на коліях, на станціях і на карті в браузері. Найпростіше обрати кімнату просто в меню гри й під’єднатися через Steam. Хто хоче, може й далі запустити власний сервер, так званий relay. Гравця, який його запускає, називають хостом.</p>
+    <p class="intro">Там, де нижче сказано, що щось налаштовує хост, ідеться про власний relay. У кімнаті Steam правила обираються під час її створення й під час гри не змінюються.</p>
+    <figure class="shot">
+      <iframe src="https://www.youtube-nocookie.com/embed/ZkrEUpM12Jg" title="Трейлер Back in Service SDK" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Трейлер і знімки мультиплеєра взяті просто з гри, інші гравці на них змодельовані. Музика: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, ліцензія <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
+    </figure>
+    <div class="facts">
+      <div>
+        <h3>Кімнати просто в меню гри</h3>
+        <p>У головному меню обери <b>Start multiplayer</b>, потім кімнату й місце старту. Інші побачать тебе під ім’ям зі Steam. На роутері нічого налаштовувати не треба.</p>
+      </div>
+      <div>
+        <h3>Постійні кімнати</h3>
+        <p>Завжди можна обрати кімнати «Звичайний рух», «Спокійна зміна», «Жорсткий удар - обережно, поїзди ШІ!» та «Вільна колія». Вони відрізняються правилами: зіткненнями поїздів, поїздами під керуванням комп’ютера чи обмеженнями АРС.</p>
+      </div>
+      <div>
+        <h3>Власна кімната</h3>
+        <p>Створи кімнату з власною назвою, кількістю гравців і за бажанням з паролем. Кожне правило вмикається чи вимикається окремо. У списку біля кімнати видно твій нік. Кімната з паролем позначена в списку як замкнена, і твоя теж.</p>
+      </div>
+      <div>
+        <h3>Звуки чужих поїздів</h3>
+        <p>Поїзди інших гравців чути: мотор, двері, випуск повітря під час рушання, стукіт на стрілках і гудок. Гудок лунає переважно вперед, позаду поїзда його чути приглушено.</p>
+      </div>
+      <div>
+        <h3>Оголошення твоєю мовою</h3>
+        <p>Оголошення в поїзді іншого гравця чути і у вагоні, і поруч на платформі, причому мовою, обраною у твоїй грі.</p>
+      </div>
+      <div>
+        <h3>SDK у меню гри</h3>
+        <p>У головному меню гри є пункт <b>Доповнення від спільноти та SDK</b>. Звідти ти керуєш SDK і оновлюєш його, а гру запускаєш як зазвичай зі Steam.</p>
+      </div>
+      <div>
+        <h3>П’ять мов</h3>
+        <p>SDK говорить чеською, англійською, німецькою, російською та українською. Переклади машинні, озвучені репліки SDK залишаються чеською.</p>
+      </div>
+      <div>
+        <h3>Достовірні поїзди</h3>
+        <p>Поїзди інших гравців мають ті самі моделі, що й поїзди в грі. Світло, двері, кінцева станція, номер маршруту й номер вагона відповідають тому, що є в цього гравця.</p>
+      </div>
+      <div>
+        <h3>Гравці як персонажі</h3>
+        <p>Інших гравців видно як машиністів у формі: вони ходять, бігають, сидять або керують з кабіни. Їхні імена видно на відстані до 400 метрів і вони можуть містити чеські діакритичні знаки.</p>
+      </div>
+      <div>
+        <h3>Пасажири в поїздах</h3>
+        <p>У поїзді іншого гравця сидять і стоять ті самі пасажири, яких бачить він. На станціях вони заходять і виходять.</p>
+      </div>
+      <div>
+        <h3>Пасажири на станціях</h3>
+        <p>Усі гравці бачать на станції тих самих людей на тих самих місцях, не більше 50 одночасно. Це працює, коли хост вимикає поїзди під керуванням комп’ютера. Прибулі розходяться по всій платформі. Спільних пасажирів хост також може вимкнути.</p>
+      </div>
+      <div>
+        <h3>Ліхтарик</h3>
+        <p>Коли інший гравець світить, ти бачиш ліхтарик у його руці та світло довкола, разом із миготінням. Його видно на відстані до 250 метрів.</p>
+      </div>
+      <div>
+        <h3>Присідання і стрибок</h3>
+        <p>Якщо під час ходьби тримати лівий Ctrl, персонаж пригнеться й пройде під низькими місцями. Впавши на колію, стань обличчям до краю платформи й вистрибни назад.</p>
+      </div>
+      <div>
+        <h3>Поїздка з іншими</h3>
+        <p>Коли ввімкнено зіткнення поїздів, можна зайти у відчинені двері поїзда іншого гравця й проїхатися з ним. Інші бачать тебе у вагоні саме там, де ти є. Якщо машиніст виходить із кімнати, його поїзд зникає одразу, а також після обриву зв’язку, довшого за 10 секунд. Тоді ти опиняєшся на найближчій станції.</p>
+      </div>
+      <div>
+        <h3>Спільний світ</h3>
+        <p>У всіх гравців однаковий ігровий час і однакові закриті станції. Світлофори реагують на поїзди всіх гравців. Коли хтось відчиняє чи зачиняє ворота, двері, хвіртку або гермозатвор, це змінюється в усіх. Хто під’єднається пізніше, одразу бачить той самий стан.</p>
+      </div>
+      <div>
+        <h3>Поїзд забираєш у депо</h3>
+        <p>До кімнати кожен заходить без поїзда й сам іде по нього в депо. Так є, навіть якщо ти в кімнаті сам. Вийшовши з кімнати, ти одразу втрачаєш поїзд, а також після обриву зв’язку, довшого за 10 секунд.</p>
+      </div>
+      <div>
+        <h3>Рух за правилами метро</h3>
+        <p>SDK починає спиратися на правила справжньої роботи празького метро. У кімнаті маршрут на колію завжди отримує лише один поїзд. Поки що це діє в депо Hostivař, на Dejvická та в оборотних тупиках біля станцій Náměstí Míru, Želivského, Strašnická і Skalka. Якщо колія зайнята, світлофор показує «Стоп», а диспетчер каже тобі зачекати. Колійні світлофори перед поїздом, що обертається, закриваються, а потім знову відкриваються. Просто перед поїздом, що рухається, світлофор не закривається. Перед світлофором, який SDK тримає на «Стоп», горить «Попередження», як в оригінальній грі. Світлофори й черговість маршрутів у депо та оборотних тупиках працюють і після виходу або обриву зв’язку в адміністратора.</p>
+      </div>
+      <div>
+        <h3>Вибір місця старту</h3>
+        <p>Місця старту в списку йдуть у тому самому порядку, що й на лінії. Окремої Dejvická там більше немає, Obr. Dejvická залишилася.</p>
+      </div>
+      <div>
+          <h3>Готуємо: Диспетчерську</h3>
+          <p>Колись замість керування поїздом ти сядеш за диспетчерський пульт і керуватимеш рухом на лінії A. Поки що Диспетчерська в списку місць старту закрита й позначена «будується».</p>
+      </div>
+      <div>
+        <h3>Адміністратор кімнати</h3>
+        <p>Адміністратором стає той, хто під’єднався першим. Він налаштовує ігровий час і надзвичайні події. Коли він іде, роль переходить іншому гравцю, а час іде далі.</p>
+      </div>
+      <div>
+        <h3>Повідомлення просто в грі</h3>
+        <p>Гра повідомляє, хто приєднався, чиї поїзди зіткнулися або кому завадила система безпеки АРС. Хост обирає, які повідомлення надсилати.</p>
+      </div>
+      <div>
+        <h3>Чат по рації</h3>
+        <p>У кабіні поглянь на рацію, натисни Enter і обери готове повідомлення або напиши власне. Текст бачать усі в кімнаті, а короткий сигнал позначає початок і кінець повідомлення. Готові повідомлення також озвучені й лунають просто з рації. У меню видно ігровий час останніх повідомлень. Хост може вимкнути чат.</p>
+      </div>
+      <div>
+        <h3>Ручна рація</h3>
+        <p>Купити її можна за 500 крон у продавчині у вестибюлі станції Dejvická. Клавішею F перемикаєшся між ліхтариком і рацією, з нею можна писати й пішки. Інші бачать її у твоїй руці. Хост може скасувати обов’язкову купівлю.</p>
+      </div>
+      <div>
+        <h3>Диспетчерка на зв’язку</h3>
+        <p>Будь-хто може по рації попросити ввімкнути чи вимкнути світло в тунелях. Диспетчерка підтверджує прохання голосом, і світло перемикається в усієї кімнати. Якщо хост вимкнув прямі взаємодії, вирішує адміністратор кімнати просто в грі.</p>
+      </div>
+      <div>
+        <h3>Пропущений виїзд із депо</h3>
+        <p>Якщо не встигнеш вчасно виїхати з депо, диспетчерська пояснить, як повернутися й попросити новий дозвіл. Це повідомлення чують лише ті, хто у твоїй кабіні.</p>
+      </div>
+      <div>
+        <h3>Кожен відповідає за свою поїздку</h3>
+        <p>Удар відчувають лише гравці, чиї поїзди зіткнулися. Якщо хтось інший перевищив швидкість чи отримав штраф, твоєї поїздки це не стосується.</p>
+      </div>
+      <div>
+        <h3>Плавний рух</h3>
+        <p>Положення поїздів передається до 30 разів на секунду, а рух усіх вагонів між даними гра плавно добудовує. Під час обриву зв’язку до 10 секунд поїзд не зникає. Якщо зв’язок через Steam обривається, після його відновлення гра сама поверне тебе в кімнату, навіть у кімнату з паролем, і вводити його знову не треба. Від’єднаним вважається гравець, від якого 10 секунд нічого не надходить.</p>
+      </div>
+      <div>
+        <h3>Рух визначає хост</h3>
+        <p>Хост може для всіх вимкнути поїзди під керуванням комп’ютера, увімкнути зіткнення поїздів або світло в тунелях.</p>
+      </div>
+      <div>
+        <h3>Обмеження АРС</h3>
+        <p>Система АРС стежить за дозволеною швидкістю. Типово обмеження ввімкнені, але хост може вимкнути їх для всієї кімнати. Тоді АРС нікого не гальмує й не знімає очки, навіть коли машиніст переходить в іншу кабіну.</p>
+      </div>
+      <div>
+        <h3>Привітання в кімнаті</h3>
+        <p>Увійшовши в ігровий світ, ти дізнаєшся, чи їздять поїзди під керуванням комп’ютера та чи ввімкнені зіткнення, обмеження АРС, спільні пасажири й прямі взаємодії по рації. Клавішею F1 привітання можна будь-коли показати знову, з чинними правилами й адміністратором.</p>
+      </div>
+    </div>
+
+    <div class="gallery">
+      <figure>
+        <a href="../img/hra-uvitani.webp"><img src="../img/hra-uvitani.webp" width="1600" height="900" loading="lazy" alt="Відставлений поїзд Ečs в оборотному тупику станції Dejvická, поверх великий текст: Ласкаво просимо в мультиплеєр. Інші побачать твій поїзд, коли ти сядеш у кабіну. Активний поїзд упізнаєш на панелі."></a>
+        <figcaption>Після завантаження гра вітає тебе й нагадує сісти в кабіну. Знімок зі старішої версії.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-depo.webp"><img src="../img/hra-depo.webp" width="1920" height="1080" loading="lazy" alt="Депо в грі: поїзд гравця Jarda_80 з увімкненим світлом і кінцевою Skalka, перед ним машиніст із бейджем Metrák Karel"></a>
+        <figcaption>Поїзд одного гравця і персонаж другого в депо Hostivař.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-stanice.webp"><img src="../img/hra-stanice.webp" width="1600" height="900" loading="lazy" alt="Два гравці з іменами на платформі станції Dejvická поруч із поїздом з відчиненими дверима"></a>
+        <figcaption>Гравці на платформі станції Dejvická біля поїзда з відчиненими дверима.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-tunel.webp"><img src="../img/hra-tunel.webp" width="1600" height="900" loading="lazy" alt="Поїзд гравця Jarda_80 у тунелі зі світлом, кінцевою Skalka та номером маршруту 12"></a>
+        <figcaption>Поїзд іншого гравця в тунелі. Світло ввімкнене, спереду видно кінцеву станцію й номер маршруту.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-jizda.webp"><img src="../img/hra-jizda.webp" width="1600" height="900" loading="lazy" alt="Два гравці стоять усередині вагона метро, що рухається"></a>
+        <figcaption>Поїздка в поїзді іншого гравця. Інших пасажирів видно там, де вони є.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-zpravy.webp"><img src="../img/hra-zpravy.webp" width="720" height="405" loading="lazy" alt="Фрагмент екрана з повідомленнями: гравець Bára приєднався. Гравець Jarda_80 прибув на станцію Dejvická. Новий адміністратор кімнати Metrák Karel."></a>
+        <figcaption>Повідомлення з кімнати з’являються в лівому верхньому куті екрана.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-menu-spravce.webp"><img src="../img/hra-menu-spravce.webp" width="1600" height="900" loading="lazy" alt="Меню гри із заголовком Start multiplayer для адміністратора та вибором часу й подій"></a>
+        <figcaption>Адміністратор кімнати налаштовує ігровий час і надзвичайні події. Знімок зі старішої версії.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-menu-hrac.webp"><img src="../img/hra-menu-hrac.webp" width="1600" height="900" loading="lazy" alt="Меню гри із заголовком Start multiplayer для гравця із заблокованим вибором часу й подій"></a>
+        <figcaption>Для інших гравців вибір часу й подій заблокований. Знімок зі старішої версії.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/mapa-hracu.webp"><img src="../img/mapa-hracu.webp" width="1600" height="900" loading="lazy" alt="Карта лінії A з трьома поїздами гравців між станціями Můstek і Flora"></a>
+        <figcaption>Інших гравців можна знайти на карті в браузері й <a href="#mapa-ve-hre">просто в грі</a>. Знімок зроблено в браузері, він показує змодельовані дані.</figcaption>
+      </figure>
+      <figure class="swap">
+        <div>
+          <img src="../img/hra-tunel-zhasnuty.webp" width="1600" height="900" loading="lazy" alt="Темний тунель, у кінці якого світяться лише станція та зелений світлофор">
+          <img src="../img/hra-tunel-rozsviceny.webp" width="1600" height="900" loading="lazy" alt="Те саме місце в тунелі з лампами, що освітлюють оправу, кабелі й рейки">
+        </div>
+        <figcaption>Те саме місце в тунелі без світла і зі світлом. Хост перемикає його опцією «освітлення тунелів» у режимі експерта лаунчера, навіть під час поїздки. Зміна діє для всіх гравців.</figcaption>
+      </figure>
+      <figure id="mapa-ve-hre">
+        <a href="../img/mapa-ve-hre.webp"><img src="../img/mapa-ve-hre.webp" width="1600" height="900" loading="lazy" alt="Напівпрозора карта метро просто в грі з поїздами, ніками та списком гравців"></a>
+        <figcaption>Жива карта просто в грі. Вона напівпрозора, тож за нею все видно. Гравці й поїзди на знімку змодельовані.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/steam-mistnosti.webp"><img src="../img/steam-mistnosti.webp" width="1600" height="900" loading="lazy" alt="Екран вибору кімнати зі списком постійних кімнат і кімнат гравців"></a>
+        <figcaption>Вибір кімнати через Steam просто в меню гри. Кімнати й гравці на знімку змодельовані.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap split" id="pripojeni">
+    <div>
+      <h2>Як приєднатися до інших</h2>
+      <p>Спершу встанови SDK за розділом <a href="#zacit">З чого почати</a>. Він потрібен кожному гравцю, і версія в усіх має бути однаковою.</p>
+      <h3 class="after">Через Steam</h3>
+      <ol class="steps">
+        <li><h3>Запусти гру</h3><p>Запусти її зі Steam або кнопкою <b>Грати</b> в лаунчері. SDK працює у фоні й завершується разом із грою.</p></li>
+        <li><h3>Обери кімнату</h3><p>У головному меню обери <b>Start multiplayer</b>. Обери постійну кімнату, кімнату іншого гравця або створи власну. Потім обери місце старту.</p></li>
+        <li><h3>Сходи по поїзд</h3><p>До кімнати ти заходиш без поїзда. Сходи по нього в депо й сядь у кабіну. Лише тоді його побачать інші.</p></li>
+      </ol>
+      <h3 class="after">Через власний relay</h3>
+      <p>Відеоінструкція в розділі <a href="#zacit">З чого почати</a> показує саме цей спосіб.</p>
+      <ol class="steps">
+        <li><h3>Усі встановлюють обидва моди</h3><p>Кожному гравцю потрібні мод телеметрії та мод мультиплеєра.</p></li>
+        <li><h3>Хост запускає relay</h3><p>Relay це сервер, який з’єднує гравців. Хост перемикає лаунчер у режим експерта, натискає <b>Дозволити в брандмауері</b>, а потім <b>Запустити relay</b>.</p></li>
+        <li><h3>Хост надсилає іншим адресу</h3><p>У спільній домашній мережі досить IPv4-адреси його комп’ютера. Для гри через інтернет треба переадресувати на роутері TCP-порт <code>27110</code> на свій комп’ютер і надіслати зовнішню адресу, або з’єднатися через VPN.</p></li>
+        <li><h3>Кожен під’єднує свій клієнт</h3><p>У режимі експерта лаунчера впиши адресу relay і свій нік та натисни <b>Під’єднати клієнта</b>. Хост залишає адресу <code>127.0.0.1</code>. Кожен нік може бути в кімнаті лише раз.</p></li>
+        <li><h3>Запустіть гру</h3><p>У головному меню обери <b>Start multiplayer</b>. Нехай хост увійде в ігровий світ першим, щоб стати адміністратором кімнати.</p></li>
+        <li><h3>Сходи по поїзд</h3><p>До кімнати ти заходиш без поїзда. Сходи по нього в депо й сядь у кабіну: цим ти його активуєш, і його побачать інші. Гра нагадає про це після завантаження. Потім активний поїзд ти впізнаєш за тим, що його дані з’являються на <a href="#telemetrie">панелі</a>.</p></li>
+      </ol>
+    </div>
+    <div>
+    <figure>
+      <a href="../img/steam-vytvorit.webp"><img src="../img/steam-vytvorit.webp" width="1600" height="900" loading="lazy" alt="Екран створення власної кімнати з назвою, паролем, кількістю гравців і правилами"></a>
+      <figcaption>Власну кімнату створюєш просто в грі. Значення на знімку наведені для прикладу.</figcaption>
+    </figure>
+    <div class="after">
+    <figure>
+      <a href="../img/multiplayer.webp"><img src="../img/multiplayer.webp" width="1912" height="1202" loading="lazy" alt="Блок мультиплеєра на панелі з трьома гравцями, їхнім рівнем, досвідом, грошима, швидкістю та кінцевою"></a>
+      <figcaption>Панель показує, хто в кімнаті, де їде, його досвід, версію SDK і хто адміністратор. Гравці на знімку змодельовані. Знімок зроблено в старішій версії, і версію SDK він ще не показує.</figcaption>
+    </figure>
+    </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="telemetrie">
+    <h2>Жива телеметрія з кабіни</h2>
+    <p class="intro">Дані з гри можна дивитися на панелі (dashboard), тобто в огляді в браузері. Жива карта є й просто в грі, а дані можна використати у своїй програмі.</p>
+    <figure class="shot">
+      <a href="../img/dashboard.webp"><img src="../img/dashboard.webp" width="2200" height="1349" loading="lazy" alt="Панель у браузері: ліворуч карта празького метро з поїздами на лінії A, праворуч поїзд 81-71 і виміряні значення"></a>
+      <figcaption>Панель з картою, поїздом і виміряними значеннями. Знімок показує змодельовані дані. Знімок зі старішої версії.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="../img/mapa-navestidla.webp"><img src="../img/mapa-navestidla.webp" width="2200" height="878" loading="lazy" alt="Наближена карта між Můstek і Muzeum: два поїзди на своїх коліях і пронумеровані світлофори із зеленим, зелено-жовтим і жовтим вогнями"></a>
+      <figcaption>Під час наближення на карті з’являються світлофори з поточними показами й видно, якою колією їде поїзд. Світлофори відображаються лише з модом мультиплеєра. Знімок показує змодельовані дані.</figcaption>
+    </figure>
+    <div class="facts">
+      <div>
+        <h3>Дані про поїздку</h3>
+        <p>SDK читає швидкість, поточну й наступну дозволену швидкість, гальма й двері, станцію, кінцеву, кількість пасажирів, ігровий час і стан АРС. Дані беруться просто з пам’яті запущеної гри або через мод.</p>
+      </div>
+      <div>
+        <h3>Поїзд на карті</h3>
+        <p>Панель показує лінії A, B і C та твій поїзд на них. Карту можна наближати й змусити стежити за поїздом, блоки можна переставляти, а тему перемкнути на світлу.</p>
+      </div>
+      <div>
+        <h3>Дані для інших програм</h3>
+        <p>Ті самі дані доступні у форматі JSON через HTTP або UDP. Під час розробки можна використовувати змодельовані дані, і гра не мусить бути запущена.</p>
+      </div>
+      <div>
+        <h3>Карта просто в грі</h3>
+        <p>Клавішею M відкриваєш і закриваєш <a href="#mapa-ve-hre">карту</a>. Гра триває, тож із картою можна їхати. Потрібен лише мод мультиплеєра, приєднуватися до кімнати не обов’язково.</p>
+      </div>
+      <div>
+        <h3>Що є на карті</h3>
+        <p>Вона відкривається наближеною до поїзда, в якому ти їдеш, або до місця, де стоїш. Показує колію, станції, світлофори, поїзди та інших гравців, а поруч кінцеву, швидкість і дозволену швидкість відстежуваного поїзда. У списку гравців є й ти, видно, хто створив кімнату, хто адміністратор і в кого яка версія SDK.</p>
+      </div>
+      <div>
+        <h3>Керування картою</h3>
+        <p>На цифровому блоці клавіатури карту рухаєш клавішами 8, 4, 6 і 2, наближаєш і віддаляєш клавішами + та −. Клавіша 5 показує всю карту, 0 і десяткова кома перемикають поїзди. Наближати можна й коліщатком миші.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap split">
+    <div>
+      <h2>Усе в одному вікні</h2>
+      <p>Лаунчер це вікно керування SDK. У простому режимі в ньому одна головна кнопка: <b>Встановити та грати</b>, <b>Оновити та грати</b> або <b>Грати</b>. Якщо щось не вийде, він запропонує <b>Спробувати ще раз</b>. Режим експерта показує все інше: видалення, брандмауер, вибір скриптів, вебсервер, relay, клієнта та список гравців. Командний рядок не потрібен.</p>
+      <p>Після запуску лаунчер повідомить, коли вийде нова версія SDK. Сповіщення про нову версію та застарілі моди видно й у куті екрана гри. Лаунчер розпізнає застарілі моди й пропонує їх оновити. Якщо SDK не завантажується в грі, він напише причину й порадить, що робити.</p>
+      <p>Видалення в режимі експерта прибирає UE4SS і моди, а оригінальні файли гри залишає без змін.</p>
+    </div>
+    <div>
+    <figure>
+      <a href="../img/launcher.webp"><img src="../img/launcher.webp" width="622" height="323" loading="lazy" alt="Лаунчер у простому режимі з однією головною кнопкою"></a>
+      <figcaption>Простий режим лаунчера.</figcaption>
+    </figure>
+    <div class="after">
+    <figure>
+      <a href="../img/launcher-expert.webp"><img src="../img/launcher-expert.webp" width="982" height="630" loading="lazy" alt="Лаунчер у режимі експерта з усіма налаштуваннями"></a>
+      <figcaption>Режим експерта з усіма налаштуваннями.</figcaption>
+    </figure>
+    </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="zacit">
+    <h2>З чого почати</h2>
+    <p class="intro">Потрібні Windows 10 або 11 і Back in Service зі Steam. Відеоінструкція проведе від встановлення до спільної поїздки, а актуальні кроки встановлення є під нею.</p>
+    <figure class="shot">
+      <iframe src="https://www.youtube-nocookie.com/embed/Oanma2fHbKs" title="Відеоінструкція: встановлення SDK і мультиплеєра" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Відеоінструкція зі встановлення та мультиплеєра, записана з версією SDK 0.2.61. Новіші версії вже не встановлюють Python, а лаунчер запускається файлом <code>BackInServiceSDK.exe</code>. Лаунчер у ній виглядає інакше, і кімнат Steam у ній ще немає. Інші гравці в ній змодельовані. Музика: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, ліцензія <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><h3>Завантаж і розпакуй SDK</h3><p>Завантаж <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">найновіший ZIP-пакет</a> і повністю розпакуй його будь-куди. Це один ZIP розміром близько 213 МіБ. Python уже включений, тож встановлювати його не треба.</p></li>
+      <li><h3>Закрий гру й запусти <code>BackInServiceSDK.exe</code></h3><p>Відкриється лаунчер, який сам знайде встановлену гру. Якщо захист Windows зупинить запуск, натисни <b>Додаткові відомості</b>, а потім <b>Виконати в будь-якому разі</b>.</p></li>
+      <li><h3>Натисни «Встановити та грати»</h3><p>Лаунчер усе підготує й запустить гру. SDK збережеться в теку <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code>, тож розпаковану теку потім можна видалити. Під час першого встановлення з інтернету завантажується лише UE4SS, інструмент, який завантажує моди в гру. Якщо бракує Microsoft Visual C++, лаунчер після встановлення запропонує <b>Завантажити Visual C++</b> і доти сам гру не запустить.</p></li>
+      <li><h3>Наступного разу просто грай</h3><p>Запусти гру зі Steam або кнопкою <b>Грати</b> в лаунчері. SDK працює у фоні й завершується разом із грою.</p></li>
+      <li><h3>Сядь у кабіну</h3><p>Панель відкривається в браузері за адресою <code>http://127.0.0.1:27100/</code>. Дані з’являться на ній за кілька секунд після того, як ти візьмеш керування поїздом. Якщо хочеш грати з іншими, переходь до <a href="#pripojeni">під’єднання до кімнати</a>.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap">
+    <h2>Спробуй SDK без гри</h2>
+    <p class="intro">Потрібні вихідний код із GitHub і Python 3.11 або новіший. Відкрий PowerShell у теці з кодом, цими командами запусти змодельовану поїздку й відкрий у браузері <code>http://127.0.0.1:27100/</code>.</p>
+    <div class="cmd"><button type="button">Копіювати</button><pre tabindex="0"><code>$env:PYTHONPATH = "src"
+python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
+  </section>
+
+  <section class="wrap split top-align" id="hardware">
+    <div>
+      <h2>Під’єднай власний пульт або дисплей</h2>
+      <p>Твій пристрій чи програма отримує дані звичайним HTTP-запитом. Приклад на Python є у файлі <a href="https://github.com/KRtekTM/BackInServiceSDK/blob/master/examples/poll_http.py"><code>examples/poll_http.py</code></a>.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Адреса</th><th scope="col">Вміст</th></tr></thead>
+          <tbody>
+            <tr><td><code>:27100/telemetry</code></td><td>останні дані у форматі JSON</td></tr>
+            <tr><td><code>:27100/map</code></td><td>дані для карти</td></tr>
+            <tr><td><code>:27100/mp</code></td><td>стан мультиплеєра</td></tr>
+            <tr><td><code>:27100/health</code></td><td>стан з’єднання та версія</td></tr>
+            <tr><td>UDP <code>27101</code></td><td>безперервна розсилка даних після команди <code>broadcast</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <figure>
+      <pre tabindex="0"><code>{
+  <span class="k">"schema"</span>: "bis.telemetry.v1",
+  <span class="k">"connected"</span>: true,
+  <span class="k">"train"</span>: {
+    <span class="k">"evc"</span>: "2204",
+    <span class="k">"destination"</span>: "Skalka",
+    <span class="k">"speed"</span>: 70.47,
+    <span class="k">"speed_limit"</span>: 80.0,
+    <span class="k">"braking"</span>: false,
+    <span class="k">"left_door_open"</span>: false,
+    <span class="k">"right_door_open"</span>: false,
+    <span class="k">"station_id"</span>: "8"
+  }
+}</code></pre>
+      <figcaption>Скорочений приклад даних зі змодельованої поїздки. Швидкість подана в км/год.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap">
+    <h2>Корисно знати</h2>
+    <details><summary>Чи працюватиме SDK після оновлення гри?</summary><p>Не обов’язково. Ця версія призначена для гри зі Steam, збірка 25714832. Гра не має офіційного інтерфейсу телеметрії, тому після оновлення зчитування даних може перестати працювати.</p></details>
+    <details><summary>Як оновити SDK?</summary><p>Найпростіше зробити це з пункту <b>Доповнення від спільноти та SDK</b> у головному меню гри. Вручну так: закрий гру та старий лаунчер, завантаж нову версію, розпакуй її, запусти <code>BackInServiceSDK.exe</code> і натисни <b>Оновити та грати</b>. Твої налаштування збережуться. Після оновлення запускай лише новий лаунчер і дай йому оновити скрипти в грі. Стару розпаковану теку видали, щоб не запустити її помилково. Для спільної гри оновитися мають усі.</p></details>
+    <details><summary>Що, коли лаунчер не запускається?</summary><p>Розпакуй увесь ZIP і запусти <code>BackInServiceSDK.exe</code> з розпакованої теки, а не просто з архіву. Якщо запуск зупинить захист Windows, натисни <b>Докладніше</b> та <b>Усе одно запустити</b>.</p></details>
+    <details><summary>Що, коли в грі немає напису «SDK працює» чи «SDK під’єднано»?</summary><p>Моди мають бути встановлені. Запусти гру, дай їй попрацювати близько хвилини, відкрий лаунчер і подивися, що він пише. Якщо бракує Microsoft Visual C++, він запропонує <b>Завантажити Visual C++</b>. Якщо моди застарілі, закрий гру й натисни <b>Оновити та грати</b>.</p></details>
+    <details><summary>Що, коли не вдається приєднатися до кімнати?</summary><p>Для кімнати Steam перевір, що Steam запущений і що в тебе та сама версія SDK, що й в інших. Замкнена кімната вимагає пароль, а в повну не пустять. Із власним relay хост має перевірити, що relay запущений і дозволений у брандмауері. Інші нехай перевірять адресу й порт <code>27110</code>. Для гри через інтернет порт має бути переадресований на роутері. В усіх має бути однакова версія SDK, а нік у кожного свій.</p></details>
+    <details><summary>Чи надсилаються кудись мої дані?</summary><p>Телеметрія залишається на твоєму комп’ютері й не зберігається на диск. Після запуску лаунчер лише запитує в GitHub, чи не вийшла нова версія. Вебсервер типово доступний лише з твого комп’ютера. У мультиплеєрі твій нік, стан поїзда й персонажа та повідомлення по рації надсилаються іншим гравцям. Деякі звуки в грі відтворюються з інтернету, і сервер, звідки вони йдуть, бачить твою IP-адресу. З власним relay дані йдуть через сервер, до якого ти під’єднуєшся, у кімнаті Steam через мережу Steam, і замість власного ніка використовується нік зі Steam. Коли створюєш кімнату, твій нік видно в списку, доки кімната існує.</p></details>
+    <details><summary>Чому інші не бачать мій поїзд?</summary><p>До кімнати ти заходиш без поїзда й сам ідеш по нього в депо. Інші побачать його, коли ти сядеш у його кабіну. Доти він не активний, і бачиш його лише ти. Сівши в кабіну, перевір на панелі, що показуються дані твого поїзда.</p></details>
+    <details><summary>Що в гравців не спільне?</summary><p>Стрілки та поїзди під керуванням комп’ютера. У кожного вони свої. Поки ці поїзди їздять, у кожного свої й люди, що чекають на платформах. Світлофори ж орієнтуються на гру адміністратора, тож можна стояти на червоне через поїзд, якого не бачиш. Уникнути цього допоможе кімната без поїздів комп’ютера. З власним relay хост перед запуском позначає <b>Без поїздів ШІ</b>. Інші також не бачать підказок, які гра показує тобі.</p></details>
+    <details><summary>Що зміниться в теці гри?</summary><p>Під час читання з пам’яті нічого. Під час встановлення модів у ній з’являються UE4SS і вибрані моди. UE4SS завантажується з офіційного випуску на GitHub і перевіряється контрольною сумою. Сам SDK лежить у теці <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code>. У режимі експерта лаунчера все можна знову видалити.</p></details>
+    <details><summary>Що, коли Windows відмовляє в доступі до гри?</summary><p>Запусти лаунчер з тими самими правами, що й гру. Якщо гру запускаєш від імені адміністратора, так само запускай і лаунчер.</p></details>
+  </section>
+  <section class="wrap" id="tym">
+    <h2>Команда SDK</h2>
+    <p class="intro">Над SDK працюють 58 членів команди на чолі з KRtekTM. Усі зібралися перед депо, щоб сфотографуватися разом.</p>
+    <figure class="shot">
+      <a href="../img/sdk-tym.webp"><img src="../img/sdk-tym-1400.webp" srcset="../img/sdk-tym-1400.webp 1400w, ../img/sdk-tym.webp 2900w" sizes="(max-width: 1160px) 100vw, 1120px" width="2900" height="1080" loading="lazy" alt="Групове фото 58 членів команди SDK з бейджами в п’ять рядів перед відчиненими воротами депо, позаду поїзд Ečs"></a>
+      <figcaption>Групове фото команди SDK, усі 58 учасників. Натисни на фото, щоб збільшити й прочитати бейджі.</figcaption>
+    </figure>
+    <div class="team-head">
+      <h3>Учасники команди</h3>
+      <div class="team-nav" hidden>
+        <button type="button" class="btn" data-step="-1" aria-label="Попередні учасники">←</button>
+        <button type="button" class="btn" data-step="1" aria-label="Наступні учасники">→</button>
+        <button type="button" class="btn" data-all aria-expanded="false">Показати всіх</button>
+      </div>
+    </div>
+    <ul class="team" tabindex="0" aria-label="Учасники команди SDK">
+      <li><img src="../img/tym/krtektm.webp" width="480" height="480" loading="lazy" alt=""><h3>KRtekTM</h3><p class="job">Автор проєкту</p><p>Придумав SDK для Back in Service, роздає завдання й випробовує новинки просто в грі.</p></li>
+      <li><img src="../img/tym/klaudius.webp" width="480" height="480" loading="lazy" alt=""><h3>Klaudius</h3><p class="job">Диспетчер</p><p>Розподіляє роботу між іншими агентами й стежить, щоб нічого не забулося.</p></li>
+      <li><img src="../img/tym/pepa-z-depa.webp" width="480" height="480" loading="lazy" alt=""><h3>Pepa z Depa</h3><p class="job">Наглядач депо</p><p>Дбає про депо Hostivař і про те, щоб його ворота відчинялися й зачинялися в усіх однаково.</p></li>
+      <li><img src="../img/tym/lojza-zarivka.webp" width="480" height="480" loading="lazy" alt=""><h3>Lojza Zářivka</h3><p class="job">Ламповий технік</p><p>Засвітив лампи в тунелях і ліхтарики в руках гравців.</p></li>
+      <li><img src="../img/tym/kamil-lupa.webp" width="480" height="480" loading="lazy" alt=""><h3>Kamil Lupa</h3><p class="job">Детектив</p><p>Шукає причини помилок і вильотів і не любить іти з порожніми руками.</p></li>
+      <li><img src="../img/tym/vera-mapova.webp" width="480" height="480" loading="lazy" alt=""><h3>Věra Mapová</h3><p class="job">Картографиня</p><p>Малює карту метро на панелі, колії та положення поїздів.</p></li>
+      <li><img src="../img/tym/mila-blesk.webp" width="480" height="480" loading="lazy" alt=""><h3>Míla Blesk</h3><p class="job">Фотограф</p><p>Знімає кадри з гри для сайту.</p></li>
+      <li><img src="../img/tym/standa-klicka.webp" width="480" height="480" loading="lazy" alt=""><h3>Standa Klička</h3><p class="job">Стартер</p><p>Зробив вікно керування, з якого SDK запускається й вимикається.</p></li>
+      <li><img src="../img/tym/tonda-tachometr.webp" width="480" height="480" loading="lazy" alt=""><h3>Tonda Tachometr</h3><p class="job">Вимірювач швидкості</p><p>Стежить за швидкістю, дозволеною швидкістю та іншими даними з кабіни.</p></li>
+      <li><img src="../img/tym/honza-zeleny.webp" width="480" height="480" loading="lazy" alt=""><h3>Honza Zelený</h3><p class="job">Контролер</p><p>Відповідає за автоматичні тести й перевіряє ними нові версії.</p></li>
+      <li><img src="../img/tym/franta-od-vrat.webp" width="480" height="480" loading="lazy" alt=""><h3>Franta od Vrat</h3><p class="job">Вахтер</p><p>Пускає гравців у кімнати й стежить, хто адміністратор.</p></li>
+      <li><img src="../img/tym/helena-amplion.webp" width="480" height="480" loading="lazy" alt=""><h3>Helena Amplión</h3><p class="job">Дикторка</p><p>Оголошує, хто приїхав, хто приєднався і що відбувається на лінії.</p></li>
+      <li><img src="../img/tym/vojta-navod.webp" width="480" height="480" loading="lazy" alt=""><h3>Vojta Návod</h3><p class="job">Інструктор</p><p>Пише інструкції та зробив навчальне відео.</p></li>
+      <li><img src="../img/tym/zdenek-semafor.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdeněk Semafor</h3><p class="job">Сигналіст</p><p>Розуміється на світлофорах і зайнятих ділянках.</p></li>
+      <li><img src="../img/tym/ruda-klapka.webp" width="480" height="480" loading="lazy" alt=""><h3>Ruda Klapka</h3><p class="job">Оператор</p><p>Зняв і змонтував трейлер.</p></li>
+      <li><img src="../img/tym/bohous-cvak.webp" width="480" height="480" loading="lazy" alt=""><h3>Bohouš Cvak</h3><p class="job">Ревізор</p><p>Переглядає код і шукає в ньому помилки.</p></li>
+      <li><img src="../img/tym/iva-z-webu.webp" width="480" height="480" loading="lazy" alt=""><h3>Iva z Webu</h3><p class="job">Веброзробниця</p><p>Будує вебсторінки проєкту.</p></li>
+      <li><img src="../img/tym/blanka-z-nastupiste.webp" width="480" height="480" loading="lazy" alt=""><h3>Blanka z Nástupiště</h3><p class="job">Чергова по станції</p><p>Відповідає за станції, платформи й пасажирів.</p></li>
+      <li><img src="../img/tym/zdena-balickova.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdena Balíčková</h3><p class="job">Експедиторка</p><p>Пакує нові версії SDK і готує їх до завантаження.</p></li>
+      <li><img src="../img/tym/jirka-naraz.webp" width="480" height="480" loading="lazy" alt=""><h3>Jirka Náraz</h3><p class="job">Аварійний технік</p><p>Розбирає зіткнення поїздів і надзвичайні події.</p></li>
+      <li><img src="../img/tym/cestmir-prvni.webp" width="480" height="480" loading="lazy" alt=""><h3>Čestmír První</h3><p class="job">Першопроходець</p><p>Пам’ятає найпершу версію SDK.</p></li>
+      <li><img src="../img/tym/robert-xeon.webp" width="480" height="480" loading="lazy" alt=""><h3>Robert Xeon</h3><p class="job">Власник першого тестового комп’ютера</p><p>Позичає свій комп’ютер для перевірок у грі та для зйомок.</p></li>
+      <li><img src="../img/tym/jitka-testova.webp" width="480" height="480" loading="lazy" alt=""><h3>Jitka Testová</h3><p class="job">Власниця другого тестового комп’ютера</p><p>Під’єднується зі свого комп’ютера, щоб мультиплеєр можна було перевірити вдвох.</p></li>
+      <li><img src="../img/tym/lubos-jizda.webp" width="480" height="480" loading="lazy" alt=""><h3>Luboš Jízda</h3><p class="job">Випробувальний машиніст</p><p>Терпляче з’ясовував, чому SDK не завантажується в грі.</p></li>
+      <li><img src="../img/tym/milan-partak.webp" width="480" height="480" loading="lazy" alt=""><h3>Milan Parťák</h3><p class="job">Попутник</p><p>У мультиплеєр найбільше любить ходити вдвох.</p></li>
+      <li><img src="../img/tym/radim-expres.webp" width="480" height="480" loading="lazy" alt=""><h3>Radim Expres</h3><p class="job">Машиніст експреса</p><p>Завжди хоче наперед знати наступну дозволену швидкість.</p></li>
+      <li><img src="../img/tym/ruzena-spoustova.webp" width="480" height="480" loading="lazy" alt=""><h3>Růžena Spoušťová</h3><p class="job">Фотографиня</p><p>Розставила всіх перед депо й натиснула на спуск.</p></li>
+      <li><img src="../img/tym/karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Karel</h3><p class="job">Тестовий машиніст</p><p>Перевіряв ніки гравців і грав адміністратора кімнати.</p></li>
+      <li><img src="../img/tym/bara.webp" width="480" height="480" loading="lazy" alt=""><h3>Bára</h3><p class="job">Тестова машиністка</p><p>Перевіряє прихід, вихід і передавання ролі адміністратора.</p></li>
+      <li><img src="../img/tym/metrak-karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák Karel</h3><p class="job">Тестовий машиніст</p><p>Знімався в трейлері й на знімку з депо стоїть перед поїздом.</p></li>
+      <li><img src="../img/tym/jarda-80.webp" width="480" height="480" loading="lazy" alt=""><h3>Jarda_80</h3><p class="job">Тестовий машиніст</p><p>Його поїзд до станції Skalka знайдеш на знімках із депо та тунелю.</p></li>
+      <li><img src="../img/tym/adam.webp" width="480" height="480" loading="lazy" alt=""><h3>Adam</h3><p class="job">Тестовий машиніст</p><p>З Bára та Cyril перевіряє зіткнення поїздів і повідомлення про них.</p></li>
+      <li><img src="../img/tym/cyril.webp" width="480" height="480" loading="lazy" alt=""><h3>Cyril</h3><p class="job">Тестовий машиніст</p><p>Третій у компанії з Adam і Bára. На перевірках заслужив втручання АРС.</p></li>
+      <li><img src="../img/tym/dan.webp" width="480" height="480" loading="lazy" alt=""><h3>Dan</h3><p class="job">Тестовий машиніст</p><p>На перевірках розбивав поїзд, щоб цього не довелося робити іншим.</p></li>
+      <li><img src="../img/tym/eva.webp" width="480" height="480" loading="lazy" alt=""><h3>Eva</h3><p class="job">Тестова машиністка</p><p>Під час перевірок стала адміністраторкою кімнати.</p></li>
+      <li><img src="../img/tym/zofie.webp" width="480" height="480" loading="lazy" alt=""><h3>Žofie</h3><p class="job">Тестова машиністка</p><p>Стежить, щоб SDK не сплутав Žofie із Zofie без гачека.</p></li>
+      <li><img src="../img/tym/vlakmistr-oto.webp" width="480" height="480" loading="lazy" alt=""><h3>Vlakmistr Oto</h3><p class="job">Тестовий машиніст</p><p>Головний герой трейлера.</p></li>
+      <li><img src="../img/tym/strojvudce-vasek.webp" width="480" height="480" loading="lazy" alt=""><h3>Strojvůdce Vašek</h3><p class="job">Тестовий машиніст</p><p>Під час зйомок трейлера їздив по карті на панелі.</p></li>
+      <li><img src="../img/tym/zlutoucky-kun.webp" width="480" height="480" loading="lazy" alt=""><h3>Žluťoučký Kůň</h3><p class="job">Тестовий машиніст</p><p>Перевіряє діакритику. У власному імені шість літер із гачеком, акутом чи кружечком.</p></li>
+      <li><img src="../img/tym/divak.webp" width="480" height="480" loading="lazy" alt=""><h3>Divák</h3><p class="job">Тестовий машиніст</p><p>На перевірках дивиться, що видно іншим гравцям.</p></li>
+      <li><img src="../img/tym/kolega.webp" width="480" height="480" loading="lazy" alt=""><h3>Kolega</h3><p class="job">Тестовий машиніст</p><p>На перевірках грає другого в парі.</p></li>
+      <li><img src="../img/tym/dispecerpetr.webp" width="480" height="480" loading="lazy" alt=""><h3>DispečerPetr</h3><p class="job">Тестовий машиніст</p><p>Написав нік разом, зате з двома великими літерами.</p></li>
+      <li><img src="../img/tym/metro81.webp" width="480" height="480" loading="lazy" alt=""><h3>Metro81</h3><p class="job">Тестовий машиніст</p><p>У ніку є число, пов’язане з метро.</p></li>
+      <li><img src="../img/tym/metrak.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák</h3><p class="job">Тестовий машиніст</p><p>Тезко Metrák Karel, тільки без Karel.</p></li>
+      <li><img src="../img/tym/tunel-rat.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel_Rat</h3><p class="job">Тестовий машиніст</p><p>Не любить пробілів, тому в ніку підкреслення.</p></li>
+      <li><img src="../img/tym/tunel99.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel99</h3><p class="job">Тестовий машиніст</p><p>У ніку тунель і дві дев’ятки.</p></li>
+      <li><img src="../img/tym/rizek.webp" width="480" height="480" loading="lazy" alt=""><h3>Řízek</h3><p class="job">Тестовий машиніст</p><p>Ім’я коротке, а в ньому дві літери з діакритикою.</p></li>
+      <li><img src="../img/tym/demo-strojvedouci.webp" width="480" height="480" loading="lazy" alt=""><h3>Demo strojvedoucí</h3><p class="job">Тестовий машиніст</p><p>У демонстраційному режимі їздить на панелі другим гравцем.</p></li>
+      <li><img src="../img/tym/hostibar.webp" width="480" height="480" loading="lazy" alt=""><h3>Hóstibař</h3><p class="job">Машиніст</p><p>Форма завжди охайна, і нікуди не поспішає.</p></li>
+      <li><img src="../img/tym/jara-s-kytarou.webp" width="480" height="480" loading="lazy" alt=""><h3>Jára s Kytarou</h3><p class="job">Гітарист</p><p>На груповому фото єдиний сидить на стільці. З гітарою навпочіпки незручно.</p></li>
+      <li><img src="../img/tym/beda-delobuch.webp" width="480" height="480" loading="lazy" alt=""><h3>Béďa Dělobuch</h3><p class="job">Піротехнічний гурток</p><p>На груповому фото сидить навпочіпки скраю ліворуч у світлому піджаку.</p></li>
+      <li><img src="../img/tym/rosta-rozbuska.webp" width="480" height="480" loading="lazy" alt=""><h3>Rosťa Rozbuška</h3><p class="job">Піротехнічний гурток</p><p>Носить темну куртку й зберігає спокій.</p></li>
+      <li><img src="../img/tym/zbynek-zapalka.webp" width="480" height="480" loading="lazy" alt=""><h3>Zbyněk Zápalka</h3><p class="job">Піротехнічний гурток</p><p>На груповому фото сидить навпочіпки в першому ряду й махає.</p></li>
+      <li><img src="../img/tym/olda-sprej.webp" width="480" height="480" loading="lazy" alt=""><h3>Olda Sprej</h3><p class="job">Змішувач фарб</p><p>Фарби змішує старанно, а форма при цьому завжди чиста.</p></li>
+      <li><img src="../img/tym/ivos-kybl.webp" width="480" height="480" loading="lazy" alt=""><h3>Ivoš Kýbl</h3><p class="job">Змішувач фарб</p><p>З Olda Sprej утворює злагоджену пару.</p></li>
+      <li><img src="../img/tym/hrib.webp" width="480" height="480" loading="lazy" alt=""><h3>Hřib</h3><p class="job">Тестовий машиніст</p><p>На груповому фото стоїть в останньому ряду й махає.</p></li>
+      <li><img src="../img/tym/pyrotechnik.webp" width="480" height="480" loading="lazy" alt=""><h3>Pyrotechnik</h3><p class="job">Тестовий машиніст</p><p>На груповому фото рука піднята найвище.</p></li>
+      <li><img src="../img/tym/malir.webp" width="480" height="480" loading="lazy" alt=""><h3>Malíř</h3><p class="job">Тестовий машиніст</p><p>На груповому фото впізнаєш за візерунчастим светром.</p></li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="bezpecnost">
+    <h2>Звіт про охорону праці</h2>
+    <p class="intro">SDK розробляє ціла команда і в грі при цьому дечого зазнала. Ось офіційний перелік виробничих травм до версії 0.3.260. Під час розробки жодна людина не постраждала.</p>
+    <div class="facts">
+      <div>
+        <h3>Загиблих: 0</h3>
+        <p>Над проєктом працюють 58 членів команди, і всі живі. Декотрі сплять у коридорі депо.</p>
+      </div>
+      <div>
+        <h3>Ламповий технік</h3>
+        <p>Вимірював положення ламп у цілковитій темряві. Світ навколо нього кілька разів завалювався, двічі з його вини. На покарання він 20 разів завантажив карту й 57 разів клацнув світлом. Кажуть, досі здригається від клацання вимикача.</p>
+      </div>
+      <div>
+        <h3>Комірник</h3>
+        <p>Переглянув усі 1130 моделей у грі й з’ясував, що банки серед них немає.</p>
+      </div>
+      <div>
+        <h3>Оператор трейлерів</h3>
+        <p>Повернувся в меню, і весь його всесвіт закінчився повідомленням «fatal error».</p>
+      </div>
+      <div>
+        <h3>Змодельований гравець</h3>
+        <p>Зламане зап’ястя, пальці крізь банку й усе життя шульга, доки ніхто не помітив. Тим часом за командою світив колезі в обличчя.</p>
+      </div>
+      <div>
+        <h3>Уся бригада</h3>
+        <p>Довго їздила в поїзді, що висів на 15 сантиметрів над рейками. З версії 0.2.53 колеса стоять на рейках.</p>
+      </div>
+      <div>
+        <h3>Пасажир</h3>
+        <p>У машиніста зник зв’язок, поїзд пропав, і пасажир упав на колію. Коли машиніст повернувся, пасажир застряг у підлозі вагона. У версії 0.2.73 виправлено.</p>
+      </div>
+      <div>
+        <h3>Поїзд без машиніста</h3>
+        <p>Скористався хвилиною без нагляду, покотився з пагорба й розігнався до 25 км/год. Потім машиніст його загальмував.</p>
+      </div>
+      <div>
+        <h3>Гітарист</h3>
+        <p>На репетиції групового фото провалився крізь землю. На цій кінцевій тепер воліє сидіти на стільці.</p>
+      </div>
+      <div>
+        <h3>Піротехнічний гурток</h3>
+        <p>У Béďa Dělobuch на репетиції очі вилізли з орбіт. Уже на місці й дивляться в об’єктив разом з усім гуртком.</p>
+      </div>
+      <div>
+        <h3>Двійники</h3>
+        <p>Деякі учасники перед зйомкою стояли двічі на одному місці. Самі не помітили, помітив лише KRtekTM.</p>
+      </div>
+      <div>
+        <h3>Автоспуск</h3>
+        <p>Під час зйомки портретів одного разу вилетіла вся гра. Зрештою всі портрети вдалися.</p>
+      </div>
+      <div>
+        <h3>Натовп на Dejvická</h3>
+        <p>В одному місці платформи зібрався 41 пасажир, і ніхто не хотів поступитися. З версії 0.2.99 вони вміють розходитися.</p>
+      </div>
+      <div>
+        <h3>Машиніст у другій кабіні</h3>
+        <p>Обмеження АРС були вимкнені, а поїзд усе одно гальмували й забирали досвід. Їх пам’ятала щойно покинута кабіна.</p>
+      </div>
+      <div>
+        <h3>Машиніст на колії</h3>
+        <p>Платформа заввишки 140 сантиметрів, а стрибав він лише на 90. З версії 0.2.98 вибирається сам.</p>
+      </div>
+      <div>
+        <h3>Сигнальник гудка</h3>
+        <p>Гудів щосили, а інший гравець не чув нічого. Гудок узагалі не передавався. Тепер він лунає вперед на сотні метрів.</p>
+      </div>
+      <div>
+        <h3>Чужий поїзд</h3>
+        <p>Смикався й докочувався, бо кожен його вагон зчитувався в іншу мить.</p>
+      </div>
+      <div>
+        <h3>Вагони, на які ніхто не дивився</h3>
+        <p>Машиніст сидів у кабіні, а в іншого гравця його вагони майже перестали рухатися. Тепер їх положення обчислюється за візками.</p>
+      </div>
+      <div>
+        <h3>Телепорт</h3>
+        <p>Профспілка визнає його для машиністів лише як замінний транспорт на час закриття ділянки. У нього немає розкладу, він не гуде, і ніхто в ньому не скаже «посадку та висадку закінчено». Агентам не подобається, що він веде тільки до найближчої станції, та й то лише коли зникає поїзд. На побачення на Dejvická з ним напевно не потрапиш. Диспетчерська переказує: «Припиніть телепортуватися та їдьте за видимістю. Кінець зв’язку».</p>
+      </div>
+    </div>
+    <p class="small after">З 24 грудня 2026 року в історії проєкту побільшало на 391 змін, а за роботою команди стежать понад 1100 автоматичних тестів. Поки що повідомлено про один провал крізь ігровий світ, див. гітариста. Профспілка й далі вимагає лише освітлених тунелів.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Неофіційний проєкт спільноти. Він не пов’язаний з розробником чи видавцем гри Back in Service і не схвалений ними.</p>
+    <p>Карта: © <a href="https://www.openstreetmap.org/copyright">учасники OpenStreetMap</a>, ODbL 1.0 (Metroteca). Вигляд збоку 81-71: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.</p>
+    <p><a href="https://github.com/KRtekTM/BackInServiceSDK">Вихідний код і документація на GitHub</a> · <a href="https://github.com/KRtekTM/BackInServiceSDK/issues">Повідомити про проблему</a></p>
+  </div>
+</footer>
+<button class="to-top" type="button" aria-label="Догори" title="Догори">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>
+</button>
+
+<script>
+  // Without an answer from GitHub the links lead to the page of the newest release.
+  async function showRelease() {
+    const response = await fetch("https://api.github.com/repos/KRtekTM/BackInServiceSDK/releases?per_page=100");
+    if (!response.ok) return;
+    const zips = release => release.assets.filter(asset => asset.name.endsWith(".zip"));
+    const count = release => zips(release).reduce((sum, asset) => sum + asset.download_count, 0);
+    const releases = (await response.json()).filter(release => !release.draft);
+    const newest = releases.find(release => !release.prerelease && zips(release).length);
+    if (!newest) return;
+    document.querySelectorAll("[data-download]").forEach(link => { link.href = zips(newest)[0].browser_download_url; });
+    const total = releases.reduce((sum, release) => sum + count(release), 0);
+    const line = document.getElementById("downloads");
+    line.textContent = `Версія ${newest.tag_name.replace(/^v/, "")}. Завантажень цієї версії: ${count(newest).toLocaleString("uk-UA")}, усього завантажень: ${total.toLocaleString("uk-UA")}.`;
+    line.hidden = false;
+  }
+  showRelease().catch(() => {});
+
+  const team = document.querySelector(".team"), teamNav = document.querySelector(".team-nav");
+  const steps = teamNav.querySelectorAll("[data-step]"), showAll = teamNav.querySelector("[data-all]");
+  const syncSteps = () => {
+    steps[0].disabled = team.scrollLeft < 5;
+    steps[1].disabled = team.scrollLeft + team.clientWidth > team.scrollWidth - 5;
+  };
+  steps.forEach(button => button.addEventListener("click", () => {
+    const card = team.firstElementChild.getBoundingClientRect().width + 20;
+    const page = Math.max(1, Math.floor((team.clientWidth + 20) / card));
+    team.scrollBy({ left: button.dataset.step * page * card, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }));
+  showAll.addEventListener("click", () => {
+    const all = team.classList.toggle("all");
+    steps.forEach(button => { button.hidden = all; });
+    showAll.textContent = all ? "Показати в ряд" : "Показати всіх";
+    showAll.setAttribute("aria-expanded", all);
+    syncSteps();
+  });
+  team.addEventListener("scroll", syncSteps, { passive: true });
+  addEventListener("resize", syncSteps);
+  teamNav.hidden = false;
+  syncSteps();
+
+  const toTop = document.querySelector(".to-top");
+  const showToTop = () => toTop.classList.toggle("on", scrollY > 400);
+  addEventListener("scroll", showToTop, { passive: true });
+  toTop.addEventListener("click", () => scrollTo({ top: 0 }));
+  showToTop();
+  document.querySelectorAll(".cmd button").forEach(button => {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.parentElement.querySelector("code").textContent);
+        button.textContent = "Скопійовано";
+      } catch {
+        button.textContent = "Не вдалося скопіювати";
+      }
+      setTimeout(() => { button.textContent = "Копіювати"; }, 2000);
+    });
+  });
+</script>
+</body>
+</html>

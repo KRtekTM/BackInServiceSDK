@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Back in Service Community-Erweiterung &amp; SDK</title>
+<meta name="description" content="Back in Service Community-Erweiterung &amp; SDK: ein inoffizielles Projekt zum Spiel Back in Service. Es bringt Multiplayer über Steam oder einen eigenen Server, Live-Zugdaten, eine Karte der Prager Metro im Browser und JSON-Daten für eigene Hardware.">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://krtektm.github.io/BackInServiceSDK/de/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="de_DE">
+<meta property="og:title" content="Back in Service Community-Erweiterung &amp; SDK">
+<meta property="og:description" content="Back in Service Community-Erweiterung &amp; SDK. Multiplayer über Steam direkt aus dem Spielmenü und Live-Daten aus dem Führerstand.">
+<meta property="og:url" content="https://krtektm.github.io/BackInServiceSDK/de/">
+<meta property="og:image" content="https://krtektm.github.io/BackInServiceSDK/img/og.jpg">
+<link rel="icon" type="image/png" href="../img/icon.png">
+<style>
+  :root {
+    --bg: #f3f5f1; --surface: #fff; --line: #d3d9cd; --text: #171c15; --muted: #566050;
+    --accent: #3b741d; --on-accent: #fff; --rail: #75ac40; --code: #e8ece3;
+    --display: Bahnschrift, "DIN Alternate", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111410; --surface: #1a1e18; --line: #30372c; --text: #ecf0e8; --muted: #a2ad9b;
+      --accent: #8cc653; --on-accent: #12180d; --code: #1f241c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 var(--body); overflow-x: hidden; }
+  .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  :focus-visible { outline: 3px solid var(--rail); outline-offset: 3px; border-radius: 4px; }
+  img { display: block; max-width: 100%; height: auto; }
+  h1, h2, h3 { font-family: var(--display); line-height: 1.12; text-wrap: balance; margin: 0; }
+  h1 { font-size: clamp(2.3rem, 6vw, 4.1rem); font-weight: 700; letter-spacing: -.015em; }
+  h2 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 700; }
+  h3 { font-size: 1.2rem; font-weight: 600; }
+  p { margin: 0; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--code); padding: .12em .36em; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 18px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; font: 600 1.05rem var(--display); color: var(--text); text-decoration: none; white-space: nowrap; }
+  .top nav { display: flex; flex-wrap: wrap; gap: 0 22px; }
+  .top nav a { color: var(--muted); text-decoration: none; padding: 6px 0; white-space: nowrap; }
+  .top nav a:hover { color: var(--text); text-decoration: underline; }
+
+  .hero { padding: 60px 0 44px; }
+  .hero p.lead { font-size: 1.2rem; color: var(--muted); margin-top: 20px; max-width: 58ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; margin-bottom: 18px; }
+  .btn { display: inline-block; padding: 12px 20px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+  .btn:hover { border-color: var(--accent); }
+  .btn.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.main:hover { filter: brightness(1.08); }
+  .small { font-size: .93rem; color: var(--muted); }
+  .hero .small { margin-top: 6px; }
+  .after { margin-top: 32px; }
+  .team-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 48px 0 18px; }
+  .team-head h3 { margin: 0; }
+  .team-nav { display: flex; gap: 8px; }
+  .team-nav[hidden], .team-nav [hidden] { display: none; }
+  .team-nav :disabled { opacity: .4; cursor: default; }
+  .team-nav .btn { font: inherit; font-weight: 600; padding: 8px 16px; cursor: pointer; }
+  .team { list-style: none; margin: 0; padding: 0 0 14px; display: grid; grid-auto-flow: column; grid-auto-columns: min(260px, 72vw); gap: 20px; overflow-x: auto; scroll-snap-type: x proximity; }
+  .team.all { grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); overflow: visible; }
+  .team li { scroll-snap-align: start; margin: 0; padding: 0; }
+  .team img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+  .team h3 { margin: 12px 0 0; }
+  .team p { margin: 4px 0 0; color: var(--muted); font-size: .93rem; }
+  .team .job { color: var(--text); }
+
+  /* Souprava 81-71 přijíždí po kolejnici v barvě linky A. */
+  .track { border-bottom: 6px solid var(--rail); overflow: hidden; }
+  .track img { width: max(100%, 1100px); max-width: none; animation: arrive 1.8s cubic-bezier(.12,.75,.25,1) both; }
+  @keyframes arrive { from { transform: translateX(-100%); } }
+
+  figure { margin: 0; }
+  figure img { border-radius: 10px; border: 1px solid var(--line); }
+  figcaption { font-style: italic; margin-top: 10px; font-size: .85rem; color: var(--muted); }
+  .shot { padding-top: 40px; }
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 32px 24px; margin-top: 56px; }
+  .gallery .wide { grid-column: 1 / -1; }
+  .shot iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 10px; }
+  .gallery img { width: 100%; }
+  .swap div { display: grid; gap: 12px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .swap img { grid-area: 1 / 1; }
+    .swap img + img { animation: lights 10s ease-in-out infinite; }
+  }
+  @keyframes lights { 0%, 30% { opacity: 0; } 45%, 85% { opacity: 1; } 100% { opacity: 0; } }
+
+  section { padding-top: 96px; }
+  .intro { color: var(--muted); margin-top: 14px; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 40px; }
+  .facts p { margin-top: 8px; color: var(--muted); }
+
+  .split { display: grid; grid-template-columns: 5fr 6fr; gap: 48px; align-items: center; }
+  .split.top-align { align-items: start; }
+  .split > * { min-width: 0; }
+  .split p + p, .split p + ul, .split ul + p { margin-top: 14px; }
+  .split h2 + p { margin-top: 16px; }
+  ul { margin: 0; padding-left: 1.15em; }
+  li + li { margin-top: 6px; }
+  li::marker { color: var(--accent); }
+
+  .steps { list-style: none; padding: 0; margin: 40px 0 0; }
+  .steps h3 code { padding-inline: 0; }
+  .steps li { position: relative; margin: 0; padding: 0 0 34px 52px; }
+  .steps li::before { content: ""; position: absolute; left: 11px; top: 14px; bottom: -14px; width: 6px; background: var(--rail); }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps li:last-child::before { display: none; }
+  .steps li::after { content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--bg); border: 5px solid var(--rail); }
+  .steps p { margin-top: 6px; color: var(--muted); }
+
+  pre { margin: 0; background: #151914; color: #e3eadd; border: 1px solid #30372c; border-radius: 10px; padding: 18px 20px; overflow-x: auto; font: .88rem/1.6 var(--mono); }
+  pre code { background: none; padding: 0; font: inherit; overflow-wrap: normal; }
+  pre .k { color: #9fd06c; }
+  .cmd { position: relative; margin-top: 18px; }
+  .cmd button { position: absolute; top: 9px; right: 9px; font: 600 .82rem var(--body); color: #e3eadd; background: #2a3126; border: 1px solid #445040; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  .cmd button:hover { background: #364030; }
+  .cmd pre { padding-top: 52px; }
+
+  .scroll { overflow-x: auto; margin-top: 24px; }
+  table { border-collapse: collapse; width: 100%; font-size: .97rem; }
+  th, td { text-align: left; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td code { white-space: nowrap; }
+  th { font-family: var(--display); font-weight: 600; color: var(--muted); }
+
+  details { border-bottom: 1px solid var(--line); }
+  details:first-of-type { margin-top: 28px; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 16px 0; font: 600 1.08rem var(--display); }
+  details p { padding-bottom: 18px; color: var(--muted); }
+
+  footer { margin-top: 110px; border-top: 1px solid var(--line); padding: 32px 0 48px; font-size: .93rem; color: var(--muted); }
+  footer p + p { margin-top: 8px; }
+
+  @media (max-width: 820px) {
+    .top nav a:not(.keep) { display: none; }
+    .hero { padding-top: 32px; }
+    section { padding-top: 72px; }
+    .facts, .split, .gallery { grid-template-columns: 1fr; gap: 28px; }
+  }
+  .to-top {
+    position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 5;
+    display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 10px rgb(0 0 0 / .3); cursor: pointer;
+    opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s;
+  }
+  .to-top.on { opacity: 1; visibility: visible; }
+  .to-top:focus-visible { border-radius: 50%; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .track img { animation: none; }
+  }
+  .lang { display: flex; gap: 10px; font-size: .85rem; }
+  .lang a { color: var(--muted); text-decoration: none; }
+  .lang a[aria-current] { color: var(--text); font-weight: 600; }
+  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
+</style>
+<link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
+<link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
+<link rel="alternate" hreflang="de" href="https://krtektm.github.io/BackInServiceSDK/de/">
+<link rel="alternate" hreflang="ru" href="https://krtektm.github.io/BackInServiceSDK/ru/">
+<link rel="alternate" hreflang="uk" href="https://krtektm.github.io/BackInServiceSDK/uk/">
+</head>
+<body>
+<header class="wrap top">
+  <a class="brand" href="#"><img src="../img/icon.png" width="36" height="36" alt="">Back in Service SDK</a>
+  <nav aria-label="Hauptnavigation">
+    <a href="#multiplayer">Multiplayer</a>
+    <a href="#telemetrie">Telemetrie</a>
+    <a href="#hardware">Hardware</a>
+    <a href="#zacit">Erste Schritte</a>
+    <a href="#tym">Team</a>
+    <a class="keep" href="https://github.com/KRtekTM/BackInServiceSDK">GitHub</a>
+  </nav>
+  <div class="lang"><a href="../" lang="cs" hreflang="cs">CS</a><a href="../en/" lang="en" hreflang="en">EN</a><a href="../de/" lang="de" hreflang="de" aria-current="page">DE</a><a href="../ru/" lang="ru" hreflang="ru">RU</a><a href="../uk/" lang="uk" hreflang="uk">UK</a></div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>Back in Service Community-Erweiterung &amp; SDK</h1>
+    <p class="lead">Multiplayer und Live-Telemetrie für Back in Service. Du wählst einen Raum direkt im Spielmenü, triffst auf der Strecke die Züge anderer Spieler und siehst Geschwindigkeit, Türen und Position deines Zuges im Browser oder auf deinem eigenen Steuerpult.</p>
+    <div class="actions">
+      <a class="btn main" data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">SDK herunterladen</a>
+      <a class="btn" href="#zacit">Erste Schritte</a>
+    </div>
+    <p class="small" id="downloads" hidden></p>
+    <p class="small">Läuft unter Windows mit der Steam-Version des Spiels, Build 25714832. Es ist ein inoffizielles Projekt ohne Verbindung zum Entwickler oder Publisher des Spiels.</p>
+    <p class="small">Das gesamte SDK wurde mit KI programmiert und spricht fünf Sprachen.</p>
+  </div>
+
+  <div class="track"><img src="../img/81-71.svg" width="3195" height="88" alt="Seitenansicht eines fünfteiligen Metrozuges 81-71"></div>
+
+  <section class="wrap" id="multiplayer">
+    <h2>Fahre gemeinsam mit anderen Spielern U-Bahn</h2>
+    <p class="intro">Das SDK fügt dem Spiel einen Multiplayer hinzu. Jeder fährt seinen eigenen Zug in seinem eigenen Spiel und sieht die anderen auf der Strecke, in den Stationen und auf der Karte im Browser. Am einfachsten wählst du einen Raum direkt im Spielmenü und verbindest dich über Steam. Wer möchte, kann weiterhin einen eigenen Server starten, ein sogenanntes Relay. Wer es startet, heißt Host.</p>
+    <p class="intro">Wo unten steht, dass der Host etwas einstellt, gilt das für das eigene Relay. In einem Steam-Raum werden die Regeln beim Erstellen festgelegt und ändern sich während des Spiels nicht.</p>
+    <figure class="shot">
+      <iframe src="https://www.youtube-nocookie.com/embed/ZkrEUpM12Jg" title="Trailer zum Back in Service SDK" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Der Trailer und die Multiplayer-Bilder stammen direkt aus dem Spiel, die anderen Spieler darin sind simuliert. Musik: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
+    </figure>
+    <div class="facts">
+      <div>
+        <h3>Räume direkt im Spielmenü</h3>
+        <p>Wähle im Hauptmenü <b>Start multiplayer</b>, dann einen Raum und einen Startort. Die anderen sehen dich unter deinem Steam-Namen. Am Router musst du nichts einstellen.</p>
+      </div>
+      <div>
+        <h3>Feste Räume</h3>
+        <p>Du kannst immer aus den Räumen Regelbetrieb, Ruhige Schicht, Harter Aufprall - Vorsicht vor KI-Zügen! und Freie Strecke wählen. Sie unterscheiden sich in den Regeln, etwa bei Zugkollisionen, computergesteuerten Zügen oder ARS-Limits.</p>
+      </div>
+      <div>
+        <h3>Eigener Raum</h3>
+        <p>Erstelle einen Raum mit eigenem Namen, Spielerzahl und auf Wunsch mit Passwort. Jede Regel schaltest du einzeln ein oder aus. In der Liste steht dein Spitzname beim Raum. Ein Raum mit Passwort ist in der Liste als gesperrt gekennzeichnet, auch dein eigener.</p>
+      </div>
+      <div>
+        <h3>Geräusche fremder Züge</h3>
+        <p>Du hörst die Züge der anderen: Motor, Türen, abgelassene Luft beim Anfahren, das Rattern über Weichen und das Signalhorn. Das Horn trägt vor allem nach vorn, hinter dem Zug klingt es gedämpft.</p>
+      </div>
+      <div>
+        <h3>Ansagen in deiner Sprache</h3>
+        <p>Die Ansagen im Zug eines anderen Spielers hörst du im Wagen und daneben auf dem Bahnsteig, und zwar in der Sprache deines eigenen Spiels.</p>
+      </div>
+      <div>
+        <h3>SDK im Spielmenü</h3>
+        <p>Im Hauptmenü des Spiels findest du den Eintrag <b>Community-Erweiterung &amp; SDK</b>. Von dort bedienst und aktualisierst du das SDK, und das Spiel startest du ganz normal über Steam.</p>
+      </div>
+      <div>
+        <h3>Fünf Sprachen</h3>
+        <p>Das SDK spricht Tschechisch, Englisch, Deutsch, Russisch und Ukrainisch. Die Übersetzungen sind maschinell, die gesprochenen Meldungen des SDK bleiben tschechisch.</p>
+      </div>
+      <div>
+        <h3>Originalgetreue Züge</h3>
+        <p>Die Züge anderer Spieler haben dieselben Modelle wie die Züge im Spiel. Lichter, Türen, Fahrtziel, Umlaufnummer und Wagennummer entsprechen dem, was der Spieler in seinem Spiel hat.</p>
+      </div>
+      <div>
+        <h3>Spieler als Figuren</h3>
+        <p>Andere Spieler siehst du als Fahrer in Uniform, die gehen, laufen, sitzen oder im Führerstand fahren. Ihre Namen sind bis 400 Meter sichtbar und dürfen tschechische Sonderzeichen enthalten.</p>
+      </div>
+      <div>
+        <h3>Fahrgäste in den Zügen</h3>
+        <p>Im Zug eines anderen Spielers sitzen und stehen dieselben Fahrgäste, die er sieht. In den Stationen steigen sie ein und aus.</p>
+      </div>
+      <div>
+        <h3>Fahrgäste in den Stationen</h3>
+        <p>Alle Spieler sehen in einer Station dieselben Menschen an denselben Stellen, höchstens 50 gleichzeitig. Das funktioniert, wenn der Host die computergesteuerten Züge ausschaltet. Ankommende verteilen sich über den ganzen Bahnsteig. Der Host kann die gemeinsamen Fahrgäste auch ausschalten.</p>
+      </div>
+      <div>
+        <h3>Taschenlampe</h3>
+        <p>Wenn ein anderer Spieler leuchtet, siehst du die Lampe in seiner Hand und ihr Licht in der Umgebung, samt Flackern. Sie ist bis 250 Meter sichtbar.</p>
+      </div>
+      <div>
+        <h3>Ducken und Springen</h3>
+        <p>Hältst du beim Gehen die linke Strg-Taste, duckt sich die Figur und kommt auch durch niedrige Stellen. Fällst du ins Gleisbett, stell dich mit Blick zur Bahnsteigkante und spring wieder hoch.</p>
+      </div>
+      <div>
+        <h3>Mitfahren</h3>
+        <p>Wenn Zugkollisionen eingeschaltet sind, kannst du durch die offenen Türen in den Zug eines anderen Spielers einsteigen und mitfahren. Die anderen sehen dich im Wagen genau dort, wo du bist. Verlässt der Fahrer den Raum, verschwindet sein Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden. Du befindest dich dann in der nächsten Station.</p>
+      </div>
+      <div>
+        <h3>Eine gemeinsame Welt</h3>
+        <p>Alle Spieler haben dieselbe Spielzeit und dieselben gesperrten Stationen. Die Signale reagieren auf die Züge aller. Öffnet oder schließt jemand ein Tor, eine Tür, eine Schranke oder ein Drucktor, ändert es sich bei allen. Wer später dazukommt, sieht sofort denselben Zustand.</p>
+      </div>
+      <div>
+        <h3>Deinen Zug holst du im Depot</h3>
+        <p>Jeder betritt einen Raum ohne Zug und holt sich einen zu Fuß im Depot. Das gilt auch, wenn du allein im Raum bist. Wenn du den Raum verlässt, verlierst du deinen Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden.</p>
+      </div>
+      <div>
+        <h3>Betrieb nach Metro-Regeln</h3>
+        <p>Das SDK beginnt, sich an die Regeln des echten Prager Metrobetriebs zu halten. In einem Raum bekommt immer nur ein Zug eine Fahrstraße auf ein Gleis. Bisher gilt das im Depot Hostivař, an der Dejvická und in den Wendeanlagen bei den Stationen Náměstí Míru, Želivského, Strašnická und Skalka. Ist das Gleis besetzt, zeigt das Signal „Halt“, und der Fahrdienstleiter sagt dir, dass du warten sollst. Streckensignale schließen vor einem wendenden Zug und öffnen danach wieder. Direkt vor einem fahrenden Zug schließt kein Signal. Vor einem Signal, das das SDK auf „Halt“ hält, leuchtet „Halt erwarten“ wie im Originalspiel. Signale und die Abfolge der Fahrstraßen im Depot und in den Wendeanlagen funktionieren auch, nachdem der Verwalter gegangen oder ausgefallen ist.</p>
+      </div>
+      <div>
+        <h3>Wahl des Startorts</h3>
+        <p>Die Startorte stehen in der Reihenfolge, in der sie an der Strecke liegen. Den eigenen Eintrag Dejvická gibt es nicht mehr, Obr. Dejvická bleibt.</p>
+      </div>
+      <div>
+          <h3>In Vorbereitung: die Leitstelle</h3>
+          <p>Eines Tages setzt du dich, statt einen Zug zu fahren, ans Pult der Leitstelle und regelst den Betrieb auf der Linie A. Vorerst ist die Leitstelle in der Wahl des Startorts gesperrt und mit „im Bau“ gekennzeichnet.</p>
+      </div>
+      <div>
+        <h3>Raumverwalter</h3>
+        <p>Wer sich als Erster verbindet, wird Verwalter. Er stellt Spielzeit und besondere Ereignisse ein. Geht er, übernimmt ein anderer Spieler und die Spielzeit läuft weiter.</p>
+      </div>
+      <div>
+        <h3>Meldungen direkt im Spiel</h3>
+        <p>Das Spiel meldet, wer beigetreten ist, wessen Züge zusammengestoßen sind oder bei wem die Zugsicherung ARS eingegriffen hat. Der Host wählt, welche Meldungen gesendet werden.</p>
+      </div>
+      <div>
+        <h3>Chat über Funk</h3>
+        <p>Schau im Führerstand auf das Funkgerät, drücke Enter und wähle eine vorbereitete Nachricht oder schreibe eine eigene. Alle im Raum sehen den Text, ein kurzer Piepton leitet die Nachricht ein und beendet sie. Vorbereitete Nachrichten werden auch gesprochen und kommen direkt aus dem Funkgerät. Im Menü siehst du die Spielzeit der letzten Nachrichten. Der Host kann den Chat ausschalten.</p>
+      </div>
+      <div>
+        <h3>Handfunkgerät</h3>
+        <p>Du kaufst es für 500 CZK bei der Verkäuferin in der Halle der Station Dejvická. Mit F wechselst du zwischen Taschenlampe und Funkgerät, mit dem du auch zu Fuß schreiben kannst. Die anderen sehen es in deiner Hand. Der Host kann die Kaufpflicht ausschalten.</p>
+      </div>
+      <div>
+        <h3>Der Fahrdienst hört zu</h3>
+        <p>Jeder kann per Funk darum bitten, das Licht in den Tunneln ein- oder auszuschalten. Die Disponentin bestätigt die Bitte per Stimme und das Licht wechselt für den ganzen Raum. Schaltet der Host direkte Interaktionen aus, entscheidet der Raumverwalter direkt im Spiel.</p>
+      </div>
+      <div>
+        <h3>Verpasste Ausfahrt aus dem Depot</h3>
+        <p>Schaffst du die Ausfahrt aus dem Depot nicht rechtzeitig, meldet sich die Leitstelle und erklärt, wie du zurückkommst und eine neue Erlaubnis erbittest. Die Meldung hören nur die Leute in deinem Führerstand.</p>
+      </div>
+      <div>
+        <h3>Jeder verantwortet seine Fahrt</h3>
+        <p>Den Aufprall spüren nur die Spieler, deren Züge zusammengestoßen sind. Fährt jemand anderes zu schnell oder wird bestraft, betrifft das deine Fahrt nicht.</p>
+      </div>
+      <div>
+        <h3>Flüssige Bewegung</h3>
+        <p>Die Zugpositionen werden bis zu 30-mal pro Sekunde gesendet, und das Spiel berechnet die Bewegung aller Wagen dazwischen flüssig. Bei einem Verbindungsabbruch bis zu 10 Sekunden verschwindet der Zug nicht. Bricht die Verbindung über Steam ab, bringt dich das Spiel nach ihrer Wiederherstellung von selbst in den Raum zurück, auch in einen Raum mit Passwort, ohne dass du es erneut eingibst. Als getrennt gilt ein Spieler, von dem 10 Sekunden lang nichts ankommt.</p>
+      </div>
+      <div>
+        <h3>Der Host bestimmt den Betrieb</h3>
+        <p>Der Host kann für alle die computergesteuerten Züge abschalten, Zugkollisionen einschalten oder das Licht in den Tunneln anmachen.</p>
+      </div>
+      <div>
+        <h3>ARS-Limits</h3>
+        <p>Die Zugsicherung ARS überwacht die erlaubte Geschwindigkeit. Standardmäßig sind die Limits an, der Host kann sie aber für den ganzen Raum ausschalten. Dann bremst ARS niemanden und zieht keine Punkte ab, auch wenn der Fahrer in den anderen Führerstand wechselt.</p>
+      </div>
+      <div>
+        <h3>Begrüßung im Raum</h3>
+        <p>Beim Betreten der Spielwelt erfährst du, ob computergesteuerte Züge fahren und ob Zugkollisionen, ARS-Limits, gemeinsame Fahrgäste und direkte Funkinteraktionen eingeschaltet sind. Mit F1 kannst du die Begrüßung jederzeit erneut anzeigen, mit den aktuellen Regeln und dem Verwalter.</p>
+      </div>
+    </div>
+
+    <div class="gallery">
+      <figure>
+        <a href="../img/hra-uvitani.webp"><img src="../img/hra-uvitani.webp" width="1600" height="900" loading="lazy" alt="Abgestellter Ečs-Zug in der Wendeanlage Dejvická mit großem Text darüber: Willkommen im Multiplayer. Die anderen sehen deinen Zug, sobald du in seinem Führerstand sitzt. Den aktiven Zug erkennst du auf dem Dashboard."></a>
+        <figcaption>Nach dem Laden begrüßt dich das Spiel und erinnert dich daran, im Führerstand Platz zu nehmen. Bild aus einer älteren Version.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-depo.webp"><img src="../img/hra-depo.webp" width="1920" height="1080" loading="lazy" alt="Depot im Spiel: der Zug von Jarda_80 mit Licht und Ziel Skalka, davor ein Fahrer mit dem Namensschild Metrák Karel"></a>
+        <figcaption>Der Zug eines Spielers und die Figur eines anderen im Depot Hostivař.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-stanice.webp"><img src="../img/hra-stanice.webp" width="1600" height="900" loading="lazy" alt="Zwei Spieler mit Namensschildern auf dem Bahnsteig der Station Dejvická neben einem Zug mit offenen Türen"></a>
+        <figcaption>Spieler auf dem Bahnsteig der Station Dejvická an einem Zug mit offenen Türen.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-tunel.webp"><img src="../img/hra-tunel.webp" width="1600" height="900" loading="lazy" alt="Der Zug von Jarda_80 im Tunnel mit Licht, Ziel Skalka und Umlaufnummer 12"></a>
+        <figcaption>Der Zug eines anderen Spielers im Tunnel. Das Licht ist an, vorn sind Fahrtziel und Umlaufnummer zu sehen.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-jizda.webp"><img src="../img/hra-jizda.webp" width="1600" height="900" loading="lazy" alt="Zwei Spieler stehen in einem fahrenden Metrowagen"></a>
+        <figcaption>Mitfahrt im Zug eines anderen Spielers. Die übrigen Fahrgäste siehst du dort im Wagen, wo sie gerade sind.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-zpravy.webp"><img src="../img/hra-zpravy.webp" width="720" height="405" loading="lazy" alt="Bildausschnitt mit Meldungen: Spielerin Bára ist beigetreten. Spieler Jarda_80 ist in der Station Dejvická angekommen. Neuer Raumverwalter ist Metrák Karel."></a>
+        <figcaption>Meldungen aus dem Raum erscheinen oben links auf dem Bildschirm.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-menu-spravce.webp"><img src="../img/hra-menu-spravce.webp" width="1600" height="900" loading="lazy" alt="Spielmenü mit der Überschrift Start multiplayer als Verwalter und der Wahl von Zeit und Ereignissen"></a>
+        <figcaption>Der Raumverwalter stellt Spielzeit und besondere Ereignisse ein. Bild aus einer älteren Version.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/hra-menu-hrac.webp"><img src="../img/hra-menu-hrac.webp" width="1600" height="900" loading="lazy" alt="Spielmenü mit der Überschrift Start multiplayer als Spieler und gesperrter Wahl von Zeit und Ereignissen"></a>
+        <figcaption>Für andere Spieler ist die Wahl von Zeit und Ereignissen gesperrt. Bild aus einer älteren Version.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/mapa-hracu.webp"><img src="../img/mapa-hracu.webp" width="1600" height="900" loading="lazy" alt="Karte der Linie A mit drei Spielerzügen zwischen Můstek und Flora"></a>
+        <figcaption>Andere Spieler findest du auf der Karte im Browser und <a href="#mapa-ve-hre">direkt im Spiel</a>. Das Bild stammt aus dem Browser und zeigt simulierte Daten.</figcaption>
+      </figure>
+      <figure class="swap">
+        <div>
+          <img src="../img/hra-tunel-zhasnuty.webp" width="1600" height="900" loading="lazy" alt="Dunkler Tunnel, an dessen Ende nur die Station und ein grünes Signal leuchten">
+          <img src="../img/hra-tunel-rozsviceny.webp" width="1600" height="900" loading="lazy" alt="Dieselbe Stelle im Tunnel mit Leuchtröhren, die Wandung, Kabel und Gleise erhellen">
+        </div>
+        <figcaption>Dieselbe Stelle im Tunnel ohne und mit Licht. Der Host schaltet es im Expertenmodus des Launchers mit der Option „Tunnel beleuchten“ um, auch während der Fahrt. Die Änderung gilt für alle Spieler.</figcaption>
+      </figure>
+      <figure id="mapa-ve-hre">
+        <a href="../img/mapa-ve-hre.webp"><img src="../img/mapa-ve-hre.webp" width="1600" height="900" loading="lazy" alt="Durchscheinende Metrokarte direkt im Spiel mit Zügen, Spitznamen und Spielerliste"></a>
+        <figcaption>Eine Live-Karte direkt im Spiel. Sie ist durchscheinend, du siehst also weiterhin, was passiert. Spieler und Züge im Bild sind simuliert.</figcaption>
+      </figure>
+      <figure>
+        <a href="../img/steam-mistnosti.webp"><img src="../img/steam-mistnosti.webp" width="1600" height="900" loading="lazy" alt="Der Bildschirm zur Raumauswahl mit der Liste der festen Räume und der Räume der Spieler"></a>
+        <figcaption>Raumauswahl über Steam direkt im Spielmenü. Räume und Spieler im Bild sind simuliert.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="wrap split" id="pripojeni">
+    <div>
+      <h2>So verbindest du dich mit anderen</h2>
+      <p>Installiere zuerst das SDK nach <a href="#zacit">Erste Schritte</a>. Jeder Spieler braucht es und alle müssen dieselbe Version haben.</p>
+      <h3 class="after">Über Steam</h3>
+      <ol class="steps">
+        <li><h3>Starte das Spiel</h3><p>Starte es über Steam oder im Launcher mit <b>Spielen</b>. Das SDK läuft im Hintergrund und endet mit dem Spiel.</p></li>
+        <li><h3>Raum wählen</h3><p>Wähle im Hauptmenü <b>Start multiplayer</b>. Nimm einen festen Raum, den Raum eines anderen oder erstelle einen eigenen. Dann wähle den Startort.</p></li>
+        <li><h3>Hol dir deinen Zug</h3><p>Du betrittst den Raum ohne Zug. Hol ihn dir im Depot und setz dich in den Führerstand. Erst dann sehen ihn die anderen.</p></li>
+      </ol>
+      <h3 class="after">Über ein eigenes Relay</h3>
+      <p>Die Videoanleitung unter <a href="#zacit">Erste Schritte</a> zeigt genau diesen Weg.</p>
+      <ol class="steps">
+        <li><h3>Alle installieren beide Mods</h3><p>Jeder Spieler braucht die Mod für Telemetrie und die Mod für Multiplayer.</p></li>
+        <li><h3>Der Host startet das Relay</h3><p>Ein Relay ist der Server, der die Spieler verbindet. Der Host schaltet den Launcher in den Expertenmodus, klickt auf <b>In der Firewall erlauben</b> und dann auf <b>Multiplayer-Relay starten</b>.</p></li>
+        <li><h3>Der Host schickt seine Adresse</h3><p>Im selben Heimnetz genügt die IPv4-Adresse seines Rechners. Für das Spiel über das Internet muss er am Router den TCP-Port <code>27110</code> auf seinen Rechner weiterleiten und die öffentliche Adresse schicken, oder ihr verbindet euch per VPN.</p></li>
+        <li><h3>Jeder verbindet seinen Client</h3><p>Trage im Expertenmodus des Launchers die Relay-Adresse und deinen Spitznamen ein und klicke auf <b>Client verbinden</b>. Der Host behält die Adresse <code>127.0.0.1</code>. Jeder Spitzname darf nur einmal im Raum sein.</p></li>
+        <li><h3>Spiel starten</h3><p>Wähle im Hauptmenü <b>Start multiplayer</b>. Der Host soll die Spielwelt zuerst betreten, damit er Raumverwalter wird.</p></li>
+        <li><h3>Hol dir deinen Zug</h3><p>Du betrittst den Raum ohne Zug. Hol ihn dir im Depot und setz dich in den Führerstand; damit aktivierst du ihn und die anderen sehen ihn. Das Spiel erinnert dich nach dem Laden daran. Deinen aktiven Zug erkennst du dann daran, dass seine Daten im <a href="#telemetrie">Dashboard</a> erscheinen.</p></li>
+      </ol>
+    </div>
+    <div>
+    <figure>
+      <a href="../img/steam-vytvorit.webp"><img src="../img/steam-vytvorit.webp" width="1600" height="900" loading="lazy" alt="Bildschirm zum Erstellen eines eigenen Raums mit Name, Passwort, Spielerzahl und Regeln"></a>
+      <figcaption>Den eigenen Raum erstellst du direkt im Spiel. Die Angaben im Bild sind Beispiele.</figcaption>
+    </figure>
+    <div class="after">
+    <figure>
+      <a href="../img/multiplayer.webp"><img src="../img/multiplayer.webp" width="1912" height="1202" loading="lazy" alt="Multiplayer-Feld im Dashboard mit drei Spielern, Level, Erfahrung, Geld, Geschwindigkeit und Ziel"></a>
+      <figcaption>Das Dashboard zeigt, wer im Raum ist, wo er fährt, seine Erfahrung, die SDK-Version und wer Verwalter ist. Die Spieler im Bild sind simuliert. Das Bild stammt aus einer älteren Version und zeigt die SDK-Version noch nicht.</figcaption>
+    </figure>
+    </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="telemetrie">
+    <h2>Live-Telemetrie aus dem Führerstand</h2>
+    <p class="intro">Die Spieldaten kannst du auf dem Dashboard ansehen, einer Übersicht im Browser. Die Live-Karte hast du auch direkt im Spiel, und die Daten kannst du in einem eigenen Programm nutzen.</p>
+    <figure class="shot">
+      <a href="../img/dashboard.webp"><img src="../img/dashboard.webp" width="2200" height="1349" loading="lazy" alt="Dashboard im Browser: links die Karte der Prager Metro mit Zügen auf der Linie A, rechts ein Zug 81-71 und Messwerte"></a>
+      <figcaption>Dashboard mit Karte, Zug und Messwerten. Das Bild zeigt simulierte Daten. Bild aus einer älteren Version.</figcaption>
+    </figure>
+    <figure class="shot">
+      <a href="../img/mapa-navestidla.webp"><img src="../img/mapa-navestidla.webp" width="2200" height="878" loading="lazy" alt="Vergrößerte Karte zwischen Můstek und Muzeum: zwei Züge auf ihren Gleisen und nummerierte Signale mit grünem, grün-gelbem und gelbem Licht"></a>
+      <figcaption>Beim Vergrößern erscheinen auf der Karte die Signale mit ihren aktuellen Signalbildern, und man sieht, auf welchem Gleis der Zug fährt. Signale werden nur mit der Multiplayer-Mod angezeigt. Das Bild zeigt simulierte Daten.</figcaption>
+    </figure>
+    <div class="facts">
+      <div>
+        <h3>Fahrdaten</h3>
+        <p>Das SDK liest Geschwindigkeit, aktuelle und nächste erlaubte Geschwindigkeit, Bremsen und Türen, Station, Ziel, Fahrgastzahl, Spielzeit und den Zustand der ARS. Die Daten holt es direkt aus dem Speicher des laufenden Spiels oder über eine Mod.</p>
+      </div>
+      <div>
+        <h3>Der Zug auf der Karte</h3>
+        <p>Das Dashboard zeigt die Linien A, B und C und darauf deinen Zug. Du kannst die Karte vergrößern und dem Zug folgen lassen, die Felder neu anordnen und auf ein helles Design umschalten.</p>
+      </div>
+      <div>
+        <h3>Daten für andere Programme</h3>
+        <p>Dieselben Daten gibt es als JSON über HTTP oder UDP. Beim Entwickeln kannst du simulierte Daten nutzen, das Spiel muss dann nicht laufen.</p>
+      </div>
+      <div>
+        <h3>Karte direkt im Spiel</h3>
+        <p>Mit M öffnest und schließt du die <a href="#mapa-ve-hre">Karte</a>. Das Spiel läuft weiter, du kannst also dabei fahren. Du brauchst nur die Multiplayer-Mod und musst keinem Raum beitreten.</p>
+      </div>
+      <div>
+        <h3>Was die Karte zeigt</h3>
+        <p>Sie öffnet sich vergrößert auf den Zug, in dem du fährst, oder auf deinen Standort. Sie zeigt Strecke, Stationen, Signale, Züge und andere Spieler, daneben Ziel, Geschwindigkeit und erlaubte Geschwindigkeit des verfolgten Zuges. Auch du stehst in der Spielerliste, und sie zeigt, wer den Raum erstellt hat, wer Verwalter ist und wer welche SDK-Version hat.</p>
+      </div>
+      <div>
+        <h3>Bedienung der Karte</h3>
+        <p>Auf dem Ziffernblock verschiebst du die Karte mit 8, 4, 6 und 2 und zoomst mit + und −. Die 5 zeigt die ganze Karte, 0 und die Kommataste wechseln die Züge. Zoomen kannst du auch mit dem Mausrad.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap split">
+    <div>
+      <h2>Alles in einem Fenster</h2>
+      <p>Der Launcher ist das Steuerfenster des SDK. Im einfachen Modus hat er eine Haupttaste: <b>Installieren und spielen</b>, <b>Aktualisieren und spielen</b> oder <b>Spielen</b>. Wenn etwas schiefgeht, bietet er <b>Erneut versuchen</b> an. Der Expertenmodus zeigt alles Weitere: Deinstallation, Firewall, Skriptauswahl, Webserver, Relay, Client und Spielerliste. Eine Kommandozeile brauchst du nicht.</p>
+      <p>Nach dem Start meldet der Launcher, wenn eine neue SDK-Version erschienen ist. Hinweise auf eine neue Version und veraltete Mods siehst du auch in der Ecke des Spielbildschirms. Der Launcher erkennt veraltete Mods im Spiel und bietet ihre Aktualisierung an. Lädt das SDK im Spiel nicht, nennt er den Grund und rät, was zu tun ist.</p>
+      <p>Die Deinstallation im Expertenmodus entfernt UE4SS und die Mods und lässt die Originaldateien des Spiels unverändert.</p>
+    </div>
+    <div>
+    <figure>
+      <a href="../img/launcher.webp"><img src="../img/launcher.webp" width="622" height="323" loading="lazy" alt="Launcher im einfachen Modus mit einer Haupttaste"></a>
+      <figcaption>Der einfache Modus des Launchers.</figcaption>
+    </figure>
+    <div class="after">
+    <figure>
+      <a href="../img/launcher-expert.webp"><img src="../img/launcher-expert.webp" width="982" height="630" loading="lazy" alt="Launcher im Expertenmodus mit allen Einstellungen"></a>
+      <figcaption>Der Expertenmodus mit allen Einstellungen.</figcaption>
+    </figure>
+    </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="zacit">
+    <h2>Erste Schritte</h2>
+    <p class="intro">Du brauchst Windows 10 oder 11 und Back in Service auf Steam. Die Videoanleitung führt dich von der Installation bis zur gemeinsamen Fahrt, die aktuellen Installationsschritte stehen darunter.</p>
+    <figure class="shot">
+      <iframe src="https://www.youtube-nocookie.com/embed/Oanma2fHbKs" title="Videoanleitung: Installation von SDK und Multiplayer" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <figcaption>Videoanleitung zu Installation und Multiplayer, aufgenommen mit SDK-Version 0.2.61. Neuere Versionen installieren Python nicht mehr, und der Launcher wird mit <code>BackInServiceSDK.exe</code> gestartet. Der Launcher sieht darin anders aus und Steam-Räume kommen noch nicht vor. Die anderen Spieler darin sind simuliert. Musik: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
+    </figure>
+    <ol class="steps">
+      <li><h3>SDK herunterladen und entpacken</h3><p>Lade das <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">neueste ZIP-Paket</a> herunter und entpacke es vollständig an einen beliebigen Ort. Es ist eine einzige ZIP-Datei mit etwa 213 MiB. Python ist enthalten, du musst es also nicht installieren.</p></li>
+      <li><h3>Schließe das Spiel und starte <code>BackInServiceSDK.exe</code></h3><p>Der Launcher öffnet sich und findet das installierte Spiel selbst. Falls der Windows-Schutz den Start anhält, klicke auf <b>Weitere Informationen</b> und <b>Trotzdem ausführen</b>.</p></li>
+      <li><h3>Klicke auf Installieren und spielen</h3><p>Der Launcher bereitet alles vor und startet das Spiel. Das SDK wird in <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code> gespeichert, den entpackten Ordner kannst du danach löschen. Bei der ersten Installation wird nur UE4SS aus dem Internet geladen, ein Werkzeug, das Mods ins Spiel lädt. Fehlt Microsoft Visual C++, bietet dir der Launcher nach der Installation <b>Visual C++ herunterladen</b> an und startet das Spiel bis dahin nicht selbst.</p></li>
+      <li><h3>Beim nächsten Mal einfach spielen</h3><p>Starte das Spiel über Steam oder im Launcher mit <b>Spielen</b>. Das SDK läuft im Hintergrund und endet mit dem Spiel.</p></li>
+      <li><h3>Im Führerstand Platz nehmen</h3><p>Das Dashboard findest du im Browser unter <code>http://127.0.0.1:27100/</code>. Die Daten erscheinen dort einige Sekunden, nachdem du einen Zug übernommen hast. Wenn du mit anderen spielen willst, mach mit dem <a href="#pripojeni">Beitritt zu einem Raum</a> weiter.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap">
+    <h2>Teste das SDK ohne das Spiel</h2>
+    <p class="intro">Du brauchst den Quellcode von GitHub und Python 3.11 oder neuer. Öffne PowerShell im Ordner mit dem Quellcode, starte mit diesen Befehlen eine simulierte Fahrt und öffne im Browser <code>http://127.0.0.1:27100/</code>.</p>
+    <div class="cmd"><button type="button">Kopieren</button><pre tabindex="0"><code>$env:PYTHONPATH = "src"
+python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
+  </section>
+
+  <section class="wrap split top-align" id="hardware">
+    <div>
+      <h2>Schließe dein eigenes Pult oder Display an</h2>
+      <p>Deine Hardware oder dein Programm bekommt die Daten mit einer gewöhnlichen HTTP-Anfrage. Ein Beispiel in Python findest du in <a href="https://github.com/KRtekTM/BackInServiceSDK/blob/master/examples/poll_http.py"><code>examples/poll_http.py</code></a>.</p>
+      <div class="scroll">
+        <table>
+          <thead><tr><th scope="col">Adresse</th><th scope="col">Inhalt</th></tr></thead>
+          <tbody>
+            <tr><td><code>:27100/telemetry</code></td><td>letzte Daten im JSON-Format</td></tr>
+            <tr><td><code>:27100/map</code></td><td>Daten für die Karte</td></tr>
+            <tr><td><code>:27100/mp</code></td><td>Zustand des Multiplayers</td></tr>
+            <tr><td><code>:27100/health</code></td><td>Verbindungszustand und Version</td></tr>
+            <tr><td>UDP <code>27101</code></td><td>laufende Datenausgabe nach dem Befehl <code>broadcast</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <figure>
+      <pre tabindex="0"><code>{
+  <span class="k">"schema"</span>: "bis.telemetry.v1",
+  <span class="k">"connected"</span>: true,
+  <span class="k">"train"</span>: {
+    <span class="k">"evc"</span>: "2204",
+    <span class="k">"destination"</span>: "Skalka",
+    <span class="k">"speed"</span>: 70.47,
+    <span class="k">"speed_limit"</span>: 80.0,
+    <span class="k">"braking"</span>: false,
+    <span class="k">"left_door_open"</span>: false,
+    <span class="k">"right_door_open"</span>: false,
+    <span class="k">"station_id"</span>: "8"
+  }
+}</code></pre>
+      <figcaption>Gekürztes Beispiel aus einer simulierten Fahrt. Die Geschwindigkeit ist in km/h angegeben.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap">
+    <h2>Gut zu wissen</h2>
+    <details><summary>Läuft das SDK auch nach einem Spiel-Update?</summary><p>Nicht unbedingt. Diese Version ist für das Spiel von Steam, Build 25714832. Das Spiel hat keine offizielle Telemetrie-Schnittstelle, daher kann das Auslesen nach einem Update versagen.</p></details>
+    <details><summary>Wie aktualisiere ich das SDK?</summary><p>Am einfachsten geht es über den Eintrag <b>Community-Erweiterung und SDK</b> im Hauptmenü des Spiels. Von Hand geht es so: Schließe das Spiel und den alten Launcher, lade die neue Version herunter, entpacke sie, starte <code>BackInServiceSDK.exe</code> und klicke auf <b>Aktualisieren und spielen</b>. Deine Einstellungen bleiben erhalten. Starte nach dem Update nur noch den neuen Launcher und lass ihn die Skripte im Spiel aktualisieren. Lösche den alten entpackten Ordner, damit du ihn nicht versehentlich startest. Beim gemeinsamen Spielen müssen alle aktualisieren.</p></details>
+    <details><summary>Was, wenn der Launcher nicht startet?</summary><p>Entpacke die ganze ZIP-Datei und starte <code>BackInServiceSDK.exe</code> aus dem entpackten Ordner, nicht direkt aus dem Archiv. Wenn der Windows-Schutz den Start verhindert, klicke auf <b>Weitere Informationen</b> und <b>Trotzdem ausführen</b>.</p></details>
+    <details><summary>Was, wenn im Spiel weder „SDK läuft“ noch „SDK verbunden“ steht?</summary><p>Die Mods müssen installiert sein. Starte das Spiel, lass es etwa eine Minute laufen, öffne den Launcher und lies, was er meldet. Fehlt Microsoft Visual C++, bietet er <b>Visual C++ herunterladen</b> an. Sind die Mods veraltet, schließe das Spiel und klicke auf <b>Aktualisieren und spielen</b>.</p></details>
+    <details><summary>Was, wenn ich keinem Raum beitreten kann?</summary><p>Prüfe bei einem Steam-Raum, ob Steam läuft und ob du dieselbe SDK-Version wie die anderen hast. Ein gesperrter Raum verlangt ein Passwort und in einen vollen kommst du nicht. Beim eigenen Relay soll der Host prüfen, ob das Relay läuft und in der Firewall erlaubt ist. Die anderen sollen Adresse und Port <code>27110</code> prüfen. Über das Internet muss der Port im Router weitergeleitet sein. Alle brauchen dieselbe SDK-Version und jeder einen anderen Spitznamen.</p></details>
+    <details><summary>Werden meine Daten irgendwohin gesendet?</summary><p>Die Telemetrie bleibt auf deinem Rechner und wird nicht gespeichert. Der Launcher fragt nach dem Start nur bei GitHub, ob es eine neue Version gibt. Der Webserver ist standardmäßig nur von deinem Rechner erreichbar. Im Multiplayer werden dein Spitzname, der Zustand deines Zuges und deiner Figur und deine Funknachrichten an die anderen gesendet. Einige Töne im Spiel werden aus dem Internet abgespielt, und der Server, von dem sie kommen, sieht deine IP-Adresse. Beim eigenen Relay laufen die Daten über den Server, mit dem du dich verbindest, beim Steam-Raum über das Steam-Netz, und statt des eigenen Spitznamens gilt der von Steam. Erstellst du einen Raum, ist dein Spitzname in der Liste sichtbar, solange der Raum besteht.</p></details>
+    <details><summary>Warum sehen die anderen meinen Zug nicht?</summary><p>Du betrittst den Raum ohne Zug und holst ihn dir im Depot. Die anderen sehen ihn, sobald du dich in seinen Führerstand setzt. Bis dahin ist er nicht aktiv und nur du siehst ihn. Prüfe danach im Dashboard, ob die Daten deines Zuges angezeigt werden.</p></details>
+    <details><summary>Was ist nicht gemeinsam?</summary><p>Weichen und computergesteuerte Züge. Die hat jeder in seinem Spiel selbst. Solange diese Züge fahren, hat auch jeder eigene Wartende auf den Bahnsteigen. Die Signale richten sich aber nach dem Spiel des Verwalters, du kannst also wegen eines unsichtbaren Zuges bei Rot stehen. Ein Raum ohne computergesteuerte Züge verhindert das. Beim eigenen Relay hakt der Host vor dem Start <b>Ohne KI-Züge</b> an. Andere sehen auch nicht die Hinweise, die das Spiel dir zeigt.</p></details>
+    <details><summary>Was ändert sich im Spielordner?</summary><p>Beim Lesen aus dem Speicher nichts. Die Installation der Mods fügt UE4SS und die ausgewählten Mods hinzu. UE4SS wird aus der offiziellen Veröffentlichung auf GitHub geladen und per Prüfsumme kontrolliert. Das SDK selbst liegt im Ordner <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code>. Im Expertenmodus des Launchers kannst du alles wieder deinstallieren.</p></details>
+    <details><summary>Was, wenn Windows den Zugriff auf das Spiel verweigert?</summary><p>Starte den Launcher mit denselben Rechten wie das Spiel. Startest du das Spiel als Administrator, dann auch den Launcher.</p></details>
+  </section>
+  <section class="wrap" id="tym">
+    <h2>Das SDK-Team</h2>
+    <p class="intro">Am SDK arbeiten 58 Teammitglieder unter der Leitung von KRtekTM. Alle haben sich vor dem Depot für ein gemeinsames Foto getroffen.</p>
+    <figure class="shot">
+      <a href="../img/sdk-tym.webp"><img src="../img/sdk-tym-1400.webp" srcset="../img/sdk-tym-1400.webp 1400w, ../img/sdk-tym.webp 2900w" sizes="(max-width: 1160px) 100vw, 1120px" width="2900" height="1080" loading="lazy" alt="Gruppenfoto von 58 SDK-Teammitgliedern mit Namensschildern in fünf Reihen vor dem offenen Depottor, dahinter ein Ečs-Zug"></a>
+      <figcaption>Gruppenfoto des SDK-Teams mit allen 58 Beteiligten. Klicke auf das Foto, um es zu vergrößern und die Namensschilder zu lesen.</figcaption>
+    </figure>
+    <div class="team-head">
+      <h3>Die Teammitglieder</h3>
+      <div class="team-nav" hidden>
+        <button type="button" class="btn" data-step="-1" aria-label="Vorherige Mitglieder">←</button>
+        <button type="button" class="btn" data-step="1" aria-label="Weitere Mitglieder">→</button>
+        <button type="button" class="btn" data-all aria-expanded="false">Alle anzeigen</button>
+      </div>
+    </div>
+    <ul class="team" tabindex="0" aria-label="Mitglieder des SDK-Teams">
+      <li><img src="../img/tym/krtektm.webp" width="480" height="480" loading="lazy" alt=""><h3>KRtekTM</h3><p class="job">Projektautor</p><p>Hat das SDK für Back in Service erdacht, verteilt die Arbeit und probiert Neues direkt im Spiel aus.</p></li>
+      <li><img src="../img/tym/klaudius.webp" width="480" height="480" loading="lazy" alt=""><h3>Klaudius</h3><p class="job">Disponent</p><p>Verteilt die Arbeit an die anderen Agenten und passt auf, dass nichts vergessen wird.</p></li>
+      <li><img src="../img/tym/pepa-z-depa.webp" width="480" height="480" loading="lazy" alt=""><h3>Pepa z Depa</h3><p class="job">Depotverwalter</p><p>Kümmert sich um das Depot Hostivař und darum, dass seine Tore für alle gleich öffnen und schließen.</p></li>
+      <li><img src="../img/tym/lojza-zarivka.webp" width="480" height="480" loading="lazy" alt=""><h3>Lojza Zářivka</h3><p class="job">Leuchtröhrentechniker</p><p>Hat die Röhren in den Tunneln und die Lampen in den Händen der Spieler zum Leuchten gebracht.</p></li>
+      <li><img src="../img/tym/kamil-lupa.webp" width="480" height="480" loading="lazy" alt=""><h3>Kamil Lupa</h3><p class="job">Detektiv</p><p>Sucht die Ursachen von Fehlern und Abstürzen und geht ungern mit leeren Händen.</p></li>
+      <li><img src="../img/tym/vera-mapova.webp" width="480" height="480" loading="lazy" alt=""><h3>Věra Mapová</h3><p class="job">Kartografin</p><p>Zeichnet die Metrokarte im Dashboard, Gleise und Zugpositionen.</p></li>
+      <li><img src="../img/tym/mila-blesk.webp" width="480" height="480" loading="lazy" alt=""><h3>Míla Blesk</h3><p class="job">Fotograf</p><p>Fotografiert Bilder aus dem Spiel für die Website.</p></li>
+      <li><img src="../img/tym/standa-klicka.webp" width="480" height="480" loading="lazy" alt=""><h3>Standa Klička</h3><p class="job">Starter</p><p>Hat das Steuerfenster gebaut, das das SDK ein- und ausschaltet.</p></li>
+      <li><img src="../img/tym/tonda-tachometr.webp" width="480" height="480" loading="lazy" alt=""><h3>Tonda Tachometr</h3><p class="job">Geschwindigkeitsmesser</p><p>Beobachtet Geschwindigkeit, erlaubte Geschwindigkeit und weitere Daten aus dem Führerstand.</p></li>
+      <li><img src="../img/tym/honza-zeleny.webp" width="480" height="480" loading="lazy" alt=""><h3>Honza Zelený</h3><p class="job">Kontrolleur</p><p>Betreut die automatischen Tests und prüft damit neue Versionen.</p></li>
+      <li><img src="../img/tym/franta-od-vrat.webp" width="480" height="480" loading="lazy" alt=""><h3>Franta od Vrat</h3><p class="job">Pförtner</p><p>Lässt Spieler in die Räume und behält den Verwalter im Blick.</p></li>
+      <li><img src="../img/tym/helena-amplion.webp" width="480" height="480" loading="lazy" alt=""><h3>Helena Amplión</h3><p class="job">Ansagerin</p><p>Meldet, wer angekommen ist, wer beigetreten ist und was auf der Strecke passiert.</p></li>
+      <li><img src="../img/tym/vojta-navod.webp" width="480" height="480" loading="lazy" alt=""><h3>Vojta Návod</h3><p class="job">Ausbilder</p><p>Schreibt Anleitungen und hat das Lehrvideo gemacht.</p></li>
+      <li><img src="../img/tym/zdenek-semafor.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdeněk Semafor</h3><p class="job">Signalwärter</p><p>Versteht Signale und belegte Abschnitte.</p></li>
+      <li><img src="../img/tym/ruda-klapka.webp" width="480" height="480" loading="lazy" alt=""><h3>Ruda Klapka</h3><p class="job">Kameramann</p><p>Hat den Trailer gedreht und geschnitten.</p></li>
+      <li><img src="../img/tym/bohous-cvak.webp" width="480" height="480" loading="lazy" alt=""><h3>Bohouš Cvak</h3><p class="job">Revisor</p><p>Geht den Code durch und sucht Fehler.</p></li>
+      <li><img src="../img/tym/iva-z-webu.webp" width="480" height="480" loading="lazy" alt=""><h3>Iva z Webu</h3><p class="job">Webentwicklerin</p><p>Baut die Webseiten des Projekts.</p></li>
+      <li><img src="../img/tym/blanka-z-nastupiste.webp" width="480" height="480" loading="lazy" alt=""><h3>Blanka z Nástupiště</h3><p class="job">Bahnhofsbetreuerin</p><p>Kümmert sich um Stationen, Bahnsteige und Fahrgäste.</p></li>
+      <li><img src="../img/tym/zdena-balickova.webp" width="480" height="480" loading="lazy" alt=""><h3>Zdena Balíčková</h3><p class="job">Versandleiterin</p><p>Packt neue SDK-Versionen und stellt sie zum Download bereit.</p></li>
+      <li><img src="../img/tym/jirka-naraz.webp" width="480" height="480" loading="lazy" alt=""><h3>Jirka Náraz</h3><p class="job">Unfalltechniker</p><p>Regelt Zugkollisionen und besondere Ereignisse.</p></li>
+      <li><img src="../img/tym/cestmir-prvni.webp" width="480" height="480" loading="lazy" alt=""><h3>Čestmír První</h3><p class="job">Pionier</p><p>Erinnert sich an die allererste Version des SDK.</p></li>
+      <li><img src="../img/tym/robert-xeon.webp" width="480" height="480" loading="lazy" alt=""><h3>Robert Xeon</h3><p class="job">Besitzer des ersten Testrechners</p><p>Leiht seinen Rechner für Tests im Spiel und für Aufnahmen.</p></li>
+      <li><img src="../img/tym/jitka-testova.webp" width="480" height="480" loading="lazy" alt=""><h3>Jitka Testová</h3><p class="job">Besitzerin des zweiten Testrechners</p><p>Verbindet sich vom eigenen Rechner, damit man den Multiplayer zu zweit testen kann.</p></li>
+      <li><img src="../img/tym/lubos-jizda.webp" width="480" height="480" loading="lazy" alt=""><h3>Luboš Jízda</h3><p class="job">Testfahrer</p><p>Hat geduldig gesucht, warum das SDK im Spiel nicht lädt.</p></li>
+      <li><img src="../img/tym/milan-partak.webp" width="480" height="480" loading="lazy" alt=""><h3>Milan Parťák</h3><p class="job">Mitfahrer</p><p>Spielt Multiplayer am liebsten zu zweit.</p></li>
+      <li><img src="../img/tym/radim-expres.webp" width="480" height="480" loading="lazy" alt=""><h3>Radim Expres</h3><p class="job">Schnellzugfahrer</p><p>Will immer vorher wissen, wie hoch die nächste erlaubte Geschwindigkeit ist.</p></li>
+      <li><img src="../img/tym/ruzena-spoustova.webp" width="480" height="480" loading="lazy" alt=""><h3>Růžena Spoušťová</h3><p class="job">Fotografin</p><p>Hat alle vor dem Depot aufgestellt und ausgelöst.</p></li>
+      <li><img src="../img/tym/karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Karel</h3><p class="job">Testfahrer</p><p>Hat Spielernamen ausprobiert und den Raumverwalter gespielt.</p></li>
+      <li><img src="../img/tym/bara.webp" width="480" height="480" loading="lazy" alt=""><h3>Bára</h3><p class="job">Testfahrerin</p><p>Prüft Kommen, Gehen und die Übergabe der Verwalterrolle.</p></li>
+      <li><img src="../img/tym/metrak-karel.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák Karel</h3><p class="job">Testfahrer</p><p>Spielte im Trailer und steht auf dem Depotbild vor dem Zug.</p></li>
+      <li><img src="../img/tym/jarda-80.webp" width="480" height="480" loading="lazy" alt=""><h3>Jarda_80</h3><p class="job">Testfahrer</p><p>Seinen Zug nach Skalka findest du auf den Bildern aus Depot und Tunnel.</p></li>
+      <li><img src="../img/tym/adam.webp" width="480" height="480" loading="lazy" alt=""><h3>Adam</h3><p class="job">Testfahrer</p><p>Testet mit Bára und Cyril Zugkollisionen und die Meldungen dazu.</p></li>
+      <li><img src="../img/tym/cyril.webp" width="480" height="480" loading="lazy" alt=""><h3>Cyril</h3><p class="job">Testfahrer</p><p>Der Dritte im Bunde mit Adam und Bára. Hat sich beim Testen einen ARS-Eingriff verdient.</p></li>
+      <li><img src="../img/tym/dan.webp" width="480" height="480" loading="lazy" alt=""><h3>Dan</h3><p class="job">Testfahrer</p><p>Ist in Tests mit dem Zug verunglückt, damit es andere nicht müssen.</p></li>
+      <li><img src="../img/tym/eva.webp" width="480" height="480" loading="lazy" alt=""><h3>Eva</h3><p class="job">Testfahrerin</p><p>Wurde beim Testen Raumverwalterin.</p></li>
+      <li><img src="../img/tym/zofie.webp" width="480" height="480" loading="lazy" alt=""><h3>Žofie</h3><p class="job">Testfahrerin</p><p>Passt auf, dass das SDK Žofie nicht mit Zofie ohne Häkchen verwechselt.</p></li>
+      <li><img src="../img/tym/vlakmistr-oto.webp" width="480" height="480" loading="lazy" alt=""><h3>Vlakmistr Oto</h3><p class="job">Testfahrer</p><p>Die Hauptfigur des Trailers.</p></li>
+      <li><img src="../img/tym/strojvudce-vasek.webp" width="480" height="480" loading="lazy" alt=""><h3>Strojvůdce Vašek</h3><p class="job">Testfahrer</p><p>Fuhr beim Dreh des Trailers auf der Karte des Dashboards.</p></li>
+      <li><img src="../img/tym/zlutoucky-kun.webp" width="480" height="480" loading="lazy" alt=""><h3>Žluťoučký Kůň</h3><p class="job">Testfahrer</p><p>Testet Sonderzeichen. Der eigene Name hat sechs Buchstaben mit Häkchen, Akzent oder Kringel.</p></li>
+      <li><img src="../img/tym/divak.webp" width="480" height="480" loading="lazy" alt=""><h3>Divák</h3><p class="job">Testfahrer</p><p>Schaut beim Testen, was andere Spieler sehen.</p></li>
+      <li><img src="../img/tym/kolega.webp" width="480" height="480" loading="lazy" alt=""><h3>Kolega</h3><p class="job">Testfahrer</p><p>Ist beim Testen der zweite Spieler im Duo.</p></li>
+      <li><img src="../img/tym/dispecerpetr.webp" width="480" height="480" loading="lazy" alt=""><h3>DispečerPetr</h3><p class="job">Testfahrer</p><p>Hat den Spitznamen zusammengeschrieben, dafür mit zwei Großbuchstaben.</p></li>
+      <li><img src="../img/tym/metro81.webp" width="480" height="480" loading="lazy" alt=""><h3>Metro81</h3><p class="job">Testfahrer</p><p>Hat im Spitznamen eine Zahl, die zur Metro gehört.</p></li>
+      <li><img src="../img/tym/metrak.webp" width="480" height="480" loading="lazy" alt=""><h3>Metrák</h3><p class="job">Testfahrer</p><p>Namensvetter von Metrák Karel, nur ohne Karel.</p></li>
+      <li><img src="../img/tym/tunel-rat.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel_Rat</h3><p class="job">Testfahrer</p><p>Mag keine Leerzeichen, daher der Unterstrich.</p></li>
+      <li><img src="../img/tym/tunel99.webp" width="480" height="480" loading="lazy" alt=""><h3>Tunel99</h3><p class="job">Testfahrer</p><p>Hat einen Tunnel und zwei Neunen im Spitznamen.</p></li>
+      <li><img src="../img/tym/rizek.webp" width="480" height="480" loading="lazy" alt=""><h3>Řízek</h3><p class="job">Testfahrer</p><p>Hat einen kurzen Namen, und doch zwei Buchstaben mit Sonderzeichen.</p></li>
+      <li><img src="../img/tym/demo-strojvedouci.webp" width="480" height="480" loading="lazy" alt=""><h3>Demo strojvedoucí</h3><p class="job">Testfahrer</p><p>Fährt im Demomodus als zweiter Spieler auf dem Dashboard.</p></li>
+      <li><img src="../img/tym/hostibar.webp" width="480" height="480" loading="lazy" alt=""><h3>Hóstibař</h3><p class="job">Zugführer</p><p>Trägt die Uniform immer ordentlich und hat es nirgends eilig.</p></li>
+      <li><img src="../img/tym/jara-s-kytarou.webp" width="480" height="480" loading="lazy" alt=""><h3>Jára s Kytarou</h3><p class="job">Gitarrist</p><p>Sitzt als Einziger auf dem Gruppenfoto auf einem Stuhl. Mit Gitarre hockt es sich schlecht.</p></li>
+      <li><img src="../img/tym/beda-delobuch.webp" width="480" height="480" loading="lazy" alt=""><h3>Béďa Dělobuch</h3><p class="job">Pyrotechnik-Klub</p><p>Hockt auf dem Gruppenfoto ganz links im hellen Sakko.</p></li>
+      <li><img src="../img/tym/rosta-rozbuska.webp" width="480" height="480" loading="lazy" alt=""><h3>Rosťa Rozbuška</h3><p class="job">Pyrotechnik-Klub</p><p>Trägt eine dunkle Jacke und bleibt ruhig.</p></li>
+      <li><img src="../img/tym/zbynek-zapalka.webp" width="480" height="480" loading="lazy" alt=""><h3>Zbyněk Zápalka</h3><p class="job">Pyrotechnik-Klub</p><p>Hockt auf dem Gruppenfoto in der ersten Reihe und winkt.</p></li>
+      <li><img src="../img/tym/olda-sprej.webp" width="480" height="480" loading="lazy" alt=""><h3>Olda Sprej</h3><p class="job">Farbenmischer</p><p>Mischt Farben sorgfältig und hat dabei stets eine saubere Uniform.</p></li>
+      <li><img src="../img/tym/ivos-kybl.webp" width="480" height="480" loading="lazy" alt=""><h3>Ivoš Kýbl</h3><p class="job">Farbenmischer</p><p>Bildet mit Olda Sprej ein eingespieltes Duo.</p></li>
+      <li><img src="../img/tym/hrib.webp" width="480" height="480" loading="lazy" alt=""><h3>Hřib</h3><p class="job">Testfahrer</p><p>Steht auf dem Gruppenfoto in der letzten Reihe und winkt.</p></li>
+      <li><img src="../img/tym/pyrotechnik.webp" width="480" height="480" loading="lazy" alt=""><h3>Pyrotechnik</h3><p class="job">Testfahrer</p><p>Hat auf dem Gruppenfoto die Hand am höchsten.</p></li>
+      <li><img src="../img/tym/malir.webp" width="480" height="480" loading="lazy" alt=""><h3>Malíř</h3><p class="job">Testfahrer</p><p>Auf dem Gruppenfoto erkennst du ihn am gemusterten Pullover.</p></li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="bezpecnost">
+    <h2>Bericht zur Arbeitssicherheit</h2>
+    <p class="intro">Ein ganzes Team entwickelt das SDK und hat im Spiel einiges durchgemacht. Hier ist die amtliche Übersicht der Arbeitsunfälle zu Version 0.3.260. Bei der Entwicklung wurde kein Mensch verletzt.</p>
+    <div class="facts">
+      <div>
+        <h3>Tote: 0</h3>
+        <p>58 Teammitglieder arbeiten am Projekt und alle leben. Einige schlafen auf dem Flur des Depots.</p>
+      </div>
+      <div>
+        <h3>Leuchtröhrentechniker</h3>
+        <p>Hat in völliger Dunkelheit die Lage der Röhren vermessen. Die Welt brach mehrmals um ihn zusammen, zweimal durch eigene Schuld. Zur Strafe lud er 20-mal die Karte und schaltete 57-mal das Licht. Beim Klicken eines Schalters zuckt er angeblich noch heute.</p>
+      </div>
+      <div>
+        <h3>Lagerist</h3>
+        <p>Ging alle 1130 Modelle im Spiel durch, um festzustellen, dass die Dose nicht dabei ist.</p>
+      </div>
+      <div>
+        <h3>Trailer-Kameramann</h3>
+        <p>Ging ins Menü zurück, und sein ganzes Universum endete mit der Meldung „fatal error“.</p>
+      </div>
+      <div>
+        <h3>Simulierter Spieler</h3>
+        <p>Gebrochenes Handgelenk, Finger durch die Dose und sein Leben lang Linkshänder, bevor es jemand merkte. Leuchtete derweil auf Kommando einem Kollegen ins Gesicht.</p>
+      </div>
+      <div>
+        <h3>Die ganze Besatzung</h3>
+        <p>Fuhr lange in einem Zug, der 15 Zentimeter über den Schienen schwebte. Seit Version 0.2.53 stehen die Räder auf den Schienen.</p>
+      </div>
+      <div>
+        <h3>Fahrgast</h3>
+        <p>Dem Fahrer brach die Verbindung ab, der Zug verschwand und der Fahrgast fiel aufs Gleis. Als der Fahrer zurückkam, steckte er im Wagenboden fest. In Version 0.2.73 behoben.</p>
+      </div>
+      <div>
+        <h3>Zug ohne Fahrer</h3>
+        <p>Nutzte einen unbeaufsichtigten Moment, rollte bergab und erreichte 25 km/h. Dann bremste ihn der Fahrer.</p>
+      </div>
+      <div>
+        <h3>Gitarrist</h3>
+        <p>Versank bei der Probe zum Gruppenfoto im Boden. An dieser Endstation sitzt er nun lieber auf einem Stuhl.</p>
+      </div>
+      <div>
+        <h3>Pyrotechnik-Klub</h3>
+        <p>Béďa Dělobuch sprangen bei der Probe die Augen aus den Höhlen. Sie sind wieder drin und schauen samt dem ganzen Klub in die Linse.</p>
+      </div>
+      <div>
+        <h3>Doppelgänger</h3>
+        <p>Einige Teammitglieder standen vor dem Foto doppelt an einer Stelle. Sie selbst merkten nichts, erst KRtekTM.</p>
+      </div>
+      <div>
+        <h3>Selbstauslöser</h3>
+        <p>Beim Aufnehmen der Porträts stürzte einmal das ganze Spiel ab. Am Ende gelangen alle Porträts.</p>
+      </div>
+      <div>
+        <h3>Gedränge in Dejvická</h3>
+        <p>An einer Stelle des Bahnsteigs standen 41 Fahrgäste und keiner wollte weichen. Seit Version 0.2.99 können sie sich verteilen.</p>
+      </div>
+      <div>
+        <h3>Fahrer im anderen Führerstand</h3>
+        <p>Die ARS-Limits waren aus, trotzdem bremsten sie ihn und nahmen ihm Erfahrung. Der gerade verlassene Führerstand hatte sie sich gemerkt.</p>
+      </div>
+      <div>
+        <h3>Fahrer im Gleisbett</h3>
+        <p>Der Bahnsteig ist 140 Zentimeter hoch, er sprang nur 90. Seit Version 0.2.98 kommt er selbst hinauf.</p>
+      </div>
+      <div>
+        <h3>Huper</h3>
+        <p>Hupte aus Leibeskräften, und der andere hörte nichts. Das Hupen wurde nämlich gar nicht gesendet. Jetzt trägt es Hunderte Meter nach vorn.</p>
+      </div>
+      <div>
+        <h3>Der fremde Zug</h3>
+        <p>Er zuckte und glitt nach, weil jeder seiner Wagen zu einem anderen Zeitpunkt gelesen wurde.</p>
+      </div>
+      <div>
+        <h3>Wagen, die niemand ansah</h3>
+        <p>Der Fahrer saß im Führerstand, und beim anderen bewegten sich seine Wagen fast nicht mehr. Jetzt wird ihre Position aus den Drehgestellen berechnet.</p>
+      </div>
+      <div>
+        <h3>Teleport</h3>
+        <p>Die Gewerkschaft erkennt ihn den Fahrern nur als Ersatzverkehr bei Streckensperrungen an. Er hat keinen Fahrplan, hupt nicht, und niemand darin sagt „bitte nicht mehr ein- und aussteigen“. Die Agenten stört, dass er nur bis zur nächsten Station führt, und das erst, wenn der Zug verschwindet. Zu einem Rendezvous an der Dejvická kommt man damit nicht zuverlässig. Die Leitstelle lässt ausrichten: „Hört auf zu teleportieren und fahrt auf Sicht. Ende.“</p>
+      </div>
+    </div>
+    <p class="small after">Seit dem 24. Dezember 2026 kamen 391 Änderungen in die Projektgeschichte, und über 1100 automatische Tests überwachen die Arbeit des Teams. Bisher wurde ein Sturz durch die Spielwelt gemeldet, siehe Gitarrist. Die Gewerkschaft fordert weiterhin nur beleuchtete Tunnel.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Ein inoffizielles Community-Projekt. Es steht in keiner Verbindung zum Entwickler oder Publisher von Back in Service und wurde von ihnen nicht genehmigt.</p>
+    <p>Karte: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>, ODbL 1.0 (Metroteca). Seitenansicht 81-71: masekj, <a href="https://openclipart.org/detail/18986/metro-81-71-by-masekj">Openclipart</a>, public domain.</p>
+    <p><a href="https://github.com/KRtekTM/BackInServiceSDK">Quellcode und Dokumentation auf GitHub</a> · <a href="https://github.com/KRtekTM/BackInServiceSDK/issues">Problem melden</a></p>
+  </div>
+</footer>
+<button class="to-top" type="button" aria-label="Nach oben" title="Nach oben">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7"/></svg>
+</button>
+
+<script>
+  // Without an answer from GitHub the links lead to the page of the newest release.
+  async function showRelease() {
+    const response = await fetch("https://api.github.com/repos/KRtekTM/BackInServiceSDK/releases?per_page=100");
+    if (!response.ok) return;
+    const zips = release => release.assets.filter(asset => asset.name.endsWith(".zip"));
+    const count = release => zips(release).reduce((sum, asset) => sum + asset.download_count, 0);
+    const releases = (await response.json()).filter(release => !release.draft);
+    const newest = releases.find(release => !release.prerelease && zips(release).length);
+    if (!newest) return;
+    document.querySelectorAll("[data-download]").forEach(link => { link.href = zips(newest)[0].browser_download_url; });
+    const total = releases.reduce((sum, release) => sum + count(release), 0);
+    const line = document.getElementById("downloads");
+    line.textContent = `Version ${newest.tag_name.replace(/^v/, "")}. Downloads dieser Version: ${count(newest).toLocaleString("de-DE")}, Downloads insgesamt: ${total.toLocaleString("de-DE")}.`;
+    line.hidden = false;
+  }
+  showRelease().catch(() => {});
+
+  const team = document.querySelector(".team"), teamNav = document.querySelector(".team-nav");
+  const steps = teamNav.querySelectorAll("[data-step]"), showAll = teamNav.querySelector("[data-all]");
+  const syncSteps = () => {
+    steps[0].disabled = team.scrollLeft < 5;
+    steps[1].disabled = team.scrollLeft + team.clientWidth > team.scrollWidth - 5;
+  };
+  steps.forEach(button => button.addEventListener("click", () => {
+    const card = team.firstElementChild.getBoundingClientRect().width + 20;
+    const page = Math.max(1, Math.floor((team.clientWidth + 20) / card));
+    team.scrollBy({ left: button.dataset.step * page * card, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }));
+  showAll.addEventListener("click", () => {
+    const all = team.classList.toggle("all");
+    steps.forEach(button => { button.hidden = all; });
+    showAll.textContent = all ? "In einer Reihe anzeigen" : "Alle anzeigen";
+    showAll.setAttribute("aria-expanded", all);
+    syncSteps();
+  });
+  team.addEventListener("scroll", syncSteps, { passive: true });
+  addEventListener("resize", syncSteps);
+  teamNav.hidden = false;
+  syncSteps();
+
+  const toTop = document.querySelector(".to-top");
+  const showToTop = () => toTop.classList.toggle("on", scrollY > 400);
+  addEventListener("scroll", showToTop, { passive: true });
+  toTop.addEventListener("click", () => scrollTo({ top: 0 }));
+  showToTop();
+  document.querySelectorAll(".cmd button").forEach(button => {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.parentElement.querySelector("code").textContent);
+        button.textContent = "Kopiert";
+      } catch {
+        button.textContent = "Kopieren fehlgeschlagen";
+      }
+      setTimeout(() => { button.textContent = "Kopieren"; }, 2000);
+    });
+  });
+</script>
+</body>
+</html>
