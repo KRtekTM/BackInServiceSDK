@@ -322,7 +322,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service komunitní rozšíření a SDK 25714832.0.3.259
+# Back in Service komunitní rozšíření a SDK 25714832.0.3.260
 
 English, Deutsch, Русский, Українська: níže / below / unten / ниже / нижче
 

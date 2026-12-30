@@ -870,13 +870,13 @@ function rooms.tick(level, payload, now, world, page, choosing)
         if view then close() end
         front, item, sdk_item, game_order, refocus = page, nil, nil, nil, nil
     end
-    if refocus and page and not view and not inside then
+    if refocus and page and not view and not (inside and (played or chose)) then
         -- Not sooner: what has not been drawn yet does not take the focus.
         if ue.valid(refocus) then light(refocus) end
         refocus = nil
     end
     if inside then
-        if view and ue.valid(front) then
+        if view and view ~= "sdk" and ue.valid(front) then
             close()
             refocus = nil
             ue.call(front, "go_level_select")
@@ -887,6 +887,16 @@ function rooms.tick(level, payload, now, world, page, choosing)
         elseif chose and page and command == nil then
             front_since = front_since or clock()
             if clock() - front_since > BACK_S then send("leave") end
+        elseif not played and not chose and ue.valid(front) then
+            -- In a room, but on the front page: whatever led here, no item may be dead.
+            -- Who is just leaving gets the list as soon as the room is left.
+            if view then
+                use_screen(look)
+            else
+                local chosen = use_items(page, look)
+                if chosen == "list" then ue.call(front, "go_level_select") elseif chosen then open(chosen) end
+            end
+            if sdk then follow_sdk() end
         end
     elseif (state or sdk) and ue.valid(front) then
         if view then

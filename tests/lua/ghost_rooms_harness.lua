@@ -98,6 +98,7 @@ local function fill()
 end
 column:AddChild(list)
 fill()
+local choice, main = widget("WBP_LevelSelectionMenu_BIS_C"), widget("Layer")
 -- The page keeps a list of what can be reached by the keys, as in the blueprint of the game.
 local function front_page()
     local page = widget("WBP_TitleScreenMenu_BIS_C", {PlayTitleScreenButton = start, PlayTutTitleScreenButton = tutorial, HTPTitleScreenButton = help,
@@ -105,6 +106,7 @@ local function front_page()
         MenuCanvasPanelWidget = widget("CanvasPanel"), reachable = {start, tutorial, help, options, credits, quit}})
     function page:GetWorld() return game end
     function page:GetOwningPlayer() return game end
+    function page:go_level_select() self.selections = self.selections + 1 main.children = {choice} end
     function page:SetMenuAndChildReferences(canvas, design)
         assert(canvas == self.MenuCanvasPanelWidget and design == false)
         self.reachable = {}
@@ -113,10 +115,7 @@ local function front_page()
     return page
 end
 local front = front_page()
-local choice = widget("WBP_LevelSelectionMenu_BIS_C")
-local main = widget("Layer")
 main:AddChild(front)
-function front:go_level_select() self.selections = self.selections + 1 main.children = {choice} end
 actors.WBP_MenuContainer_BIS_C = {widget("WBP_MenuContainer_BIS_C", {MainLayerRef = main, DialogLayerRef = widget("Layer")})}
 
 local decode, menu = require("ghost_json"), require("ghost_menu")
@@ -561,6 +560,84 @@ answer("list", {rows = ROWS})
 tell()
 tick()
 assert(names() == BOTH_ITEMS and reachable() == BOTH_ITEMS, names())
+
+-- In a room, but on the front page and with no screen open: both items still work.
+local rooms_item, sdk_item = list.children[2], list.children[5]
+local function press(one)
+    one.MenuButton.pressed, one.MenuButton.hovered = true, true
+    tick(1)
+    one.MenuButton.pressed = false
+    tick(1)
+    one.MenuButton.hovered = false
+end
+answer("inside", {rows = ROWS})
+room = {admin = true, name = "Naše směna"}
+tick()
+assert(front.selections == 0 and said().open == false and said()["do"] == nil, "nothing happens by itself")
+press(sdk_item)
+tick()
+assert(said().open == true and front.visibility == 1 and front.selections == 0 and texts():find("|0.3.1|", 1, true), "the SDK opens in a room too")
+click("ZPĚT")
+tick()
+assert(said().open == false and said()["do"] == nil and front.visibility == 0 and front.selections == 0 and sdk_item.focused, "and it does not end the room")
+press(rooms_item)
+assert(front.selections == 1 and said().open == false and said()["do"] == nil, "the level selection of the room")
+tick(5)
+assert(front.selections == 1 and said()["do"] == nil, "once")
+-- While the levels are chosen nobody listens to the front page.
+press(rooms_item)
+press(sdk_item)
+assert(front.selections == 1 and said().open == false and said()["do"] == nil)
+main.children = {front}
+tick(5)
+assert(said()["do"] == "leave" and front.selections == 1, "back means out of the room, as always")
+answer("list", {rows = ROWS})
+tick()
+-- The same for the keys, which press nothing.
+answer("inside", {rows = ROWS})
+tick()
+front.LastSelectedUserWidget = rooms_item
+tick(5)
+assert(front.selections == 2 and front.LastSelectedUserWidget == start and said()["do"] == nil)
+main.children = {front}
+tick(5)
+answer("list", {rows = ROWS})
+tick()
+-- In the metro the items are not there.
+answer("inside", {rows = ROWS})
+level = "Metro"
+menu.reset()
+press(rooms_item)
+press(sdk_item)
+assert(front.selections == 2 and said().open == false and said()["do"] == nil)
+-- The game began anew and the launcher is still in the room: the page is a new one.
+level = nil
+menu.reset()
+tick(1)
+level, room = "StartMenu", {admin = true, name = "Naše směna"}
+start, tutorial, help, options, credits, quit = button(game_start), button("VÝCVIK"), button("NÁPOVĚDA"), button("NASTAVENÍ"), button("TITULKY"), button("UKONČIT")
+column, list = widget("SizeBox", {WidthOverride = 550}), widget("VerticalBox")
+column:AddChild(list)
+fill()
+front = front_page()
+main.children = {front}
+tick()
+assert(names() == BOTH_ITEMS and reachable() == BOTH_ITEMS and said()["do"] == nil, names())
+press(list.children[2])
+assert(front.selections == 1 and said()["do"] == nil)
+level = "Metro"
+tick()
+level, main.children, room = "StartMenu", {front}, nil
+tick(1)
+assert(said()["do"] == "leave")
+front.LastSelectedUserWidget = list.children[2]
+tick(2)
+assert(front.selections == 1 and said().open == false, "no levels for a room that is being left")
+answer("list", {rows = ROWS})
+tick()
+assert(front.selections == 1 and said().open == true and front.visibility == 1, "the click was not lost")
+click("ZPĚT")
+tick()
 -- Another version of the game without one of those buttons.
 menu.release()
 front.OptionsTitleScreenButton = nil
