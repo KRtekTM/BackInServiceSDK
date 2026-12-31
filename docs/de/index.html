@@ -159,6 +159,16 @@
   .lang a { color: var(--muted); text-decoration: none; }
   .lang a[aria-current] { color: var(--text); font-weight: 600; }
   @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
+  .group { margin-top: 56px; }
+  .group > h3 { font-size: 1.5rem; border-left: 6px solid var(--rail); padding-left: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
+  .cards > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .cards h4 { font: 600 1.13rem/1.25 var(--display); margin: 0; text-wrap: balance; }
+  .cards p { margin-top: 8px; color: var(--muted); font-size: .95rem; }
+  .cards .wide { grid-column: span 2; }
+  .cards .soon { grid-column: 1 / -1; border-style: dashed; }
+  @media (max-width: 980px) { .cards { grid-template-columns: repeat(2, 1fr); } .cards > :last-child:nth-child(3) { grid-column: 1 / -1; } }
+  @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } .cards .wide { grid-column: auto; } }
 </style>
 <link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
 <link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
@@ -203,126 +213,154 @@
       <iframe src="https://www.youtube-nocookie.com/embed/ZkrEUpM12Jg" title="Trailer zum Back in Service SDK" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       <figcaption>Der Trailer und die Multiplayer-Bilder stammen direkt aus dem Spiel, die anderen Spieler darin sind simuliert. Musik: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
-    <div class="facts">
-      <div>
-        <h3>Räume direkt im Spielmenü</h3>
-        <p>Wähle im Hauptmenü <b>Start multiplayer</b>, dann einen Raum und einen Startort. Die anderen sehen dich unter deinem Steam-Namen. Am Router musst du nichts einstellen.</p>
+    <div class="group">
+      <h3>Räume und Beitreten</h3>
+      <div class="cards">
+        <div>
+          <h4>Räume direkt im Spielmenü</h4>
+          <p>Wähle im Hauptmenü <b>Start multiplayer</b>, dann einen Raum und einen Startort. Die anderen sehen dich unter deinem Steam-Namen. Am Router musst du nichts einstellen.</p>
+        </div>
+        <div>
+          <h4>Feste Räume</h4>
+          <p>Du kannst immer aus den Räumen Regelbetrieb, Ruhige Schicht, Harter Aufprall - Vorsicht vor KI-Zügen! und Freie Strecke wählen. Sie unterscheiden sich in den Regeln, etwa bei Zugkollisionen, computergesteuerten Zügen oder ARS-Limits.</p>
+        </div>
+        <div>
+          <h4>Eigener Raum</h4>
+          <p>Erstelle einen Raum mit eigenem Namen, Spielerzahl und auf Wunsch mit Passwort. Jede Regel schaltest du einzeln ein oder aus. In der Liste steht dein Spitzname beim Raum. Ein Raum mit Passwort ist in der Liste als gesperrt gekennzeichnet, auch dein eigener.</p>
+        </div>
+        <div>
+          <h4>SDK im Spielmenü</h4>
+          <p>Im Hauptmenü des Spiels findest du den Eintrag <b>Community-Erweiterung &amp; SDK</b>. Von dort bedienst und aktualisierst du das SDK, und das Spiel startest du ganz normal über Steam.</p>
+        </div>
+        <div>
+          <h4>Raumverwalter</h4>
+          <p>Wer sich als Erster verbindet, wird Verwalter. Er stellt Spielzeit und besondere Ereignisse ein. Geht er, übernimmt ein anderer Spieler und die Spielzeit läuft weiter.</p>
+        </div>
+        <div>
+          <h4>Begrüßung im Raum</h4>
+          <p>Beim Betreten der Spielwelt erfährst du, ob computergesteuerte Züge fahren und ob Zugkollisionen, ARS-Limits, gemeinsame Fahrgäste und direkte Funkinteraktionen eingeschaltet sind. Mit F1 kannst du die Begrüßung jederzeit erneut anzeigen, mit den aktuellen Regeln und dem Verwalter.</p>
+        </div>
       </div>
-      <div>
-        <h3>Feste Räume</h3>
-        <p>Du kannst immer aus den Räumen Regelbetrieb, Ruhige Schicht, Harter Aufprall - Vorsicht vor KI-Zügen! und Freie Strecke wählen. Sie unterscheiden sich in den Regeln, etwa bei Zugkollisionen, computergesteuerten Zügen oder ARS-Limits.</p>
+    </div>
+    <div class="group">
+      <h3>Andere Spieler auf der Strecke</h3>
+      <div class="cards">
+        <div>
+          <h4>Originalgetreue Züge</h4>
+          <p>Die Züge anderer Spieler haben dieselben Modelle wie die Züge im Spiel. Lichter, Türen, Fahrtziel, Umlaufnummer und Wagennummer entsprechen dem, was der Spieler in seinem Spiel hat.</p>
+        </div>
+        <div>
+          <h4>Spieler als Figuren</h4>
+          <p>Andere Spieler siehst du als Fahrer in Uniform, die gehen, laufen, sitzen oder im Führerstand fahren. Ihre Namen sind bis 400 Meter sichtbar und dürfen tschechische Sonderzeichen enthalten.</p>
+        </div>
+        <div>
+          <h4>Taschenlampe</h4>
+          <p>Wenn ein anderer Spieler leuchtet, siehst du die Lampe in seiner Hand und ihr Licht in der Umgebung, samt Flackern. Sie ist bis 250 Meter sichtbar.</p>
+        </div>
+        <div>
+          <h4>Geräusche fremder Züge</h4>
+          <p>Du hörst die Züge der anderen: Motor, Türen, abgelassene Luft beim Anfahren, das Rattern über Weichen und das Signalhorn. Das Horn trägt vor allem nach vorn, hinter dem Zug klingt es gedämpft.</p>
+        </div>
+        <div>
+          <h4>Ansagen in deiner Sprache</h4>
+          <p>Die Ansagen im Zug eines anderen Spielers hörst du im Wagen und daneben auf dem Bahnsteig, und zwar in der Sprache deines eigenen Spiels.</p>
+        </div>
+        <div>
+          <h4>Ducken und Springen</h4>
+          <p>Hältst du beim Gehen die linke Strg-Taste, duckt sich die Figur und kommt auch durch niedrige Stellen. Fällst du ins Gleisbett, stell dich mit Blick zur Bahnsteigkante und spring wieder hoch.</p>
+        </div>
       </div>
-      <div>
-        <h3>Eigener Raum</h3>
-        <p>Erstelle einen Raum mit eigenem Namen, Spielerzahl und auf Wunsch mit Passwort. Jede Regel schaltest du einzeln ein oder aus. In der Liste steht dein Spitzname beim Raum. Ein Raum mit Passwort ist in der Liste als gesperrt gekennzeichnet, auch dein eigener.</p>
+    </div>
+    <div class="group">
+      <h3>Fahrgäste und Mitfahren</h3>
+      <div class="cards">
+        <div>
+          <h4>Fahrgäste in den Zügen</h4>
+          <p>Im Zug eines anderen Spielers sitzen und stehen dieselben Fahrgäste, die er sieht. In den Stationen steigen sie ein und aus.</p>
+        </div>
+        <div>
+          <h4>Fahrgäste in den Stationen</h4>
+          <p>Alle Spieler sehen in einer Station dieselben Menschen an denselben Stellen, höchstens 50 gleichzeitig. Das funktioniert, wenn der Host die computergesteuerten Züge ausschaltet. Ankommende verteilen sich über den ganzen Bahnsteig. Der Host kann die gemeinsamen Fahrgäste auch ausschalten.</p>
+        </div>
+        <div>
+          <h4>Mitfahren</h4>
+          <p>Wenn Zugkollisionen eingeschaltet sind, kannst du durch die offenen Türen in den Zug eines anderen Spielers einsteigen und mitfahren. Die anderen sehen dich im Wagen genau dort, wo du bist. Verlässt der Fahrer den Raum, verschwindet sein Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden. Du befindest dich dann in der nächsten Station.</p>
+        </div>
       </div>
-      <div>
-        <h3>Geräusche fremder Züge</h3>
-        <p>Du hörst die Züge der anderen: Motor, Türen, abgelassene Luft beim Anfahren, das Rattern über Weichen und das Signalhorn. Das Horn trägt vor allem nach vorn, hinter dem Zug klingt es gedämpft.</p>
+    </div>
+    <div class="group">
+      <h3>Verständigung über Funk</h3>
+      <div class="cards">
+        <div>
+          <h4>Chat über Funk</h4>
+          <p>Schau im Führerstand auf das Funkgerät, drücke Enter und wähle eine vorbereitete Nachricht oder schreibe eine eigene. Alle im Raum sehen den Text, ein kurzer Piepton leitet die Nachricht ein und beendet sie. Vorbereitete Nachrichten werden auch gesprochen und kommen direkt aus dem Funkgerät. Im Menü siehst du die Spielzeit der letzten Nachrichten. Der Host kann den Chat ausschalten.</p>
+        </div>
+        <div>
+          <h4>Handfunkgerät</h4>
+          <p>Du kaufst es für 500 CZK bei der Verkäuferin in der Halle der Station Dejvická. Mit F wechselst du zwischen Taschenlampe und Funkgerät, mit dem du auch zu Fuß schreiben kannst. Die anderen sehen es in deiner Hand. Der Host kann die Kaufpflicht ausschalten.</p>
+        </div>
+        <div>
+          <h4>Der Fahrdienst hört zu</h4>
+          <p>Jeder kann per Funk darum bitten, das Licht in den Tunneln ein- oder auszuschalten. Die Disponentin bestätigt die Bitte per Stimme und das Licht wechselt für den ganzen Raum. Schaltet der Host direkte Interaktionen aus, entscheidet der Raumverwalter direkt im Spiel.</p>
+        </div>
       </div>
-      <div>
-        <h3>Ansagen in deiner Sprache</h3>
-        <p>Die Ansagen im Zug eines anderen Spielers hörst du im Wagen und daneben auf dem Bahnsteig, und zwar in der Sprache deines eigenen Spiels.</p>
-      </div>
-      <div>
-        <h3>SDK im Spielmenü</h3>
-        <p>Im Hauptmenü des Spiels findest du den Eintrag <b>Community-Erweiterung &amp; SDK</b>. Von dort bedienst und aktualisierst du das SDK, und das Spiel startest du ganz normal über Steam.</p>
-      </div>
-      <div>
-        <h3>Fünf Sprachen</h3>
-        <p>Das SDK spricht Tschechisch, Englisch, Deutsch, Russisch und Ukrainisch. Die Übersetzungen sind maschinell, die gesprochenen Meldungen des SDK bleiben tschechisch.</p>
-      </div>
-      <div>
-        <h3>Originalgetreue Züge</h3>
-        <p>Die Züge anderer Spieler haben dieselben Modelle wie die Züge im Spiel. Lichter, Türen, Fahrtziel, Umlaufnummer und Wagennummer entsprechen dem, was der Spieler in seinem Spiel hat.</p>
-      </div>
-      <div>
-        <h3>Spieler als Figuren</h3>
-        <p>Andere Spieler siehst du als Fahrer in Uniform, die gehen, laufen, sitzen oder im Führerstand fahren. Ihre Namen sind bis 400 Meter sichtbar und dürfen tschechische Sonderzeichen enthalten.</p>
-      </div>
-      <div>
-        <h3>Fahrgäste in den Zügen</h3>
-        <p>Im Zug eines anderen Spielers sitzen und stehen dieselben Fahrgäste, die er sieht. In den Stationen steigen sie ein und aus.</p>
-      </div>
-      <div>
-        <h3>Fahrgäste in den Stationen</h3>
-        <p>Alle Spieler sehen in einer Station dieselben Menschen an denselben Stellen, höchstens 50 gleichzeitig. Das funktioniert, wenn der Host die computergesteuerten Züge ausschaltet. Ankommende verteilen sich über den ganzen Bahnsteig. Der Host kann die gemeinsamen Fahrgäste auch ausschalten.</p>
-      </div>
-      <div>
-        <h3>Taschenlampe</h3>
-        <p>Wenn ein anderer Spieler leuchtet, siehst du die Lampe in seiner Hand und ihr Licht in der Umgebung, samt Flackern. Sie ist bis 250 Meter sichtbar.</p>
-      </div>
-      <div>
-        <h3>Ducken und Springen</h3>
-        <p>Hältst du beim Gehen die linke Strg-Taste, duckt sich die Figur und kommt auch durch niedrige Stellen. Fällst du ins Gleisbett, stell dich mit Blick zur Bahnsteigkante und spring wieder hoch.</p>
-      </div>
-      <div>
-        <h3>Mitfahren</h3>
-        <p>Wenn Zugkollisionen eingeschaltet sind, kannst du durch die offenen Türen in den Zug eines anderen Spielers einsteigen und mitfahren. Die anderen sehen dich im Wagen genau dort, wo du bist. Verlässt der Fahrer den Raum, verschwindet sein Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden. Du befindest dich dann in der nächsten Station.</p>
-      </div>
-      <div>
-        <h3>Eine gemeinsame Welt</h3>
-        <p>Alle Spieler haben dieselbe Spielzeit und dieselben gesperrten Stationen. Die Signale reagieren auf die Züge aller. Öffnet oder schließt jemand ein Tor, eine Tür, eine Schranke oder ein Drucktor, ändert es sich bei allen. Wer später dazukommt, sieht sofort denselben Zustand.</p>
-      </div>
-      <div>
-        <h3>Deinen Zug holst du im Depot</h3>
-        <p>Jeder betritt einen Raum ohne Zug und holt sich einen zu Fuß im Depot. Das gilt auch, wenn du allein im Raum bist. Wenn du den Raum verlässt, verlierst du deinen Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden.</p>
-      </div>
-      <div>
-        <h3>Betrieb nach Metro-Regeln</h3>
-        <p>Das SDK beginnt, sich an die Regeln des echten Prager Metrobetriebs zu halten. In einem Raum bekommt immer nur ein Zug eine Fahrstraße auf ein Gleis. Bisher gilt das im Depot Hostivař, an der Dejvická und in den Wendeanlagen bei den Stationen Náměstí Míru, Želivského, Strašnická und Skalka. Ist das Gleis besetzt, zeigt das Signal „Halt“, und der Fahrdienstleiter sagt dir, dass du warten sollst. Streckensignale schließen vor einem wendenden Zug und öffnen danach wieder. Direkt vor einem fahrenden Zug schließt kein Signal. Vor einem Signal, das das SDK auf „Halt“ hält, leuchtet „Halt erwarten“ wie im Originalspiel. Signale und die Abfolge der Fahrstraßen im Depot und in den Wendeanlagen funktionieren auch, nachdem der Verwalter gegangen oder ausgefallen ist.</p>
-      </div>
-      <div>
-        <h3>Wahl des Startorts</h3>
-        <p>Die Startorte stehen in der Reihenfolge, in der sie an der Strecke liegen. Den eigenen Eintrag Dejvická gibt es nicht mehr, Obr. Dejvická bleibt.</p>
-      </div>
-      <div>
-          <h3>In Vorbereitung: die Leitstelle</h3>
+    </div>
+    <div class="group">
+      <h3>Betrieb auf der Strecke</h3>
+      <div class="cards">
+        <div class="wide">
+          <h4>Betrieb nach Metro-Regeln</h4>
+          <p>Das SDK beginnt, sich an die Regeln des echten Prager Metrobetriebs zu halten. In einem Raum bekommt immer nur ein Zug eine Fahrstraße auf ein Gleis. Bisher gilt das im Depot Hostivař, an der Dejvická und in den Wendeanlagen bei den Stationen Náměstí Míru, Želivského, Strašnická und Skalka. Ist das Gleis besetzt, zeigt das Signal „Halt“, und der Fahrdienstleiter sagt dir, dass du warten sollst. Streckensignale schließen vor einem wendenden Zug und öffnen danach wieder. Direkt vor einem fahrenden Zug schließt kein Signal. Vor einem Signal, das das SDK auf „Halt“ hält, leuchtet „Halt erwarten“ wie im Originalspiel. Signale und die Abfolge der Fahrstraßen im Depot und in den Wendeanlagen funktionieren auch, nachdem der Verwalter gegangen oder ausgefallen ist.</p>
+        </div>
+        <div>
+          <h4>Eine gemeinsame Welt</h4>
+          <p>Alle Spieler haben dieselbe Spielzeit und dieselben gesperrten Stationen. Die Signale reagieren auf die Züge aller. Öffnet oder schließt jemand ein Tor, eine Tür, eine Schranke oder ein Drucktor, ändert es sich bei allen. Wer später dazukommt, sieht sofort denselben Zustand.</p>
+        </div>
+        <div>
+          <h4>Deinen Zug holst du im Depot</h4>
+          <p>Jeder betritt einen Raum ohne Zug und holt sich einen zu Fuß im Depot. Das gilt auch, wenn du allein im Raum bist. Wenn du den Raum verlässt, verlierst du deinen Zug sofort, ebenso nach einem Verbindungsabbruch von mehr als 10 Sekunden.</p>
+        </div>
+        <div>
+          <h4>Verpasste Ausfahrt aus dem Depot</h4>
+          <p>Schaffst du die Ausfahrt aus dem Depot nicht rechtzeitig, meldet sich die Leitstelle und erklärt, wie du zurückkommst und eine neue Erlaubnis erbittest. Die Meldung hören nur die Leute in deinem Führerstand.</p>
+        </div>
+        <div>
+          <h4>Wahl des Startorts</h4>
+          <p>Die Startorte stehen in der Reihenfolge, in der sie an der Strecke liegen. Den eigenen Eintrag Dejvická gibt es nicht mehr, Obr. Dejvická bleibt.</p>
+        </div>
+        <div class="soon">
+          <h4>In Vorbereitung: die Leitstelle</h4>
           <p>Eines Tages setzt du dich, statt einen Zug zu fahren, ans Pult der Leitstelle und regelst den Betrieb auf der Linie A. Vorerst ist die Leitstelle in der Wahl des Startorts gesperrt und mit „im Bau“ gekennzeichnet.</p>
+        </div>
       </div>
-      <div>
-        <h3>Raumverwalter</h3>
-        <p>Wer sich als Erster verbindet, wird Verwalter. Er stellt Spielzeit und besondere Ereignisse ein. Geht er, übernimmt ein anderer Spieler und die Spielzeit läuft weiter.</p>
-      </div>
-      <div>
-        <h3>Meldungen direkt im Spiel</h3>
-        <p>Das Spiel meldet, wer beigetreten ist, wessen Züge zusammengestoßen sind oder bei wem die Zugsicherung ARS eingegriffen hat. Der Host wählt, welche Meldungen gesendet werden.</p>
-      </div>
-      <div>
-        <h3>Chat über Funk</h3>
-        <p>Schau im Führerstand auf das Funkgerät, drücke Enter und wähle eine vorbereitete Nachricht oder schreibe eine eigene. Alle im Raum sehen den Text, ein kurzer Piepton leitet die Nachricht ein und beendet sie. Vorbereitete Nachrichten werden auch gesprochen und kommen direkt aus dem Funkgerät. Im Menü siehst du die Spielzeit der letzten Nachrichten. Der Host kann den Chat ausschalten.</p>
-      </div>
-      <div>
-        <h3>Handfunkgerät</h3>
-        <p>Du kaufst es für 500 CZK bei der Verkäuferin in der Halle der Station Dejvická. Mit F wechselst du zwischen Taschenlampe und Funkgerät, mit dem du auch zu Fuß schreiben kannst. Die anderen sehen es in deiner Hand. Der Host kann die Kaufpflicht ausschalten.</p>
-      </div>
-      <div>
-        <h3>Der Fahrdienst hört zu</h3>
-        <p>Jeder kann per Funk darum bitten, das Licht in den Tunneln ein- oder auszuschalten. Die Disponentin bestätigt die Bitte per Stimme und das Licht wechselt für den ganzen Raum. Schaltet der Host direkte Interaktionen aus, entscheidet der Raumverwalter direkt im Spiel.</p>
-      </div>
-      <div>
-        <h3>Verpasste Ausfahrt aus dem Depot</h3>
-        <p>Schaffst du die Ausfahrt aus dem Depot nicht rechtzeitig, meldet sich die Leitstelle und erklärt, wie du zurückkommst und eine neue Erlaubnis erbittest. Die Meldung hören nur die Leute in deinem Führerstand.</p>
-      </div>
-      <div>
-        <h3>Jeder verantwortet seine Fahrt</h3>
-        <p>Den Aufprall spüren nur die Spieler, deren Züge zusammengestoßen sind. Fährt jemand anderes zu schnell oder wird bestraft, betrifft das deine Fahrt nicht.</p>
-      </div>
-      <div>
-        <h3>Flüssige Bewegung</h3>
-        <p>Die Zugpositionen werden bis zu 30-mal pro Sekunde gesendet, und das Spiel berechnet die Bewegung aller Wagen dazwischen flüssig. Bei einem Verbindungsabbruch bis zu 10 Sekunden verschwindet der Zug nicht. Bricht die Verbindung über Steam ab, bringt dich das Spiel nach ihrer Wiederherstellung von selbst in den Raum zurück, auch in einen Raum mit Passwort, ohne dass du es erneut eingibst. Als getrennt gilt ein Spieler, von dem 10 Sekunden lang nichts ankommt.</p>
-      </div>
-      <div>
-        <h3>Der Host bestimmt den Betrieb</h3>
-        <p>Der Host kann für alle die computergesteuerten Züge abschalten, Zugkollisionen einschalten oder das Licht in den Tunneln anmachen.</p>
-      </div>
-      <div>
-        <h3>ARS-Limits</h3>
-        <p>Die Zugsicherung ARS überwacht die erlaubte Geschwindigkeit. Standardmäßig sind die Limits an, der Host kann sie aber für den ganzen Raum ausschalten. Dann bremst ARS niemanden und zieht keine Punkte ab, auch wenn der Fahrer in den anderen Führerstand wechselt.</p>
-      </div>
-      <div>
-        <h3>Begrüßung im Raum</h3>
-        <p>Beim Betreten der Spielwelt erfährst du, ob computergesteuerte Züge fahren und ob Zugkollisionen, ARS-Limits, gemeinsame Fahrgäste und direkte Funkinteraktionen eingeschaltet sind. Mit F1 kannst du die Begrüßung jederzeit erneut anzeigen, mit den aktuellen Regeln und dem Verwalter.</p>
+    </div>
+    <div class="group">
+      <h3>Regeln und Einstellungen</h3>
+      <div class="cards">
+        <div>
+          <h4>Der Host bestimmt den Betrieb</h4>
+          <p>Der Host kann für alle die computergesteuerten Züge abschalten, Zugkollisionen einschalten oder das Licht in den Tunneln anmachen.</p>
+        </div>
+        <div>
+          <h4>ARS-Limits</h4>
+          <p>Die Zugsicherung ARS überwacht die erlaubte Geschwindigkeit. Standardmäßig sind die Limits an, der Host kann sie aber für den ganzen Raum ausschalten. Dann bremst ARS niemanden und zieht keine Punkte ab, auch wenn der Fahrer in den anderen Führerstand wechselt.</p>
+        </div>
+        <div>
+          <h4>Jeder verantwortet seine Fahrt</h4>
+          <p>Den Aufprall spüren nur die Spieler, deren Züge zusammengestoßen sind. Fährt jemand anderes zu schnell oder wird bestraft, betrifft das deine Fahrt nicht.</p>
+        </div>
+        <div>
+          <h4>Meldungen direkt im Spiel</h4>
+          <p>Das Spiel meldet, wer beigetreten ist, wessen Züge zusammengestoßen sind oder bei wem die Zugsicherung ARS eingegriffen hat. Der Host wählt, welche Meldungen gesendet werden.</p>
+        </div>
+        <div>
+          <h4>Flüssige Bewegung</h4>
+          <p>Die Zugpositionen werden bis zu 30-mal pro Sekunde gesendet, und das Spiel berechnet die Bewegung aller Wagen dazwischen flüssig. Bei einem Verbindungsabbruch bis zu 10 Sekunden verschwindet der Zug nicht. Bricht die Verbindung über Steam ab, bringt dich das Spiel nach ihrer Wiederherstellung von selbst in den Raum zurück, auch in einen Raum mit Passwort, ohne dass du es erneut eingibst. Als getrennt gilt ein Spieler, von dem 10 Sekunden lang nichts ankommt.</p>
+        </div>
+        <div>
+          <h4>Fünf Sprachen</h4>
+          <p>Das SDK spricht Tschechisch, Englisch, Deutsch, Russisch und Ukrainisch. Die Übersetzungen sind maschinell, die gesprochenen Meldungen des SDK bleiben tschechisch.</p>
+        </div>
       </div>
     </div>
 

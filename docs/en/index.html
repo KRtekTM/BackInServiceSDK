@@ -159,6 +159,16 @@
   .lang a { color: var(--muted); text-decoration: none; }
   .lang a[aria-current] { color: var(--text); font-weight: 600; }
   @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
+  .group { margin-top: 56px; }
+  .group > h3 { font-size: 1.5rem; border-left: 6px solid var(--rail); padding-left: 14px; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
+  .cards > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+  .cards h4 { font: 600 1.13rem/1.25 var(--display); margin: 0; text-wrap: balance; }
+  .cards p { margin-top: 8px; color: var(--muted); font-size: .95rem; }
+  .cards .wide { grid-column: span 2; }
+  .cards .soon { grid-column: 1 / -1; border-style: dashed; }
+  @media (max-width: 980px) { .cards { grid-template-columns: repeat(2, 1fr); } .cards > :last-child:nth-child(3) { grid-column: 1 / -1; } }
+  @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } .cards .wide { grid-column: auto; } }
 </style>
 <link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
 <link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
@@ -203,126 +213,154 @@
       <iframe src="https://www.youtube-nocookie.com/embed/ZkrEUpM12Jg" title="Back in Service SDK trailer" loading="lazy" allow="encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       <figcaption>The trailer and multiplayer pictures come straight from the game; the other players in them are simulated. Music: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, licence <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
-    <div class="facts">
-      <div>
-        <h3>Rooms right in the game menu</h3>
-        <p>Choose <b>Start multiplayer</b> in the main menu, pick a room and then a location. Others will see you under your Steam name. You don't have to set up anything on your router.</p>
+    <div class="group">
+      <h3>Rooms and joining</h3>
+      <div class="cards">
+        <div>
+          <h4>Rooms right in the game menu</h4>
+          <p>Choose <b>Start multiplayer</b> in the main menu, pick a room and then a location. Others will see you under your Steam name. You don't have to set up anything on your router.</p>
+        </div>
+        <div>
+          <h4>Permanent rooms</h4>
+          <p>You can always choose from the rooms Regular Service, Quiet Shift, Hard Impact - beware of AI trains! and Open Track. Their rules differ, for example in train collisions, computer-driven trains or ARS limits.</p>
+        </div>
+        <div>
+          <h4>Your own room</h4>
+          <p>Create a room with your own name, player limit and, if you want, a password. Switch every rule on or off separately. Your nickname is shown next to the room in the list. A room with a password is marked as locked in the list, your own one too.</p>
+        </div>
+        <div>
+          <h4>SDK in the game menu</h4>
+          <p>In the game's main menu you will find the item <b>Community Expansion &amp; SDK</b>. You control and update the SDK from there and start the game normally from Steam.</p>
+        </div>
+        <div>
+          <h4>Room administrator</h4>
+          <p>The first player to connect becomes the administrator. They set the game time and incidents. When they leave, another player takes over and the game time runs on.</p>
+        </div>
+        <div>
+          <h4>Welcome to the room</h4>
+          <p>When you enter the game world you learn whether computer-driven trains run in the room and whether train collisions, ARS limits, shared passengers and direct radio interactions are on. Press F1 at any time to show the welcome again, with the current rules and administrator.</p>
+        </div>
       </div>
-      <div>
-        <h3>Permanent rooms</h3>
-        <p>You can always choose from the rooms Regular Service, Quiet Shift, Hard Impact - beware of AI trains! and Open Track. Their rules differ, for example in train collisions, computer-driven trains or ARS limits.</p>
+    </div>
+    <div class="group">
+      <h3>Other players on the line</h3>
+      <div class="cards">
+        <div>
+          <h4>Faithful trains</h4>
+          <p>Other players' trains use the same models as the trains in the game. Lights, doors, destination, run number and fleet number match what that player has in their game.</p>
+        </div>
+        <div>
+          <h4>Players as characters</h4>
+          <p>You see other players as uniformed drivers who walk, run, sit or drive in the cab. Their names are shown up to 400 metres away and may contain Czech diacritics.</p>
+        </div>
+        <div>
+          <h4>Flashlight</h4>
+          <p>When another player uses a flashlight, you see it in their hand and its light on the surroundings, flickering included. It is visible up to 250 metres.</p>
+        </div>
+        <div>
+          <h4>Sounds of other trains</h4>
+          <p>You hear other players' trains: the motor, doors, air released when setting off, clatter over switches and the horn. The horn carries mainly forwards; behind the train it sounds muffled.</p>
+        </div>
+        <div>
+          <h4>Announcements in your language</h4>
+          <p>You hear the announcements of another player's train both inside the car and beside it on the platform, in the language set in your own game.</p>
+        </div>
+        <div>
+          <h4>Crouching and jumping</h4>
+          <p>Hold left Ctrl while walking and your character crouches, so you get through low places. If you fall onto the track, face the platform edge and jump back up.</p>
+        </div>
       </div>
-      <div>
-        <h3>Your own room</h3>
-        <p>Create a room with your own name, player limit and, if you want, a password. Switch every rule on or off separately. Your nickname is shown next to the room in the list. A room with a password is marked as locked in the list, your own one too.</p>
+    </div>
+    <div class="group">
+      <h3>Passengers and riding along</h3>
+      <div class="cards">
+        <div>
+          <h4>Passengers on trains</h4>
+          <p>Another player's train carries the same sitting and standing passengers that they see. In stations they board and leave it.</p>
+        </div>
+        <div>
+          <h4>Passengers in stations</h4>
+          <p>All players see the same people in the same places in a station, at most 50 at once. This works when the host switches off computer-driven trains. Arriving people spread out over the whole platform. The host can also switch shared passengers off.</p>
+        </div>
+        <div>
+          <h4>Riding with others</h4>
+          <p>When train collisions are on, you can board another player's train through its open doors and ride along. Others see you in the car exactly where you are. When the driver leaves the room, the train disappears at once, and also after a connection loss longer than 10 seconds. You then find yourself at the nearest station.</p>
+        </div>
       </div>
-      <div>
-        <h3>Sounds of other trains</h3>
-        <p>You hear other players' trains: the motor, doors, air released when setting off, clatter over switches and the horn. The horn carries mainly forwards; behind the train it sounds muffled.</p>
+    </div>
+    <div class="group">
+      <h3>Talking over the radio</h3>
+      <div class="cards">
+        <div>
+          <h4>Chat over the radio</h4>
+          <p>In the cab, look at the radio, press Enter and choose a preset message or write your own. Everyone in the room sees the text, and a short beep opens and closes the message. Preset messages are also spoken and come straight from the radio. The menu shows the game time of the latest messages. The host can switch the chat off.</p>
+        </div>
+        <div>
+          <h4>Handheld radio</h4>
+          <p>You can buy it for 500 CZK from the shop assistant in the hall of Dejvická station. The F key switches between the flashlight and the radio, which lets you write to others on foot too. Others see it in your hand. The host can switch off the required purchase.</p>
+        </div>
+        <div>
+          <h4>The dispatcher is listening</h4>
+          <p>Anyone can use the radio to ask for the tunnel lights to be switched on or off. The dispatcher confirms the request by voice and the lights change for the whole room. When the host switches direct interactions off, the room administrator decides about the request right in the game.</p>
+        </div>
       </div>
-      <div>
-        <h3>Announcements in your language</h3>
-        <p>You hear the announcements of another player's train both inside the car and beside it on the platform, in the language set in your own game.</p>
-      </div>
-      <div>
-        <h3>SDK in the game menu</h3>
-        <p>In the game's main menu you will find the item <b>Community Expansion &amp; SDK</b>. You control and update the SDK from there and start the game normally from Steam.</p>
-      </div>
-      <div>
-        <h3>Five languages</h3>
-        <p>The SDK speaks Czech, English, German, Russian and Ukrainian. The translations are machine made and the SDK's spoken lines remain in Czech.</p>
-      </div>
-      <div>
-        <h3>Faithful trains</h3>
-        <p>Other players' trains use the same models as the trains in the game. Lights, doors, destination, run number and fleet number match what that player has in their game.</p>
-      </div>
-      <div>
-        <h3>Players as characters</h3>
-        <p>You see other players as uniformed drivers who walk, run, sit or drive in the cab. Their names are shown up to 400 metres away and may contain Czech diacritics.</p>
-      </div>
-      <div>
-        <h3>Passengers on trains</h3>
-        <p>Another player's train carries the same sitting and standing passengers that they see. In stations they board and leave it.</p>
-      </div>
-      <div>
-        <h3>Passengers in stations</h3>
-        <p>All players see the same people in the same places in a station, at most 50 at once. This works when the host switches off computer-driven trains. Arriving people spread out over the whole platform. The host can also switch shared passengers off.</p>
-      </div>
-      <div>
-        <h3>Flashlight</h3>
-        <p>When another player uses a flashlight, you see it in their hand and its light on the surroundings, flickering included. It is visible up to 250 metres.</p>
-      </div>
-      <div>
-        <h3>Crouching and jumping</h3>
-        <p>Hold left Ctrl while walking and your character crouches, so you get through low places. If you fall onto the track, face the platform edge and jump back up.</p>
-      </div>
-      <div>
-        <h3>Riding with others</h3>
-        <p>When train collisions are on, you can board another player's train through its open doors and ride along. Others see you in the car exactly where you are. When the driver leaves the room, the train disappears at once, and also after a connection loss longer than 10 seconds. You then find yourself at the nearest station.</p>
-      </div>
-      <div>
-        <h3>A shared world</h3>
-        <p>All players have the same game time and the same closed stations. Signals react to everyone's trains. When someone opens or closes a gate, door, barrier or pressure door, it changes for everybody. Players who join later see the same state as the others right away.</p>
-      </div>
-      <div>
-        <h3>You collect your train at the depot</h3>
-        <p>Everyone enters a room without a train and walks to the depot to get one. This applies even when you are alone in the room. When you leave the room, you lose your train at once, and also after a connection loss longer than 10 seconds.</p>
-      </div>
-      <div>
-        <h3>Operation by metro rules</h3>
-        <p>The SDK is starting to follow the rules of real Prague metro operation. In a room, only one train at a time gets a route onto a track. So far this applies at Hostivař depot, at Dejvická and at the turnbacks by the Náměstí Míru, Želivského, Strašnická and Skalka stations. When the track is occupied, the signal shows “Stop” and the dispatcher tells you to wait. Line signals close ahead of a train that is turning back and then open again. A signal does not close right in front of a moving train. The signal before one that the SDK holds at “Stop” shows “Caution”, as in the original game. Signals and the taking of turns on routes at the depot and the turnbacks keep working after the administrator leaves or drops out.</p>
-      </div>
-      <div>
-        <h3>Choosing a starting point</h3>
-        <p>The starting points are listed in the order in which they follow along the line. The separate Dejvická entry is gone, Obr. Dejvická stays.</p>
-      </div>
-      <div>
-          <h3>In preparation: Dispatch</h3>
+    </div>
+    <div class="group">
+      <h3>Traffic on the line</h3>
+      <div class="cards">
+        <div class="wide">
+          <h4>Operation by metro rules</h4>
+          <p>The SDK is starting to follow the rules of real Prague metro operation. In a room, only one train at a time gets a route onto a track. So far this applies at Hostivař depot, at Dejvická and at the turnbacks by the Náměstí Míru, Želivského, Strašnická and Skalka stations. When the track is occupied, the signal shows “Stop” and the dispatcher tells you to wait. Line signals close ahead of a train that is turning back and then open again. A signal does not close right in front of a moving train. The signal before one that the SDK holds at “Stop” shows “Caution”, as in the original game. Signals and the taking of turns on routes at the depot and the turnbacks keep working after the administrator leaves or drops out.</p>
+        </div>
+        <div>
+          <h4>A shared world</h4>
+          <p>All players have the same game time and the same closed stations. Signals react to everyone's trains. When someone opens or closes a gate, door, barrier or pressure door, it changes for everybody. Players who join later see the same state as the others right away.</p>
+        </div>
+        <div>
+          <h4>You collect your train at the depot</h4>
+          <p>Everyone enters a room without a train and walks to the depot to get one. This applies even when you are alone in the room. When you leave the room, you lose your train at once, and also after a connection loss longer than 10 seconds.</p>
+        </div>
+        <div>
+          <h4>Missed departure from the depot</h4>
+          <p>If you don't leave the depot in time, the dispatcher calls and tells you how to get back and ask for new permission. Only the people in your cab hear it.</p>
+        </div>
+        <div>
+          <h4>Choosing a starting point</h4>
+          <p>The starting points are listed in the order in which they follow along the line. The separate Dejvická entry is gone, Obr. Dejvická stays.</p>
+        </div>
+        <div class="soon">
+          <h4>In preparation: Dispatch</h4>
           <p>One day, instead of driving a train, you will sit down at the dispatcher's desk and control the traffic on line A. For now Dispatch is locked in the choice of starting points and marked “under construction”.</p>
+        </div>
       </div>
-      <div>
-        <h3>Room administrator</h3>
-        <p>The first player to connect becomes the administrator. They set the game time and incidents. When they leave, another player takes over and the game time runs on.</p>
-      </div>
-      <div>
-        <h3>Messages right in the game</h3>
-        <p>The game tells you who joined, whose trains collided or whose ride was interrupted by the ARS safety system. The host chooses which messages are sent.</p>
-      </div>
-      <div>
-        <h3>Chat over the radio</h3>
-        <p>In the cab, look at the radio, press Enter and choose a preset message or write your own. Everyone in the room sees the text, and a short beep opens and closes the message. Preset messages are also spoken and come straight from the radio. The menu shows the game time of the latest messages. The host can switch the chat off.</p>
-      </div>
-      <div>
-        <h3>Handheld radio</h3>
-        <p>You can buy it for 500 CZK from the shop assistant in the hall of Dejvická station. The F key switches between the flashlight and the radio, which lets you write to others on foot too. Others see it in your hand. The host can switch off the required purchase.</p>
-      </div>
-      <div>
-        <h3>The dispatcher is listening</h3>
-        <p>Anyone can use the radio to ask for the tunnel lights to be switched on or off. The dispatcher confirms the request by voice and the lights change for the whole room. When the host switches direct interactions off, the room administrator decides about the request right in the game.</p>
-      </div>
-      <div>
-        <h3>Missed departure from the depot</h3>
-        <p>If you don't leave the depot in time, the dispatcher calls and tells you how to get back and ask for new permission. Only the people in your cab hear it.</p>
-      </div>
-      <div>
-        <h3>Everyone answers for their own driving</h3>
-        <p>Only the players whose trains collided feel the impact. When someone else speeds or gets a penalty, your ride is not affected.</p>
-      </div>
-      <div>
-        <h3>Smooth movement</h3>
-        <p>Train positions are sent up to 30 times a second and the game smoothly fills in the movement of all cars between updates. A connection loss of up to 10 seconds does not remove the train. When the connection over Steam drops, the game brings you back into the room by itself once it is restored, also into a room with a password, without typing it again. A player counts as disconnected when nothing has arrived from them for 10 seconds.</p>
-      </div>
-      <div>
-        <h3>The host sets the traffic</h3>
-        <p>The host can switch off computer-driven trains, switch on train collisions or light up the tunnels for all players.</p>
-      </div>
-      <div>
-        <h3>ARS limits</h3>
-        <p>The ARS safety system watches the permitted speed. The limits are on by default, but the host can switch them off for the whole room. ARS then brakes nobody and takes no points, even when the driver moves to the other cab.</p>
-      </div>
-      <div>
-        <h3>Welcome to the room</h3>
-        <p>When you enter the game world you learn whether computer-driven trains run in the room and whether train collisions, ARS limits, shared passengers and direct radio interactions are on. Press F1 at any time to show the welcome again, with the current rules and administrator.</p>
+    </div>
+    <div class="group">
+      <h3>Rules and settings</h3>
+      <div class="cards">
+        <div>
+          <h4>The host sets the traffic</h4>
+          <p>The host can switch off computer-driven trains, switch on train collisions or light up the tunnels for all players.</p>
+        </div>
+        <div>
+          <h4>ARS limits</h4>
+          <p>The ARS safety system watches the permitted speed. The limits are on by default, but the host can switch them off for the whole room. ARS then brakes nobody and takes no points, even when the driver moves to the other cab.</p>
+        </div>
+        <div>
+          <h4>Everyone answers for their own driving</h4>
+          <p>Only the players whose trains collided feel the impact. When someone else speeds or gets a penalty, your ride is not affected.</p>
+        </div>
+        <div>
+          <h4>Messages right in the game</h4>
+          <p>The game tells you who joined, whose trains collided or whose ride was interrupted by the ARS safety system. The host chooses which messages are sent.</p>
+        </div>
+        <div>
+          <h4>Smooth movement</h4>
+          <p>Train positions are sent up to 30 times a second and the game smoothly fills in the movement of all cars between updates. A connection loss of up to 10 seconds does not remove the train. When the connection over Steam drops, the game brings you back into the room by itself once it is restored, also into a room with a password, without typing it again. A player counts as disconnected when nothing has arrived from them for 10 seconds.</p>
+        </div>
+        <div>
+          <h4>Five languages</h4>
+          <p>The SDK speaks Czech, English, German, Russian and Ukrainian. The translations are machine made and the SDK's spoken lines remain in Czech.</p>
+        </div>
       </div>
     </div>
 
