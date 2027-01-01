@@ -155,10 +155,6 @@
     html { scroll-behavior: auto; }
     .track img { animation: none; }
   }
-  .lang { display: flex; gap: 10px; font-size: .85rem; }
-  .lang a { color: var(--muted); text-decoration: none; }
-  .lang a[aria-current] { color: var(--text); font-weight: 600; }
-  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
   .group { margin-top: 56px; }
   .group > h3 { font-size: 1.5rem; border-left: 6px solid var(--rail); padding-left: 14px; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
@@ -169,6 +165,10 @@
   .cards .soon { grid-column: 1 / -1; border-style: dashed; }
   @media (max-width: 980px) { .cards { grid-template-columns: repeat(2, 1fr); } .cards > :last-child:nth-child(3) { grid-column: 1 / -1; } }
   @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } .cards .wide { grid-column: auto; } }
+  .lang { display: flex; gap: 10px; font-size: .85rem; }
+  .lang a { color: var(--muted); text-decoration: none; }
+  .lang a[aria-current] { color: var(--text); font-weight: 600; }
+  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
 </style>
 <link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
 <link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
@@ -297,7 +297,7 @@
         </div>
         <div>
           <h4>Handfunkgerät</h4>
-          <p>Du kaufst es für 500 CZK bei der Verkäuferin in der Halle der Station Dejvická. Mit F wechselst du zwischen Taschenlampe und Funkgerät, mit dem du auch zu Fuß schreiben kannst. Die anderen sehen es in deiner Hand. Der Host kann die Kaufpflicht ausschalten.</p>
+          <p>Du kaufst es für 500 CZK bei der Verkäuferin in der Halle der Station Dejvická. Mit F wechselst du zwischen Taschenlampe und Funkgerät, mit dem du auch zu Fuß schreiben kannst. Die anderen sehen es in deiner Hand. Der Host kann die Kaufpflicht ausschalten. Das Display zeigt die Spielzeit.</p>
         </div>
         <div>
           <h4>Der Fahrdienst hört zu</h4>
@@ -314,7 +314,7 @@
         </div>
         <div>
           <h4>Eine gemeinsame Welt</h4>
-          <p>Alle Spieler haben dieselbe Spielzeit und dieselben gesperrten Stationen. Die Signale reagieren auf die Züge aller. Öffnet oder schließt jemand ein Tor, eine Tür, eine Schranke oder ein Drucktor, ändert es sich bei allen. Wer später dazukommt, sieht sofort denselben Zustand.</p>
+          <p>Alle Spieler haben dieselbe Spielzeit und dieselben gesperrten Stationen. Die Signale reagieren auf die Züge aller. Öffnet oder schließt jemand ein Tor, eine Tür, eine Schranke oder ein Drucktor, ändert es sich bei allen. Wer später dazukommt, sieht sofort denselben Zustand. Ein Drucktor schließt sich bei den anderen erst, wenn weder ihr Zug noch ein computergesteuerter Zug dort steht oder darauf zufährt.</p>
         </div>
         <div>
           <h4>Deinen Zug holst du im Depot</h4>
@@ -327,10 +327,6 @@
         <div>
           <h4>Wahl des Startorts</h4>
           <p>Die Startorte stehen in der Reihenfolge, in der sie an der Strecke liegen. Den eigenen Eintrag Dejvická gibt es nicht mehr, Obr. Dejvická bleibt.</p>
-        </div>
-        <div class="soon">
-          <h4>In Vorbereitung: die Leitstelle</h4>
-          <p>Eines Tages setzt du dich, statt einen Zug zu fahren, ans Pult der Leitstelle und regelst den Betrieb auf der Linie A. Vorerst ist die Leitstelle in der Wahl des Startorts gesperrt und mit „im Bau“ gekennzeichnet.</p>
         </div>
       </div>
     </div>
@@ -454,6 +450,33 @@
     </div>
   </section>
 
+  <section class="wrap" id="dispecink">
+    <h2>Dispatcherzentrale und ein Weg hinauf zur Kaprova</h2>
+    <p class="intro">Du musst nicht nur fahren. Wähle bei der Startortwahl <b>Dispečink</b> (Dispatcherzentrale): Das Spiel bringt dich ins Depot Hostivař und direkt in den Dispatchersaal in einem Haus an den Gleisen.</p>
+    <div class="facts">
+      <div>
+        <h3>Zug anhalten und freigeben</h3>
+        <p>Am Pult der Linie A kannst du einen Zug, der in einer Station steht, anhalten und wieder freigeben. Einen Computerzug kann man nur kurz nach dem Halten zurückhalten, den Zug eines Spielers erst, wenn er 8 Sekunden steht. Der Zug wird von selbst freigegeben, wenn du vom Pult aufstehst, etwa 10 Sekunden nach einem Verbindungsausfall und spätestens nach 10 Minuten. In Dejvická, in Skalka, in Strašnická sowie auf Gleis 2 in Želivského und Náměstí Míru geht das nicht.</p>
+      </div>
+      <div>
+        <h3>Pult und Bildschirme</h3>
+        <p>Auf den Monitoren siehst du Strecke und Züge, auf den Fernsehern über dem Pult Aufnahmen aus den Stationen, vorerst als Standbilder. Dejvická und das Depot zeigt das Pult nur an, dort regelt weiter der Dispatcher des Spiels. Fahrstraßen kann es noch nicht stellen. Die Bildschirme sind nur auf Tschechisch.</p>
+      </div>
+      <div>
+        <h3>Funkgerät auf dem Tisch</h3>
+        <p>Wenn ein Fahrer ruft, erscheint das Fenster <b>Volají dispečink</b> (die Zentrale wird gerufen) und du wählst die Antwort. Mit der Taste E am Tischfunkgerät meldest du dich selbst: fünf vorbereitete Meldungen oder eigener Text. Die Meldungen erscheinen unter dem Namen Dispečink und sind nur geschrieben.</p>
+      </div>
+      <div>
+        <h3>Terrasse über dem Depot</h3>
+        <p>Vom Saal führt eine Tür auf eine Dachterrasse, von der du das ganze Depot überblickst.</p>
+      </div>
+      <div>
+        <h3>Hinauf zur Kaprova</h3>
+        <p>Von der Station Staroměstská führt neu ein Gang mit Treppe hinauf in die Kaprova-Straße. Spaziere über ein kurzes Stück der Straße zwischen den Häusern. Auf der Live-Karte sieht man, dass du oben stehst.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="wrap" id="telemetrie">
     <h2>Live-Telemetrie aus dem Führerstand</h2>
     <p class="intro">Die Spieldaten kannst du auf dem Dashboard ansehen, einer Übersicht im Browser. Die Live-Karte hast du auch direkt im Spiel, und die Daten kannst du in einem eigenen Programm nutzen.</p>
@@ -484,11 +507,11 @@
       </div>
       <div>
         <h3>Was die Karte zeigt</h3>
-        <p>Sie öffnet sich vergrößert auf den Zug, in dem du fährst, oder auf deinen Standort. Sie zeigt Strecke, Stationen, Signale, Züge und andere Spieler, daneben Ziel, Geschwindigkeit und erlaubte Geschwindigkeit des verfolgten Zuges. Auch du stehst in der Spielerliste, und sie zeigt, wer den Raum erstellt hat, wer Verwalter ist und wer welche SDK-Version hat.</p>
+        <p>Sie öffnet sich vergrößert auf den Zug, in dem du fährst, oder auf deinen Standort. Sie zeigt Strecke, Stationen, Signale, Züge und andere Spieler, daneben Ziel, Geschwindigkeit und erlaubte Geschwindigkeit des verfolgten Zuges. Auch du stehst in der Spielerliste, und sie zeigt, wer den Raum erstellt hat, wer Verwalter ist und wer welche SDK-Version hat. Bei jedem Spieler siehst du, ob er zu Fuß geht, fährt oder mitfährt und wo er gerade ist. Oben steht auch die Spielzeit.</p>
       </div>
       <div>
         <h3>Bedienung der Karte</h3>
-        <p>Auf dem Ziffernblock verschiebst du die Karte mit 8, 4, 6 und 2 und zoomst mit + und −. Die 5 zeigt die ganze Karte, 0 und die Kommataste wechseln die Züge. Zoomen kannst du auch mit dem Mausrad.</p>
+        <p>Auf dem Ziffernblock verschiebst du die Karte mit 8, 4, 6 und 2 und zoomst mit + und −. Die 5 zeigt die ganze Karte, 0 und die Kommataste wechseln die Züge. Zoomen kannst du auch mit dem Mausrad. Mit Esc schließt du die Karte.</p>
       </div>
     </div>
   </section>
@@ -522,7 +545,7 @@
       <figcaption>Videoanleitung zu Installation und Multiplayer, aufgenommen mit SDK-Version 0.2.61. Neuere Versionen installieren Python nicht mehr, und der Launcher wird mit <code>BackInServiceSDK.exe</code> gestartet. Der Launcher sieht darin anders aus und Steam-Räume kommen noch nicht vor. Die anderen Spieler darin sind simuliert. Musik: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
     <ol class="steps">
-      <li><h3>SDK herunterladen und entpacken</h3><p>Lade das <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">neueste ZIP-Paket</a> herunter und entpacke es vollständig an einen beliebigen Ort. Es ist eine einzige ZIP-Datei mit etwa 213 MiB. Python ist enthalten, du musst es also nicht installieren.</p></li>
+      <li><h3>SDK herunterladen und entpacken</h3><p>Lade das <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">neueste ZIP-Paket</a> herunter und entpacke es vollständig an einen beliebigen Ort. Es ist eine einzige ZIP-Datei mit etwa 252 MiB. Python ist enthalten, du musst es also nicht installieren.</p></li>
       <li><h3>Schließe das Spiel und starte <code>BackInServiceSDK.exe</code></h3><p>Der Launcher öffnet sich und findet das installierte Spiel selbst. Falls der Windows-Schutz den Start anhält, klicke auf <b>Weitere Informationen</b> und <b>Trotzdem ausführen</b>.</p></li>
       <li><h3>Klicke auf Installieren und spielen</h3><p>Der Launcher bereitet alles vor und startet das Spiel. Das SDK wird in <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code> gespeichert, den entpackten Ordner kannst du danach löschen. Bei der ersten Installation wird nur UE4SS aus dem Internet geladen, ein Werkzeug, das Mods ins Spiel lädt. Fehlt Microsoft Visual C++, bietet dir der Launcher nach der Installation <b>Visual C++ herunterladen</b> an und startet das Spiel bis dahin nicht selbst.</p></li>
       <li><h3>Beim nächsten Mal einfach spielen</h3><p>Starte das Spiel über Steam oder im Launcher mit <b>Spielen</b>. Das SDK läuft im Hintergrund und endet mit dem Spiel.</p></li>
@@ -665,7 +688,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
 
   <section class="wrap" id="bezpecnost">
     <h2>Bericht zur Arbeitssicherheit</h2>
-    <p class="intro">Ein ganzes Team entwickelt das SDK und hat im Spiel einiges durchgemacht. Hier ist die amtliche Übersicht der Arbeitsunfälle zu Version 0.3.260. Bei der Entwicklung wurde kein Mensch verletzt.</p>
+    <p class="intro">Ein ganzes Team entwickelt das SDK und hat im Spiel einiges durchgemacht. Hier ist die amtliche Übersicht der Arbeitsunfälle zu Version 0.4.366. Bei der Entwicklung wurde kein Mensch verletzt.</p>
     <div class="facts">
       <div>
         <h3>Tote: 0</h3>
@@ -744,7 +767,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         <p>Die Gewerkschaft erkennt ihn den Fahrern nur als Ersatzverkehr bei Streckensperrungen an. Er hat keinen Fahrplan, hupt nicht, und niemand darin sagt „bitte nicht mehr ein- und aussteigen“. Die Agenten stört, dass er nur bis zur nächsten Station führt, und das erst, wenn der Zug verschwindet. Zu einem Rendezvous an der Dejvická kommt man damit nicht zuverlässig. Die Leitstelle lässt ausrichten: „Hört auf zu teleportieren und fahrt auf Sicht. Ende.“</p>
       </div>
     </div>
-    <p class="small after">Seit dem 24. Dezember 2026 kamen 391 Änderungen in die Projektgeschichte, und über 1100 automatische Tests überwachen die Arbeit des Teams. Bisher wurde ein Sturz durch die Spielwelt gemeldet, siehe Gitarrist. Die Gewerkschaft fordert weiterhin nur beleuchtete Tunnel.</p>
+    <p class="small after">Seit dem 24. Dezember 2026 kamen 497 Änderungen in die Projektgeschichte, und über 1100 automatische Tests überwachen die Arbeit des Teams. Bisher wurde ein Sturz durch die Spielwelt gemeldet, siehe Gitarrist. Die Gewerkschaft fordert weiterhin nur beleuchtete Tunnel.</p>
   </section>
 </main>
 

@@ -155,10 +155,6 @@
     html { scroll-behavior: auto; }
     .track img { animation: none; }
   }
-  .lang { display: flex; gap: 10px; font-size: .85rem; }
-  .lang a { color: var(--muted); text-decoration: none; }
-  .lang a[aria-current] { color: var(--text); font-weight: 600; }
-  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
   .group { margin-top: 56px; }
   .group > h3 { font-size: 1.5rem; border-left: 6px solid var(--rail); padding-left: 14px; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
@@ -169,6 +165,10 @@
   .cards .soon { grid-column: 1 / -1; border-style: dashed; }
   @media (max-width: 980px) { .cards { grid-template-columns: repeat(2, 1fr); } .cards > :last-child:nth-child(3) { grid-column: 1 / -1; } }
   @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } .cards .wide { grid-column: auto; } }
+  .lang { display: flex; gap: 10px; font-size: .85rem; }
+  .lang a { color: var(--muted); text-decoration: none; }
+  .lang a[aria-current] { color: var(--text); font-weight: 600; }
+  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
 </style>
 <link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
 <link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
@@ -297,7 +297,7 @@
         </div>
         <div>
           <h4>Ruční vysílačka</h4>
-          <p>Koupíš ji za 500 Kč u prodavačky ve vestibulu stanice Dejvická. Klávesou F přepínáš mezi baterkou a vysílačkou, se kterou můžeš ostatním psát i pěšky. Ostatní ji uvidí ve tvé ruce. Hostitel může povinný nákup vypnout.</p>
+          <p>Koupíš ji za 500 Kč u prodavačky ve vestibulu stanice Dejvická. Klávesou F přepínáš mezi baterkou a vysílačkou, se kterou můžeš ostatním psát i pěšky. Ostatní ji uvidí ve tvé ruce. Hostitel může povinný nákup vypnout. Na displeji má herní čas.</p>
         </div>
         <div>
           <h4>Dispečerka na příjmu</h4>
@@ -314,7 +314,7 @@
         </div>
         <div>
           <h4>Společný svět</h4>
-          <p>Všichni hráči mají stejný herní čas a stejné uzavřené stanice. Návěstidla reagují na soupravy všech hráčů. Když někdo otevře nebo zavře vrata, dveře, branku či tlakový uzávěr, změní se to u všech. Kdo se připojí později, uvidí je hned ve stejném stavu jako ostatní.</p>
+          <p>Všichni hráči mají stejný herní čas a stejné uzavřené stanice. Návěstidla reagují na soupravy všech hráčů. Když někdo otevře nebo zavře vrata, dveře, branku či tlakový uzávěr, změní se to u všech. Kdo se připojí později, uvidí je hned ve stejném stavu jako ostatní. Tlakový uzávěr se u ostatních zavře, až když u něj není a nejede k němu jejich vlak ani vlak řízený počítačem.</p>
         </div>
         <div>
           <h4>Soupravu si vyzvedneš v depu</h4>
@@ -327,10 +327,6 @@
         <div>
           <h4>Výběr místa startu</h4>
           <p>Místa startu jsou ve výběru seřazená tak, jak jdou po trati. Samostatná Dejvická v něm už není, zůstává Obr. Dejvická.</p>
-        </div>
-        <div class="soon">
-          <h4>Připravujeme: Dispečink</h4>
-          <p>Jednou si místo řízení vlaku sedneš za dispečerský pult a budeš řídit provoz na trati A. Ve výběru místa startu je Dispečink zatím zamčený s popiskem „ve výstavbě“.</p>
         </div>
       </div>
     </div>
@@ -454,6 +450,33 @@
     </div>
   </section>
 
+  <section class="wrap" id="dispecink">
+    <h2>Dispečink a cesta do Kaprovy</h2>
+    <p class="intro">Nemusíš jen řídit. Ve výběru místa startu zvol <b>Dispečink</b>: hra tě pustí do depa Hostivař a rovnou do dispečerského sálu v domě u kolejí.</p>
+    <div class="facts">
+      <div>
+        <h3>Zadrž a pusť vlak</h3>
+        <p>Od pultu pro linku A můžeš zadržet vlak, který stojí ve stanici, a zase ho pustit. Vlak řízený počítačem jde zadržet jen krátce po zastavení, vlak hráče až po 8 sekundách stání. Vlak se pustí sám, když od pultu vstaneš, asi 10 sekund po výpadku spojení a nejpozději po 10 minutách. Na Dejvické, na Skalce, na Strašnické a na 2. koleji na Želivského a Náměstí Míru zadržet nejde.</p>
+      </div>
+      <div>
+        <h3>Pult a obrazovky</h3>
+        <p>Na monitorech sleduješ trať a vlaky a na televizích nad pultem záběry ze stanic, zatím nehybné. Dejvickou a depo pult jen ukazuje, tam dál řídí dispečer hry. Vlakové cesty zatím stavět neumí. Obrazovky pultu jsou jen česky.</p>
+      </div>
+      <div>
+        <h3>Vysílačka na stole</h3>
+        <p>Když strojvedoucí zavolá, objeví se okno <b>Volají dispečink</b> a vybereš mu odpověď. Klávesou E u stolní vysílačky se ozveš sám: pět připravených zpráv, nebo vlastní text. Zprávy chodí pod jménem Dispečink a jsou jen psané.</p>
+      </div>
+      <div>
+        <h3>Terasa nad depem</h3>
+        <p>Ze sálu vedou dveře na střešní terasu, odkud máš depo jako na dlani.</p>
+      </div>
+      <div>
+        <h3>Nahoru do Kaprovy</h3>
+        <p>Ze stanice Staroměstská vede nově chodba se schody nahoru do Kaprovy. Projdi se po kousku ulice mezi domy. Na živé mapě je vidět, že stojíš nahoře.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="wrap" id="telemetrie">
     <h2>Živá telemetrie z kabiny</h2>
     <p class="intro">Údaje ze hry si můžeš zobrazit na dashboardu, tedy v přehledu, který se otevře v prohlížeči. Živou mapu máš i přímo ve hře a údaje můžeš použít také ve vlastním programu.</p>
@@ -484,11 +507,11 @@
       </div>
       <div>
         <h3>Co na mapě najdeš</h3>
-        <p>Otevře se přiblížená na soupravu, ve které jedeš, nebo na místo, kde stojíš. Ukazuje trať, stanice, návěstidla, vlaky i ostatní hráče a vedle nich cíl, rychlost a povolenou rychlost sledované soupravy. V seznamu hráčů jsi i ty, je v něm vidět, kdo místnost založil, kdo je správce a jakou má kdo verzi SDK.</p>
+        <p>Otevře se přiblížená na soupravu, ve které jedeš, nebo na místo, kde stojíš. Ukazuje trať, stanice, návěstidla, vlaky i ostatní hráče a vedle nich cíl, rychlost a povolenou rychlost sledované soupravy. V seznamu hráčů jsi i ty, je v něm vidět, kdo místnost založil, kdo je správce a jakou má kdo verzi SDK. U každého hráče je vidět, jestli jde pěšky, řídí, nebo se veze, a kde právě je. Nahoře uvidíš i herní čas.</p>
       </div>
       <div>
         <h3>Ovládání mapy</h3>
-        <p>Na numerické klávesnici mapu posouváš klávesami 8, 4, 6 a 2, přibližuješ a oddaluješ klávesami + a −. Klávesa 5 ukáže celou mapu, 0 a desetinná čárka přepínají soupravy. Přibližovat můžeš i kolečkem myši.</p>
+        <p>Na numerické klávesnici mapu posouváš klávesami 8, 4, 6 a 2, přibližuješ a oddaluješ klávesami + a −. Klávesa 5 ukáže celou mapu, 0 a desetinná čárka přepínají soupravy. Přibližovat můžeš i kolečkem myši. Klávesou Esc mapu zavřeš.</p>
       </div>
     </div>
   </section>
@@ -522,7 +545,7 @@
       <figcaption>Videonávod k instalaci a multiplayeru, natočený s verzí SDK 0.2.61. Novější verze už Python neinstalují a launcher se spouští souborem <code>BackInServiceSDK.exe</code>. Launcher v něm vypadá jinak a místnosti přes Steam v něm ještě nejsou. Ostatní hráči jsou v něm simulovaní. Hudba: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, licence <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
     <ol class="steps">
-      <li><h3>Stáhni a rozbal SDK</h3><p>Stáhni si <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">nejnovější balíček ZIP</a> a celý ho rozbal kamkoli. Je to jeden ZIP, který má asi 213 MiB. Python je přibalený, takže ho neinstaluješ.</p></li>
+      <li><h3>Stáhni a rozbal SDK</h3><p>Stáhni si <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">nejnovější balíček ZIP</a> a celý ho rozbal kamkoli. Je to jeden ZIP, který má asi 252 MiB. Python je přibalený, takže ho neinstaluješ.</p></li>
       <li><h3>Zavři hru a spusť <code>BackInServiceSDK.exe</code></h3><p>Otevře se launcher, který sám vyhledá nainstalovanou hru. Pokud spuštění zastaví ochrana Windows, klikni na <b>Další informace</b> a <b>Přesto spustit</b>.</p></li>
       <li><h3>Stiskni Nainstalovat a hrát</h3><p>Launcher všechno připraví a spustí hru. SDK se uloží do složky <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code>, takže rozbalenou složku pak můžeš smazat. Z internetu se při první instalaci stahuje jen UE4SS, nástroj, který do hry načítá mody. Pokud chybí Microsoft Visual C++, launcher ti po instalaci nabídne <b>Stáhnout Visual C++</b> a hru do té doby sám nespustí.</p></li>
       <li><h3>Příště už jen hraj</h3><p>Spusť hru ze Steamu, nebo v launcheru tlačítkem <b>Hrát</b>. SDK běží na pozadí a s hrou skončí.</p></li>
@@ -665,7 +688,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
 
   <section class="wrap" id="bezpecnost">
     <h2>Zpráva o bezpečnosti práce</h2>
-    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.3.260. Při vývoji nebyl zraněn žádný člověk.</p>
+    <p class="intro">SDK vyvíjí celý tým a ve hře si při tom ledacos vytrpěl. Tady je úřední přehled pracovních úrazů k verzi 0.4.366. Při vývoji nebyl zraněn žádný člověk.</p>
     <div class="facts">
       <div>
         <h3>Mrtví: 0</h3>
@@ -744,7 +767,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         <p>Odbory ho strojvůdcům uznávají jen jako náhradní dopravu při výluce. Nemá jízdní řád, nehouká a nikdo v něm neřekne „ukončete výstup a nástup“. Agentům zase vadí, že vede jen do nejbližší stanice, a to až když zmizí vlak. Na rande na Dejvickou se s ním spolehlivě nedostanou. Dispečink vzkazuje: „Přestaňte se teleportovat a jeďte podle rozhledu. Konec.“</p>
       </div>
     </div>
-    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 391 změn a na práci týmu dohlíží přes 1100 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
+    <p class="small after">Od 24. prosince 2026 přibylo do historie projektu 497 změn a na práci týmu dohlíží přes 1100 automatických testů. Propad herním světem je zatím hlášený jeden, viz kytarista. Odbory dál žádají jen o rozsvícené tunely.</p>
   </section>
 </main>
 

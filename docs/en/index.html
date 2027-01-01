@@ -155,10 +155,6 @@
     html { scroll-behavior: auto; }
     .track img { animation: none; }
   }
-  .lang { display: flex; gap: 10px; font-size: .85rem; }
-  .lang a { color: var(--muted); text-decoration: none; }
-  .lang a[aria-current] { color: var(--text); font-weight: 600; }
-  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
   .group { margin-top: 56px; }
   .group > h3 { font-size: 1.5rem; border-left: 6px solid var(--rail); padding-left: 14px; }
   .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 20px; }
@@ -169,6 +165,10 @@
   .cards .soon { grid-column: 1 / -1; border-style: dashed; }
   @media (max-width: 980px) { .cards { grid-template-columns: repeat(2, 1fr); } .cards > :last-child:nth-child(3) { grid-column: 1 / -1; } }
   @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } .cards .wide { grid-column: auto; } }
+  .lang { display: flex; gap: 10px; font-size: .85rem; }
+  .lang a { color: var(--muted); text-decoration: none; }
+  .lang a[aria-current] { color: var(--text); font-weight: 600; }
+  @media (max-width: 820px) { .top { flex-wrap: wrap; gap: 12px; } }
 </style>
 <link rel="alternate" hreflang="cs" href="https://krtektm.github.io/BackInServiceSDK/">
 <link rel="alternate" hreflang="en" href="https://krtektm.github.io/BackInServiceSDK/en/">
@@ -297,7 +297,7 @@
         </div>
         <div>
           <h4>Handheld radio</h4>
-          <p>You can buy it for 500 CZK from the shop assistant in the hall of Dejvická station. The F key switches between the flashlight and the radio, which lets you write to others on foot too. Others see it in your hand. The host can switch off the required purchase.</p>
+          <p>You can buy it for 500 CZK from the shop assistant in the hall of Dejvická station. The F key switches between the flashlight and the radio, which lets you write to others on foot too. Others see it in your hand. The host can switch off the required purchase. Its display shows the game time.</p>
         </div>
         <div>
           <h4>The dispatcher is listening</h4>
@@ -314,7 +314,7 @@
         </div>
         <div>
           <h4>A shared world</h4>
-          <p>All players have the same game time and the same closed stations. Signals react to everyone's trains. When someone opens or closes a gate, door, barrier or pressure door, it changes for everybody. Players who join later see the same state as the others right away.</p>
+          <p>All players have the same game time and the same closed stations. Signals react to everyone's trains. When someone opens or closes a gate, door, barrier or pressure door, it changes for everybody. Players who join later see the same state as the others right away. A pressure door closes for the other players only once neither their train nor a computer-driven train is at it or heading for it.</p>
         </div>
         <div>
           <h4>You collect your train at the depot</h4>
@@ -327,10 +327,6 @@
         <div>
           <h4>Choosing a starting point</h4>
           <p>The starting points are listed in the order in which they follow along the line. The separate Dejvická entry is gone, Obr. Dejvická stays.</p>
-        </div>
-        <div class="soon">
-          <h4>In preparation: Dispatch</h4>
-          <p>One day, instead of driving a train, you will sit down at the dispatcher's desk and control the traffic on line A. For now Dispatch is locked in the choice of starting points and marked “under construction”.</p>
         </div>
       </div>
     </div>
@@ -454,6 +450,33 @@
     </div>
   </section>
 
+  <section class="wrap" id="dispecink">
+    <h2>Dispatch centre and a way up to Kaprova street</h2>
+    <p class="intro">You don't have to drive. Choose <b>Dispečink</b> (dispatch centre) in the start location list: the game takes you to Hostivař depot and straight into the dispatch hall in a house by the tracks.</p>
+    <div class="facts">
+      <div>
+        <h3>Hold and release a train</h3>
+        <p>From the line A desk you can hold a train standing at a station and release it again. A computer-driven train can only be held shortly after it stops, a player's train only after it has stood for 8 seconds. The train is released on its own when you get up from the desk, about 10 seconds after a lost connection, and after 10 minutes at the latest. Holding is not possible at Dejvická, at Skalka, at Strašnická, or on track 2 at Želivského and Náměstí Míru.</p>
+      </div>
+      <div>
+        <h3>Desk and screens</h3>
+        <p>The monitors show the line and the trains, and the televisions above the desk show views of the stations, still pictures for now. Dejvická and the depot are only displayed; the game's own dispatcher runs them. The desk cannot set train routes yet. Its screens are in Czech only.</p>
+      </div>
+      <div>
+        <h3>Radio on the desk</h3>
+        <p>When a driver calls, a window titled <b>Volají dispečink</b> (the dispatch centre is being called) appears and you pick the answer. Press E at the desk radio to speak up yourself: five prepared messages or your own text. The messages are sent under the name Dispečink and are text only.</p>
+      </div>
+      <div>
+        <h3>Terrace above the depot</h3>
+        <p>A door leads from the hall to a roof terrace with the whole depot in front of you.</p>
+      </div>
+      <div>
+        <h3>Up to Kaprova street</h3>
+        <p>A new corridor with stairs leads from Staroměstská station up to Kaprova street. Take a walk along a short stretch of the street between the houses. The live map shows that you are up there.</p>
+      </div>
+    </div>
+  </section>
+
   <section class="wrap" id="telemetrie">
     <h2>Live telemetry from the cab</h2>
     <p class="intro">You can view the game data on the dashboard, an overview that opens in the browser. The live map is also right in the game, and you can use the data in your own program.</p>
@@ -484,11 +507,11 @@
       </div>
       <div>
         <h3>What you find on the map</h3>
-        <p>It opens zoomed on the train you are riding, or on the place where you stand. It shows the track, stations, signals, trains and other players, with the destination, speed and permitted speed of the followed train beside them. You are in the player list too, and it shows who created the room, who the administrator is and which SDK version everyone has.</p>
+        <p>It opens zoomed on the train you are riding, or on the place where you stand. It shows the track, stations, signals, trains and other players, with the destination, speed and permitted speed of the followed train beside them. You are in the player list too, and it shows who created the room, who the administrator is and which SDK version everyone has. For each player you can see whether they are walking, driving or riding along, and where they are. The game time is shown at the top.</p>
       </div>
       <div>
         <h3>Map controls</h3>
-        <p>Move the map with 8, 4, 6 and 2 on the numeric keypad and zoom with + and −. Key 5 shows the whole map, 0 and the decimal key switch trains. You can also zoom with the mouse wheel.</p>
+        <p>Move the map with 8, 4, 6 and 2 on the numeric keypad and zoom with + and −. Key 5 shows the whole map, 0 and the decimal key switch trains. You can also zoom with the mouse wheel. Esc closes the map.</p>
       </div>
     </div>
   </section>
@@ -522,7 +545,7 @@
       <figcaption>Video guide to installation and multiplayer, recorded with SDK version 0.2.61. Newer versions no longer install Python and the launcher is started with <code>BackInServiceSDK.exe</code>. The launcher looks different in it and Steam rooms are not in it yet. The other players in it are simulated. Music: <a href="https://www.scottbuckley.com.au/library/origami/">Origami</a>, Scott Buckley, licence <a href="https://creativecommons.org/licenses/by/4.0/deed.cs">CC BY 4.0</a>.</figcaption>
     </figure>
     <ol class="steps">
-      <li><h3>Download and unpack the SDK</h3><p>Download the <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">latest ZIP package</a> and unpack all of it anywhere. It is a single ZIP of about 213 MiB. Python is included, so you don't install it.</p></li>
+      <li><h3>Download and unpack the SDK</h3><p>Download the <a data-download href="https://github.com/KRtekTM/BackInServiceSDK/releases/latest">latest ZIP package</a> and unpack all of it anywhere. It is a single ZIP of about 252 MiB. Python is included, so you don't install it.</p></li>
       <li><h3>Close the game and run <code>BackInServiceSDK.exe</code></h3><p>The launcher opens and finds the installed game by itself. If Windows protection stops the start, click <b>More info</b> and <b>Run anyway</b>.</p></li>
       <li><h3>Press Install and play</h3><p>The launcher prepares everything and starts the game. The SDK is saved to <code>%LOCALAPPDATA%\Programs\BackInServiceSDK</code>, so you can then delete the unpacked folder. The first installation downloads only UE4SS from the internet, a tool that loads mods into the game. If Microsoft Visual C++ is missing, the launcher offers <b>Download Visual C++</b> after installing and does not start the game by itself until then.</p></li>
       <li><h3>Next time, just play</h3><p>Start the game from Steam, or with the <b>Play</b> button in the launcher. The SDK runs in the background and ends with the game.</p></li>
@@ -665,7 +688,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
 
   <section class="wrap" id="bezpecnost">
     <h2>Occupational safety report</h2>
-    <p class="intro">A whole team develops the SDK and has been through quite a lot in the game. Here is the official list of work injuries for version 0.3.260. No human was harmed during development.</p>
+    <p class="intro">A whole team develops the SDK and has been through quite a lot in the game. Here is the official list of work injuries for version 0.4.366. No human was harmed during development.</p>
     <div class="facts">
       <div>
         <h3>Dead: 0</h3>
@@ -744,7 +767,7 @@ python -m bis_telemetry --source mock serve --mp-demo</code></pre></div>
         <p>The unions let drivers count it only as replacement transport during a closure. It has no timetable, it doesn't sound a horn and nobody in it says “stop boarding and alighting”. The agents complain that it only goes to the nearest station, and only once the train disappears. It is no reliable way to get to a date at Dejvická. A message from dispatch: “Stop teleporting and drive on sight. Over.”</p>
       </div>
     </div>
-    <p class="small after">Since 24 December 2026 the project history has gained 391 changes and over 1100 automated tests watch the team's work. So far one fall through the game world has been reported, see the guitarist. The unions still only demand lit tunnels.</p>
+    <p class="small after">Since 24 December 2026 the project history has gained 497 changes and over 1100 automated tests watch the team's work. So far one fall through the game world has been reported, see the guitarist. The unions still only demand lit tunnels.</p>
   </section>
 </main>
 
