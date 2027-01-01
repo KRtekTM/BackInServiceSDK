@@ -1,7 +1,8 @@
 -- The level selection of the main menu: the places are in the order of the line, and the
--- platform of Dejvická gives its tile to the dispatcher's hall, which is still being built.
--- A tile carries its own place with it, so moving it does not change where it leads. The one
--- of the hall leads nowhere, and neither the mouse nor the keys stop at it.
+-- platform of Dejvická gives its tile to the dispatcher's hall. A tile carries its own place
+-- with it, so moving it does not change where it leads. The one of the hall leads to the depot,
+-- where the hall is, and ghost_dispatch takes the player inside as soon as he is there. When the
+-- SDK has no hall, the tile is locked: it leads nowhere and neither the mouse nor the keys stop at it.
 -- The picture comes from the SDK; without it the menu is as the game made it.
 local ue = require("ghost_unreal")
 local can = require("ghost_can")
@@ -15,14 +16,16 @@ local ORDER = {
     {BUTTON, "DA_obrat_dejvicka"}, {BUTTON .. "_4", "DA_KS_NM"}, {BUTTON .. "_7", "DA_ZEL1_obr"}, {BUTTON .. "_1", "DA_obr_strasnicka"},
     {BUTTON .. "_2", "DA_skalka"}, {BUTTON .. "_6", "DA_DH"}, {BUTTON .. "_3", "DA_dejvicka"}, {BUTTON .. "_5", "DA_BYT"},
 }
-local COLUMNS, LOCKED = 4, 7
+local COLUMNS, DEPOT, HALL = 4, 6, 7
 local CONTROLS = {"WBP_ComboBox_mu", "WBP_Slider_hour", "WBP_ComboBox_min"}
 local SIDES = {"Up", "Down", "Left", "Right"}
 local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local HIT_TEST_INVISIBLE, CENTER, HIGHLIGHTED = 3, 2, 1
 local MISSING_MS = 3000          -- a short silence of the SDK does not change the menu
-local menu, tiles, old, note, last_seen
+local menu, tiles, old, note, last_seen, open
+local chosen                     -- he goes to the hall; it has to outlast the change of the map
 
+-- Not ``chosen``: this comes with every new map.
 function places.reset() menu, tiles, old, note, last_seen = nil, nil, nil, nil, nil end
 
 local function text_of(label) return ue.result(ue.result(label, "GetText"), "ToString") end
@@ -90,22 +93,38 @@ local function add_note(owner, image)
     return label
 end
 
-local function lock(owner, world, picture)
-    local button = tiles[LOCKED].button
-    -- First of all it must lead nowhere, whatever happens later.
-    set(button, "LevelMetaData", nil)
+-- Both the depot and the hall start the same way, so it is remembered over which tile he was last.
+-- To be called in every frame of the level selection: from there to the click it may be a moment.
+function places.watch()
+    if not tiles or not open then return end
+    local at
+    for index, tile in ipairs(tiles) do
+        if not ue.valid(tile.button) then return end
+        if ue.result(tile.button, "IsHovered") == true then at = index break end
+        if not at and ue.get(tile.button, "HighlightState") == HIGHLIGHTED then at = index end
+    end
+    if at then chosen = at == HALL end
+end
+function places.chosen() return chosen == true end
+function places.forget() chosen = nil end
+
+local function change(owner, world, picture)
+    local button = tiles[HALL].button
+    -- First of all it must not lead to Dejvická, whatever happens later.
+    set(button, "LevelMetaData", open and ue.get(tiles[DEPOT].button, "LevelMetaData") or nil)
     local image, label = ue.get(button, "LevelImage"), ue.get(button, "ButtonText")
     old = {visibility = ue.result(button, "GetVisibility") or 0, name = text_of(label), picture = ue.path(ue.get(ue.get(image, "Brush"), "ResourceObject"))}
-    ue.call(button, "SetVisibility", HIT_TEST_INVISIBLE)
+    if not open then ue.call(button, "SetVisibility", HIT_TEST_INVISIBLE) end
     local texture = can.picture(world, picture)
     if texture then ue.call(image, "SetBrushFromTexture", texture, false) else ue.call(image, "SetOpacity", 0) end
+    if open then return end
     ue.call(label, "SetRenderOpacity", 0.6)
     note = add_note(owner, image)
 end
 
 -- The arrows go past the locked tile. The game may count its neighbours again at any time.
 local function skip_locked(owner)
-    local closed = tiles[LOCKED].button
+    local closed = tiles[HALL].button
     local key = ue.key(closed)
     local function pass(item)
         if not ue.valid(item) or ue.key(item) == key then return end
@@ -133,10 +152,10 @@ local function give_back()
         for _, tile in ipairs(tiles) do
             if ue.valid(tile.button) and ue.valid(tile.slot) then put(tile, tile.row, tile.column) end
         end
-        local button = tiles[LOCKED].button
+        local button = tiles[HALL].button
         if ue.valid(button) and old then
             local image, label = ue.get(button, "LevelImage"), ue.get(button, "ButtonText")
-            local place, picture = ORDER[LOCKED][2], old.picture and ue.object(old.picture)
+            local place, picture = ORDER[HALL][2], old.picture and ue.object(old.picture)
             local data = ue.object(FOLDER .. place .. "." .. place)
             if data then set(button, "LevelMetaData", data) end
             if picture then ue.call(image, "SetBrushFromTexture", picture, false) end
@@ -152,14 +171,17 @@ local function give_back()
     tiles, old, note = nil, nil, nil
 end
 
--- ``owner`` is the level selection on the screen, ``picture`` the tile of the hall.
-function places.tick(owner, picture, world, now)
+-- ``owner`` is the level selection on the screen, ``picture`` the tile of the hall, ``ready``
+-- whether there is a hall to go to.
+function places.tick(owner, picture, world, now, ready)
     if not ue.valid(menu) or ue.key(menu) ~= ue.key(owner) then
         places.reset()
         menu = owner
     end
     if type(picture) == "string" and picture ~= "" then
-        last_seen = now
+        last_seen, ready = now, ready == true
+        if tiles and open ~= ready then give_back() end
+        open = ready
     elseif not tiles or now - last_seen < MISSING_MS then
         return
     else
@@ -169,12 +191,12 @@ function places.tick(owner, picture, world, now)
     if not tiles then
         tiles = find_tiles(owner)
         if not tiles then return end
-        lock(owner, world, picture)
+        change(owner, world, picture)
         for index, tile in ipairs(tiles) do put(tile, (index - 1) // COLUMNS, (index - 1) % COLUMNS) end
         ue.call(owner, "SetupNavigation")
     end
-    skip_locked(owner)
-    write(ue.get(tiles[LOCKED].button, "ButtonText"), lang.text("game.menu.dispatcher"))
+    if not open then skip_locked(owner) end
+    write(ue.get(tiles[HALL].button, "ButtonText"), lang.text("game.menu.dispatcher"))
     if ue.valid(note) then write(note, lang.text("game.menu.building")) end
 end
 

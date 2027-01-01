@@ -12,6 +12,7 @@ local FONT = "/Game/GEN3/FONT/overpass-mono-bold_Font.overpass-mono-bold_Font"
 local VISIBLE, COLLAPSED, NO_HIT = 0, 1, 3
 local ORDER = 100                -- the menu of the game lies lower and would take the mouse
 local LOOK_MS, KEEP_S, COMMAND_S, TOAST_S, BACK_S, ENTER_S = 100, 2, 15, 15, 0.6, 0.7
+local KEY_S = 1.5                 -- the longest press of Escape that is still only a step back
 -- From the middle of the screen, in the units of the menu.
 local LEFT, WIDTH, ROW_HEIGHT, LINE_HEIGHT, GAP, ROW_LEFT = -700, 1400, 46, 38, 5, 16
 -- One room is one line. What does not fit into its column ends with "…"; the panel under
@@ -182,8 +183,18 @@ local function drop_screen()
     screen = nil
 end
 
-local function close()
+-- The front page of the game asks whether to quit when Escape is released over it. That may be the
+-- same press that has just closed our screen, and nothing in the menu says that a key is still down.
+local back_at
+local function allow_back(value)
+    back_at = nil
+    if ue.valid(front) then ue.call(front, "SetAllowPressBack", value) end
+end
+
+local function close(by_key)
     drop_screen()
+    allow_back(not by_key)
+    if by_key then back_at = clock() + KEY_S end
     if ue.valid(front) then
         ue.call(front, "SetVisibility", VISIBLE)
         refocus = view == "sdk" and sdk_item or item
@@ -194,9 +205,9 @@ end
 
 local open
 
-local function back()
+local function back(escape)
     if joining() then send("leave") end
-    if view == "list" or view == "sdk" then close() else open("list") end
+    if view == "list" or view == "sdk" then close(escape) else open("list") end
 end
 
 local function new_screen(title)
@@ -225,7 +236,11 @@ local function submit_password()
 end
 
 local function choose(row)
-    if joining() or row.compatible == false then return end
+    if joining() then return end
+    if row.compatible == false then
+        screen.note = row.older == true and lang.text("game.rooms.older_sdk") or nil
+        return
+    end
     wanted_key = row.key
     -- The launcher knows the password of the own room.
     if row.password == true and row.own ~= true then
@@ -410,7 +425,7 @@ function VIEWS.list()
         screen.detail[index] = {widget = label, text = " "}
     end
     add_button(lang.text("game.rooms.create_room"), 0, 850, 400, function() if not joining() then open("create") end end)
-    add_button(lang.text("game.rooms.refresh"), 420, 850, 260, function() if not joining() then send("refresh") end end)
+    add_button(lang.text("game.rooms.refresh"), 420, 850, 260, function() if not joining() then screen.note = nil send("refresh") end end)
     add_button(lang.text("game.rooms.back"), 1140, 850, 260, back)
     fill_rows()
     show_detail()
@@ -553,6 +568,7 @@ function open(name, ...)
         return
     end
     ue.call(front, "SetVisibility", COLLAPSED)
+    allow_back(false)
     pressed.enter, pressed.back = false, false
     screen.focus = screen.fields[1] or (screen.rows[1] or screen.controls[1]).box
     share()
@@ -563,6 +579,7 @@ local function status_line()
         local problem = ERRORS[sdk.error] and lang.text("game.sdk.error." .. sdk.error)
         return problem or sdk_text("line"), problem and AMBER or nil
     end
+    if view == "list" and screen.note and not joining() then return screen.note, AMBER end
     if type(state.text) == "string" and state.text ~= "" and not joining() then return state.text, AMBER end
     if joining() then
         local name = state.chosen
@@ -628,7 +645,7 @@ local function use_screen(look)
     local enter, escape = pressed.enter, pressed.back
     pressed.enter, pressed.back = false, false
     if escape then
-        back()
+        back(true)
         return
     end
     if enter and screen.enter and typing() then
@@ -841,6 +858,7 @@ function rooms.offered_sdk() return sdk ~= nil and ue.valid(sdk_item) and ue.get
 -- ``page`` is the front page and ``choosing`` says that the level selection is open;
 -- both only in the main menu, and only now and then.
 function rooms.tick(level, payload, now, world, page, choosing)
+    if back_at and clock() >= back_at then allow_back(true) end
     local news = type(payload.rooms) == "table" and payload.rooms or nil
     if news then
         state, state_at = news, clock()
@@ -912,6 +930,7 @@ end
 
 -- The menu belongs to the old world; the engine removes it on travel.
 function rooms.reset()
+    if view or back_at then allow_back(true) end
     front, item, down, view, screen, wanted_key = nil, nil, false, nil, nil, nil
     game_order, refocus = nil, nil
     sdk_item, sdk_down, dashboard_until, quit_at = nil, false, nil, nil

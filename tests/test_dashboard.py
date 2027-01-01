@@ -501,7 +501,7 @@ for (const language of ["cs", "en", "de", "ru", "uk"]) {
     cut("    function carSlice(", "    function readJson("), fresh);
   fresh.evil = evil;
   vm.runInContext(`globalThis.shown = [
-    tooltipHtml({ remote: true, player_name: evil, name: evil, evc: evil, sequence_number: evil, destination: evil, station_id: evil,
+    tooltipHtml({ remote: true, player_name: evil, name: evil, vehicle_number: evil, sequence_number: evil, destination: evil, station_id: evil,
       speed: evil, speed_limit: evil, next_speed_limit: evil, passengers: evil }),
     signalTooltipHtml({ signal: { id: evil }, aspect: null })];
     renderConsist({ consist: [{ role: evil, train_type: evil }], train: {} });`, fresh);
@@ -509,6 +509,11 @@ for (const language of ["cs", "en", "de", "ru", "uk"]) {
     assert(!text.includes("<img") && text.includes("&#60;img src=x onerror=&#34;alert(&#39;1&#39;)&#34;&#62;{name}&#38;"), text);
   }
   assert(!/undefined|(train|consist|signal)\.[a-z]/.test(fresh.shown.join()), fresh.shown.join());
+  const numbers = vm.runInContext(`[
+    fleetNumber({ evc: "3925.1", consist: [{ vehicle_number: "1014" }, null, { vehicle_number: "1017", possessed: true }] }),
+    fleetNumber({ evc: "3925.1", consist: [{ vehicle_number: "1014" }, {}] }), fleetNumber({ evc: "3925.1", vehicle_number: "1020" }),
+    fleetNumber({ evc: "3925.1" })]`, fresh);
+  assert.deepStrictEqual([...numbers], ["1017", "1014", "1020", "—"]);
 }
 '''
     )

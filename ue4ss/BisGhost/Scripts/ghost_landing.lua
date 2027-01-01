@@ -1,7 +1,8 @@
 -- A map is still being read from the disk when the player already stands in it, and who
 -- takes a step before the floor is there falls below the world. So he is held where the
 -- map begins until there is a floor, and whoever falls out of the world anyway is put
--- back where he stood last. Who sits in a train is left alone.
+-- back where he stood last. Who sits in a train is left alone. In Brno it is known how low
+-- one can stand, so who got stuck in a pit of the ground is put back as well.
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local landing = {}
@@ -11,12 +12,13 @@ local TIMES = 3                    -- the floor has to be found in a row
 local DEEP_CM, BOTTOM_CM = 400, 20000
 local START_CM = 150               -- this near a start of the map he has just come
 local FALLEN_CM, STEP_MS, AGAIN_MS = 300, 500, 4000
+local PIT_CM, STAND_CM = 50, 84    -- this deep is a pit; the middle of who stands is this high
 local NEAR = {{35, 0}, {-35, 0}, {0, 35}, {0, -35}}
 local FAR = {{200, 0}, {-200, 0}, {0, 200}, {0, -200}}
 local NO_COLOR = {R = 0, G = 0, B = 0, A = 0}
-local fresh, hold, stood, step_at, saved_at
+local fresh, hold, stood, step_at, saved_at, pit
 
-function landing.reset() fresh, hold, stood, step_at, saved_at = true, nil, {}, 0, nil end
+function landing.reset() fresh, hold, stood, step_at, saved_at, pit = true, nil, {}, 0, nil, nil end
 
 -- Whether there is something to stand on below ``point``, ``deep`` cm at the most.
 function landing.floor(context, point, deep)
@@ -80,21 +82,39 @@ local function arrive(context, pawn, player, now, covered)
 end
 
 -- ``safe`` is where he is put when the last place does not hold him either.
-local function catch(context, pawn, player, safe, now)
-    if ue.result(ue.get(pawn, "CharacterMovement"), "IsFalling") ~= true then
-        if now >= step_at then
-            step_at = now + STEP_MS
-            stood = {player, stood[1]}
+local function back(context, pawn, player, safe, now, what)
+    local again = saved_at and now - saved_at < AGAIN_MS
+    local to = again and safe or stood[2] or stood[1] or safe
+    if not to then return end
+    saved_at, pit = now, nil
+    put(context, pawn, {x = to.x, y = to.y, z = to.z + 5})
+    print(string.format("[BisGhost] a player %s at %.0f %.0f %.0f and is back", what, player.x, player.y, player.z))
+end
+
+-- How deep his feet are below the lowest place one can stand on there; below zero he is above it.
+local function depth(pawn, player, level)
+    local floor = level and ue.get(pawn, "IsSitting") ~= true and level(player)
+    if not floor then return nil end
+    local half = ue.get(pawn, "bIsCrouched") == true and ue.get(ue.get(pawn, "CapsuleComponent"), "CapsuleHalfHeight")
+    return floor - player.z + (type(half) == "number" and half or STAND_CM)
+end
+
+local function catch(context, pawn, player, safe, now, level)
+    local falling = ue.result(ue.get(pawn, "CharacterMovement"), "IsFalling") == true
+    if now >= step_at then
+        step_at = now + STEP_MS
+        local deep = depth(pawn, player, level)
+        if deep and deep > PIT_CM then
+            if pit then return back(context, pawn, player, safe, now, "was in a pit") end
+            pit = true
+        else
+            pit = nil
+            if not falling and (not deep or deep <= 0) then stood = {player, stood[1]} end
         end
-        return
     end
     local last = stood[1]
-    if not last or player.z > last.z - FALLEN_CM or landing.floor(context, player, BOTTOM_CM) then return end
-    local again = saved_at and now - saved_at < AGAIN_MS
-    local to = again and safe or stood[2] or last
-    saved_at = now
-    put(context, pawn, {x = to.x, y = to.y, z = to.z + 5})
-    print(string.format("[BisGhost] a player fell out of the world at %.0f %.0f %.0f and is back", player.x, player.y, player.z))
+    if not falling or not last or player.z > last.z - FALLEN_CM or landing.floor(context, player, BOTTOM_CM) then return end
+    back(context, pawn, player, safe, now, "fell out of the world")
 end
 
 -- Whether he already stands in the new map, or sits in a train and needs no floor.
@@ -106,12 +126,13 @@ end
 
 -- ``busy`` is true while somebody else moves him and holds him, ``covered`` while he sees
 -- only a loading screen (ghost_veil): then he is held as long as there is no floor.
-function landing.tick(context, safe, busy, now, covered)
+-- ``level`` tells how low one can stand at a point, only on the square (brno_ground).
+function landing.tick(context, safe, busy, now, covered, level)
     local pawn = ue.get(context, "Pawn")
-    if ue.class_name(pawn) ~= "BP_FirstPersonCharacter_C" then stood = {} return end
-    if busy then fresh, hold, stood = false, nil, {} return end
+    if ue.class_name(pawn) ~= "BP_FirstPersonCharacter_C" then stood, pit = {}, nil return end
+    if busy then fresh, hold, stood, pit = false, nil, {}, nil return end
     local player = motion.point(ue.result(pawn, "K2_GetActorLocation"))
-    if player and not arrive(context, pawn, player, now, covered) then catch(context, pawn, player, safe, now) end
+    if player and not arrive(context, pawn, player, now, covered) then catch(context, pawn, player, safe, now, level) end
 end
 
 function landing.release()

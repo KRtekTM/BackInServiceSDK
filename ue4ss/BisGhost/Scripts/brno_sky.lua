@@ -1,6 +1,7 @@
 local ue = require("ghost_unreal")
 local easy = require("brno_easy")
 local mushroom = require("ghost_mushroom")
+local fume = require("brno_smoke")
 local sky = {}
 
 -- Everything that flies and shines. The game has no effect that could do it, so
@@ -51,10 +52,8 @@ local HEADS, POPS = 4, 10        -- groups that go out, or crack, together
 local GRAVITY = 9.81
 local COMET_SLOTS = 10
 local LIGHTS, LIGHT_REACH, LIGHT_POWER = 3, 16000, 26000
--- For how long the clouds stay; a long show has to make do with the same number.
-local SMOKE_S, STILL = 60, {x = 12, y = -7}   -- the clouds hardly move either
-local WIND = STILL
-sky.SMOKE_S = SMOKE_S
+local STILL = {x = 12, y = -7}
+local WIND = STILL                -- what the stars drift with; the smoke has its own, see brno_smoke.lua
 sky.BANGERS, sky.BANGERS_STEP = 14, 0.085
 
 function sky.rise(shot) return shot.high > 0 and 0.75 + shot.high / (show.CLIMB or 72) or 0 end
@@ -64,7 +63,10 @@ local function ends(kind) return kind.life + math.max((kind.pops or 0) + 0.1, ki
 
 -- The show that is on, its course and since when.
 local shots, course, began = {}, 1, nil
+local bank = {}                 -- the large clouds high up
+local left, leaves, planned = {}, {}, nil      -- what smoke every shot leaves, the models for it, for which variant
 local seen_from = {}
+local used, smoking = {}, {}    -- number of a shot: the seed of its stars and the model of their smoke
 local seconds = {}              -- second of the show: numbers of the shots that are to be seen in it
 local tags = {}                 -- letter: names of owners, so that they are not put together in every frame
 local function tag(letter, index)
@@ -77,13 +79,14 @@ end
 
 -- Gets the show of a launch ready and says which course it has.
 function sky.begin(start)
+    if planned ~= easy.any() then sky.plan() began = nil end
     if began ~= start then
         began = start
         shots, course = show.make(start)
-        seen_from, seconds = {}, {}
+        seen_from, seconds, used, smoking = {}, {}, {}, {}
         for index, shot in ipairs(shots) do
             local kind = KINDS[shot.kind]
-            local last = shot.at + math.max(kind and ends(kind) or 0, SMOKE_S + 2)
+            local last = shot.at + math.max(kind and ends(kind) or 0, left[index] and left[index].ends + 1 or 0)
             for second = math.floor(shot.at - sky.rise(shot)), math.floor(last) do
                 seconds[second] = seconds[second] or {}
                 table.insert(seconds[second], index)
@@ -344,15 +347,98 @@ local function comet_part(slot)
     return mesh
 end
 
+-- Smoke is soft pieces of a picture that reach far into each other. ``a`` and ``b`` are the ends of a
+-- piece, ``wide`` half its width; two pieces across each other are seen from everywhere.
+local function wisp(mesh, a, b, wide, number, crossed)
+    local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+    local long = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if long < 1e-5 then return end
+    local ux, uy, uz = dx / long, dy / long, dz / long
+    local flat, sx, sy = math.sqrt(ux * ux + uy * uy), 1, 0
+    if flat > 1e-4 then sx, sy = -uy / flat, ux / flat end
+    local left_, top = number % 2 / 2, number // 2 % 2 / 2
+    local middle, half, picture = {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}, {dx * 0.85, dy * 0.85, dz * 0.85}, {left_, top, left_ + 0.5, top + 0.5}
+    sheet(mesh, middle, half, {sx * wide, sy * wide, 0}, picture)
+    if crossed then sheet(mesh, middle, half, {-uz * sy * wide, uz * sx * wide, (ux * sy - uy * sx) * wide}, picture) end
+end
+
+-- Through which times of the burst a section of its smoke goes.
+local function mist_times(name, part)
+    local list, slots = times(name), KINDS[name].slots
+    local function at(n) return list[math.floor(slots * n / fume.SECTIONS + 0.5) + 1] end
+    return at(part - 1), at(part)
+end
+
+-- The smoke of a burst on the very ways of its stars: old and wide in the middle, fresh and thin at the ends.
+local mist_part, wake_part, bank_part
+function mist_part(name, part, seed)
+    local mesh, kind, own = builder(), KINDS[name], fume.KINDS[name]
+    local thinner = easy.any()
+    local ways = math.min(kind.stars, thinner and math.ceil(own.ways * 0.5) or own.ways)
+    local from, to = mist_times(name, part)
+    local first = -math.log(1 - fume.FROM) / kind.drag
+    for number = 1, ways do
+        local index = math.floor((number - 0.5) * kind.stars / ways) + 1
+        if name == "ring" and index % 3 == 0 then index = index + 1 end       -- the ring, not what is in it
+        local life = burns(index, seed) * kind.life
+        if index <= kind.stars and not missing(name, index, seed) then
+            local x, y, z = WAYS[name](index, kind.stars, seed)
+            for piece = 1, fume.PIECES do
+                local a = math.max(first, from + (to - from) * (piece - 1) / fume.PIECES)
+                local b = math.min(life, from + (to - from) * piece / fume.PIECES)
+                if b > a then
+                    local old = 1 - 0.68 * opened(kind, (a + b) / 2) / opened(kind, kind.life)
+                    wisp(mesh, {place(kind, x, y, z, a)}, {place(kind, x, y, z, b)}, own.wide * old * (0.8 + 0.4 * chance(index + seed, 33)), index + piece, not thinner)
+                end
+            end
+        end
+    end
+    return mesh
+end
+
+-- The trace of a rocket one unit long up the X axis and one wide at the bottom, with a puff at the tube.
+function wake_part(part)
+    local mesh = builder()
+    local a, b = (part - 1) / fume.STEPS, part / fume.STEPS
+    for piece = 0, 1 do
+        local from, to = a + (b - a) * piece / 2, a + (b - a) * (piece + 1) / 2
+        wisp(mesh, {from, 0, 0}, {to, 0, 0}, 1 - 0.6 * (from + to) / 2, part * 2 + piece, true)
+    end
+    if part == 1 then wisp(mesh, {0, 0, 0}, {0.012, 0, 0}, 1.7, 1, true) end
+    return mesh
+end
+
+-- A large cloud: a few pictures of smoke over each other, wider than high, none of them level.
+function bank_part(seed)
+    local mesh, many = builder(), easy.any() and fume.BANK.fewer or fume.BANK.pieces
+    for number = 1, many do
+        local turn = 2 * math.pi * (number + chance(seed + number, 41)) / many
+        local far, size = 0.42 + 0.12 * chance(seed + number, 42), 0.62 + 0.16 * chance(seed + number, 43)
+        local roll = (chance(seed + number, 44) - 0.5) * 1.6 + math.pi * (number % 2)
+        local c, s = math.cos(roll), math.sin(roll)
+        local picture = seed + number
+        local a, b = picture % 2 / 2, picture // 2 % 2 / 2
+        sheet(mesh, {0.05 * number, far * math.cos(turn), 0.6 * far * math.sin(turn)}, {0, size * c, 0.75 * size * s}, {0, -size * s, 0.75 * size * c},
+            {a + 0.004, b + 0.004, a + 0.496, b + 0.496})
+    end
+    return mesh
+end
+
 -- The parts of a model by its name, for instance "peony trail".
 local function parts_of(model)
+    if model:find("^mist") then return fume.SECTIONS end
     local name, what = model:match("^(%S+) ?(%S*)$")
     if name == "comet" then return COMET_SLOTS end
     if name == "tip" or name == "glow" or name == "smoke" or name == "crack" then return 1 end
+    if name == "bank" then return 1 end
+    if name == "wake" then return fume.STEPS end
     return what == "trail" and KINDS[name].slots or what == "pops" and POPS or HEADS
 end
 
 function sky.shape(model, part, seed)
+    if model:find("^mist") then return mist_part(model:match("^mist (%S+)"), part, seed) end
+    if model == "wake" then return wake_part(part) end
+    if model == "bank" then return bank_part(seed) end
     local name, what = model:match("^(%S+) ?(%S*)$")
     if name == "comet" then return comet_part(part) end
     if name == "tip" then return comet_part(COMET_SLOTS + 1) end
@@ -369,7 +455,8 @@ end
 
 -- How many of each model are seen at once at most.
 local function stock_list()
-    local list = {{"glow", show.GLOWS or 7}, {"crack", 3}, {"smoke", show.SMOKES or 34}}
+    local list = {{"glow", show.GLOWS or 7}, {"crack", 3}}
+    for _, entry in ipairs(leaves) do list[#list + 1] = entry end
     local function busiest(uses, from, to)
         local most = 0
         for _, plan in ipairs(show.COURSES) do
@@ -398,7 +485,23 @@ local function stock_list()
     end
     return list
 end
-local STOCK = stock_list()
+
+local STOCK
+local queue, queued = nil, 0     -- what is still to be made, and for which second of the show
+-- What smoke the shots leave and how many of the models are needed for it.
+function sky.plan()
+    planned = easy.any()
+    local counts, course_ = {}, show.COURSES[1]
+    leaves = {}
+    for _, entry in ipairs(stock_list()) do counts[entry[1]] = entry[2] end
+    left, leaves = fume.plan(course_, planned and fume.LIGHT or fume.FULL, sky.rise, function(kind) return ends(KINDS[kind]) end,
+        function(kind) return counts[kind .. " heads"] or 1 end, function(kind) return KINDS[kind].flat ~= nil end)
+    bank = fume.bank(course_, planned, show.LENGTH_S or 215)
+    leaves[#leaves + 1] = {"bank", planned and fume.BANK.light or fume.BANK.full}
+    STOCK, queue = stock_list(), nil
+    return left
+end
+sky.plan()
 
 -- In which order the stock is made: first what the shots after ``t`` need, one after another
 -- as they come, so that whoever arrives just before the show or in the middle of it sees the
@@ -406,12 +509,12 @@ local STOCK = stock_list()
 local function queue_from(t, made)
     local list, most, wanted, uses = {}, {}, {}, {}
     for _, entry in ipairs(STOCK) do most[entry[1]], wanted[entry[1]] = entry[2], made[entry[1]] or 0 end
-    for _, shot in ipairs(shots) do
+    for number, shot in ipairs(shots) do
         local kind, rise = KINDS[shot.kind], sky.rise(shot)
         local function use(model, from, to, count)
             -- Of what is on already the newest comes first, then the next shots, its old smoke last.
             if to > t + 0.3 and most[model] then
-                local wait = from >= t and from or t + (model == "smoke" and 4 or 0.2 * (t - from))
+                local wait = from >= t and from or t + ((model == "smoke" or model == "wake" or model == "bank" or model:find("^mist")) and 4 or 0.2 * (t - from))
                 for _ = 1, count or 1 do uses[#uses + 1] = {wait, to, model} end
             end
         end
@@ -423,7 +526,12 @@ local function queue_from(t, made)
             use("glow", shot.at, shot.at + 3, 2)
         else use("crack", shot.at, shot.at + 1.5, 3) end
         if rise > 0 then use("comet", shot.at - rise, shot.at + 1) use("tip", shot.at - rise, shot.at) end
-        use("smoke", shot.at, shot.at + SMOKE_S)
+        local one = left[number]
+        if one then
+            if one.pattern then use(one.model, shot.at, shot.at + fume.GONE * one.pattern) end
+            if one.trace then use("wake", shot.at - rise, shot.at + fume.GONE * one.trace) end
+            for _, cloud in pairs(one.clouds) do use("smoke", shot.at + cloud.comes, shot.at + cloud.stays) end
+        end
     end
     for number, one in ipairs(uses) do one[4] = number end
     table.sort(uses, function(a, b) if a[1] ~= b[1] then return a[1] < b[1] end return a[4] < b[4] end)
@@ -441,7 +549,6 @@ local function queue_from(t, made)
 end
 
 local stock, lights, pictures, retry
-local queue, queued = nil, 0     -- what is still to be made, and for which second of the show
 local owned = {}                 -- model, then owner: what he has
 local alike = {}                 -- model: everything of it in the stock
 local spent = {}                 -- models with nothing left in this frame
@@ -472,9 +579,8 @@ function sky.use(other)
         kind.far, kind.life = first.far * (show.WIDER or 1), first.life * (show.LONGER or 1)
     end
     cuts = {}
-    began, seconds, SMOKE_S, WIND = nil, {}, other.SMOKE_S or 60, other.WIND or STILL
-    sky.SMOKE_S = SMOKE_S
-    STOCK = stock_list()
+    began, seconds, WIND = nil, {}, other.WIND or STILL
+    sky.plan()
     sky.release()
 end
 
@@ -524,7 +630,7 @@ function sky.prepare(world, look, base, now, t)
     if item and not ue.valid(item.actor) then sky.release() return false end
     if item and #item.materials < item.parts then
         local material = sky.material()
-        local picture = material and sky.picture(world, look, item.model == "smoke" and "smoke" or "sparks")
+        local picture = material and sky.picture(world, look, (item.model == "smoke" or item.model == "wake" or item.model == "bank" or item.model:find("^mist")) and "smoke" or "sparks")
         local section = #item.materials
         local mesh = sky.shape(item.model, section + 1, item.seed)
         -- An empty part would shift the others.
@@ -555,9 +661,10 @@ function sky.prepare(world, look, base, now, t)
             if not actor then retry = now + 2000 return false end
             queue[#queue] = nil
             ue.call(component, "SetCastShadow", false)
+            if model == "bank" then ue.call(component, "SetTranslucentSortPriority", -1) end      -- always behind the stars
             alike[model] = alike[model] or {}
             -- The stars and the trail of the same number belong together.
-            item = {actor = actor, component = component, model = model, parts = parts_of(model), seed = 17 * (#alike[model] + 1), materials = {}, last = {}}
+            item = {actor = actor, component = component, model = model, parts = parts_of(model), seed = 17 * (tonumber(model:match("^mist %S+ (%d+)$")) or #alike[model] + 1), materials = {}, last = {}, seen = {}}
             hide(item)
             stock[#stock + 1] = item
             table.insert(alike[model], item)
@@ -625,7 +732,7 @@ local spot, wide = {X = 0, Y = 0, Z = 0}, {X = 1, Y = 1, Z = 1}
 local function turned(a, b) return math.abs((a - b + 180) % 360 - 180) end
 
 -- Moves, turns and scales only what would be seen: by more than ``loose`` points (1).
-local function put(item, x, y, z, size, rotation, still, loose)
+local function put(item, x, y, z, size, rotation, still, loose, girth)
     local fresh = item.at ~= item.owner or item.shown ~= true
     if not still or fresh then
         item.at = item.owner
@@ -636,9 +743,9 @@ local function put(item, x, y, z, size, rotation, still, loose)
             spot.X, spot.Y, spot.Z = x, y, z
             ue.call(item.actor, "K2_TeleportTo", spot, rotation)
         end
-        if not item.size or fresh and item.size ~= size or math.abs(size - item.size) > far then
-            item.size = size
-            wide.X, wide.Y, wide.Z = size, size, size
+        if not item.size or fresh and item.size ~= size or math.abs(size - item.size) > far or girth and math.abs(girth - (item.girth or 0)) > 0.03 * girth then
+            item.size, item.girth = size, girth
+            wide.X, wide.Y, wide.Z = size, girth or size, girth or size
             ue.call(item.actor, "SetActorScale3D", wide)
         end
     end
@@ -648,14 +755,14 @@ local function put(item, x, y, z, size, rotation, still, loose)
     end
 end
 
--- In the light variant less is drawn over each other (easy.SKY).
-local thin, lasts = false, SMOKE_S
+-- In the light variant less is drawn over each other: see brno_smoke.lua, and one light for all.
+local thin = false
 -- A color with its strength; one that hardly changed is left as it is.
 local function light_up(item, part, color, power, much)
     local last, sum = item.last[part], much <= 0.004 and 0 or much * 1000 + (color[1] + color[2] + color[3]) * power * 100
     if last and (sum == 0 and last == 0 or sum ~= 0 and last ~= 0 and math.abs(sum - last) < 0.05 * last) then return end
     item.last[part] = sum
-    local out = thin and sum == 0
+    local out = sum == 0           -- what does not shine is not drawn at all
     item.out = item.out or {}
     if (item.out[part] or false) ~= out then
         item.out[part] = out
@@ -703,34 +810,144 @@ end
 -- Smoke drifts away and is lit by what burns in it, ``lit`` is a color with power,
 -- and a little by everything else in the sky.
 local around = {0, 0, 0}
+local shone = {}                -- what burnt in the last frame
 local candela = LIGHT_POWER      -- how strong a burst of the power 1 is just now
 local tick_number = 0
 -- By night more light than this makes white fog of it, which hides the stars.
 local GLEAM, GLEAM_MOST = 0.22, 0.25
-local SOFT = 4                  -- points a cloud can be off, it has no edge
-local function smoke(owner, x, y, z, age, size, much, eye, lit, power)
-    if age < 0 or age > lasts then return end
-    -- It hangs there for long: it spreads, turns a little and gets thinner.
-    local old, gone = age / SMOKE_S, age / lasts
-    local item = take("smoke", owner)
-    if not item then return end
-    -- Smoke changes slowly and there is most of it, so each cloud is touched only in
-    -- every fifth frame; that was a half of the whole time in the finale.
-    if item.shown == true and item.at == owner and (tick_number + item.seed) % 5 ~= 0 then return end
-    x, y, z = x + WIND.x * age, y + WIND.y * age, z + 8 * age
-    local turn = towards(x, y, z, eye)
-    turn.Roll = item.seed * 40 + (item.seed % 2 * 2 - 1) * 40 * old
-    local fresh = item.at ~= owner
-    put(item, x, y, z, size * (0.45 + 0.55 * (1 - math.exp(-age * 1.1)) + 1.5 * (1 - math.exp(-1.6 * old))), turn, false, SOFT)
+local SOFT = 4                  -- points smoke can be off, it has no edge
+-- The clouds of this and of the last frame as they are seen, and the steps of the traces.
+local veils, veiled, lines, lined = {}, {}, {}, {}
+for step = 1, fume.STEPS do lines[step], lined[step] = {}, {} end
+local function tone(lit, power)
     local r, g, b = haze + around[1], haze * 1.02 + around[2], haze * 1.08 + around[3]
     if lit then
         local gleam = math.min(GLEAM_MOST, GLEAM * power)
         r, g, b = r + lit[1] * gleam, g + lit[2] * gleam, b + lit[3] * gleam
     end
-    local a, was = math.min(1, thick * much * (show.SMOKE_THICK or 1)) * math.min(1, age * 1.6) * (1 - gone) ^ 1.4, item.smoke
-    if not fresh and was and math.abs(a - was[4]) < 0.03 * was[4] and math.abs(r - was[1]) + math.abs(g - was[2]) + math.abs(b - was[3]) < 0.03 * (was[1] + was[2] + was[3]) then return end
-    item.smoke = {r, g, b, a}
-    sky.color(item.materials[1], r, g, b, a)
+    return {r, g, b}
+end
+-- By day it is thinner than at night (0.85), for which the numbers are.
+local function dense(much) return math.min(1, much * thick / 0.85) end
+
+-- Smoke changes slowly and there is much of it, so each is touched only in every fifth frame.
+local function rests(item, owner) return item.shown == true and item.at == owner and (tick_number + item.seed) % 5 ~= 0 end
+
+-- How much of it is left after what else is in the same line of sight.
+local function through(item, x, y, z, size, much, eye, step)
+    local list = step and lines[step] or veils
+    local dx, dy, dz = x - eye.x, y - eye.y, z - eye.z
+    local far = math.max(1, math.sqrt(dx * dx + dy * dy + dz * dz))
+    local one = {x = dx / far, y = dy / far, z = dz / far, wide = 0.7 * size / far, much = much}
+    list[#list + 1], item.seen[step or 1] = one, one
+    return one
+end
+-- One which rests in this frame is where it was.
+local function stays(item, list, step)
+    if item.seen[step or 1] then list[#list + 1] = item.seen[step or 1] end
+end
+
+-- The large clouds high up. What burns near them lights them softly.
+local high_up, high_before = {}, {}
+local function large(t, boxes, aside, ahead, eye)
+    high_before, high_up = high_up, {}
+    for number, cloud in ipairs(bank) do
+        local size, much = fume.large(cloud, t)
+        local item = size and take("bank", tag("b", number))
+        if item and rests(item, item.owner) then
+            if item.seen[1] then high_up[#high_up + 1] = item.seen[1] end
+        elseif item then
+            local shot, age = shots[cloud.shot], t - cloud.from
+            local from, wind = boxes[shot.box], fume.WIND
+            local dx, dy = fume.drift(t - shot.at, shot.high, WIND)
+            local x = from.x + 100 * (aside.x * shot.aside + ahead.x * shot.ahead + cloud.x) + dx
+            local y = from.y + 100 * (aside.y * shot.aside + ahead.y * shot.ahead + cloud.y) + dy
+            local z = from.z + 100 * (shot.high + fume.BANK.above * shot.size) + fume.BANK.lifts * age
+            local ex, ey, ez = x - eye.x, y - eye.y, z - eye.z
+            local far = math.sqrt(ex * ex + ey * ey + ez * ez)
+            local seen = {x = ex / far, y = ey / far, z = ez / far, wide = 0.6 * size / far, much = 1.6 * dense(much)}
+            high_up[#high_up + 1], item.seen[1] = seen, seen
+            local lit, power = {0, 0, 0}, 0
+            for _, one in ipairs(shone) do
+                local part = one.power / (1 + ((one.x - x) ^ 2 + (one.y - y) ^ 2 + (one.z - z) ^ 2) / (size * size))
+                for n = 1, 3 do lit[n] = lit[n] + one.color[n] * part end
+                power = power + part
+            end
+            if power > 0 then for n = 1, 3 do lit[n] = lit[n] / power end end
+            local face = towards(x, y, z, eye)
+            face.Roll = (item.seed % 2 * 2 - 1) * (8 + 0.5 * age)
+            put(item, x, y, z, size, face, false, SOFT)
+            light_up(item, 1, tone(lit, 0.5 * power), 1, dense(much) * fume.share(high_before, seen, fume.BANK.veil))
+        end
+    end
+end
+
+local function clouds(index, shot, one, x, y, z, age, eye, lit, power)
+    for number in pairs(one.clouds) do
+        local size, much = fume.cloud(one, number, shot.kind, shot.size, age)
+        local owner = size and tag(number == 1 and "a" or "e", index)
+        local item = size and take("smoke", owner)
+        if item and rests(item, owner) then
+            stays(item, veils)
+        elseif item then
+            local dx, dy, dz = fume.drift(age, shot.high, {x = WIND.x, y = WIND.y, z = -45})
+            local turn, aside = index * 2.4, one.clouds[2] and (number * 2 - 3) * 32 * shot.size or 0
+            local px, py, pz = x + dx + aside * math.cos(turn), y + dy + aside * math.sin(turn), z + dz - (KINDS[shot.kind].far > 24 and 15 or 5) * shot.size
+            local seen = through(item, px, py, pz, size, dense(much), eye)
+            local face = towards(px, py, pz, eye)
+            face.Roll = item.seed * 40 + (item.seed % 2 * 2 - 1) * age
+            put(item, px, py, pz, size, face, false, SOFT)
+            light_up(item, 1, tone(lit, power), 1, seen.much * fume.share(veiled, seen))
+        end
+    end
+end
+
+-- The smoke along the ways of the stars, on the very place of their trail.
+local function pattern(index, shot, one, x, y, z, age, stance, eye, lit, power)
+    if not one.pattern or age > fume.GONE * one.pattern then return end
+    local owner = tag("w", index)
+    -- The smoke of the very same stars, if there is any left.
+    local seed, item = used[index], nil
+    if not smoking[index] and seed and seed ~= 17 * one.number then
+        local other = "mist " .. shot.kind .. " " .. seed // 17
+        item = take(other, owner)
+        smoking[index] = item and other or one.model
+    end
+    item = item or take(smoking[index] or one.model, owner)
+    if not item then return end
+    if rests(item, owner) then return stays(item, veils) end
+    local dx, dy, dz = fume.drift(age, shot.high, {x = WIND.x, y = WIND.y, z = -45})
+    local size = shot.size * 100 * fume.grown(age)
+    -- Between its traces is nothing, so it covers a third of its circle.
+    local seen = through(item, x + dx, y + dy, z + dz, size, dense(fume.pattern(one, age, 0, 0.5)) / 3, eye)
+    put(item, x + dx, y + dy, z + dz, size, stance, false, SOFT)
+    local color, share = tone(lit, power), fume.share(veiled, seen)
+    for part = 1, fume.SECTIONS do light_up(item, part, color, 1, dense(fume.pattern(one, age, mist_times(shot.kind, part))) * share) end
+end
+
+-- The trace of the rocket from the mouth of its tube into the middle of the pattern.
+local function wake(index, shot, one, from, x, y, z, age, rise, lit, power)
+    if not one.trace or age > fume.GONE * one.trace then return end
+    local owner, since = tag("k", index), age + rise
+    local item = take("wake", owner)
+    if not item then return end
+    if rests(item, owner) then
+        for step = 1, fume.STEPS do stays(item, lines[step], step) end
+        return
+    end
+    local lx, ly, lz = fume.drift(since, 0)
+    local hx, hy, hz = fume.drift(age, shot.high, {x = WIND.x, y = WIND.y, z = -45})
+    local bx, by, bz = from.x + lx, from.y + ly, from.z + lz
+    local dx, dy, dz = x + hx - bx, y + hy - by, z + hz - bz
+    local long = math.sqrt(dx * dx + dy * dy + dz * dz)
+    put(item, bx, by, bz, long, {Pitch = math.deg(math.asin(dz / long)), Yaw = math.deg(math.atan(dy, dx)), Roll = 0}, false, SOFT, fume.girth(shot.size, since))
+    -- All of them come out of one small place, so near the ground they share even more.
+    local color, girth = tone(lit, power), fume.girth(shot.size, since)
+    for step = 1, fume.STEPS do
+        local much, at = dense(fume.trace(one, step, since, rise)), (step - 0.5) / fume.STEPS
+        local seen = through(item, bx + dx * at, by + dy * at, bz + dz * at, girth + 0.2 * long / fume.STEPS, much, watcher, step)
+        light_up(item, step, color, 1, much * fume.share(lined[step], seen))
+    end
 end
 
 local bright
@@ -751,8 +968,6 @@ local function firecrackers(index, from, age, eye)
             flash_low(bx, by, from.z + 60, WHITE, 0.015 * (1 - since / 0.10))
         end
     end
-    smoke(tag("s", index), from.x, from.y, from.z + 40, age, 330, 0.30, eye)
-    smoke(tag("r", index), from.x + 60, from.y - 50, from.z + 20, age - 0.6, 380, 0.26, eye)
 end
 
 -- The way up, ``p`` from 0 to 1 and then on while its sparks go out.
@@ -800,19 +1015,24 @@ local function eye_at(shot, eye)
     return seen_from[shot]
 end
 
+-- How a flat picture is turned: mostly seen well, sometimes askew and now and then from the edge.
+local function stands(index, shot, x, y, z, eye)
+    local askew = 2 * chance(index, 28) - 1
+    local stance = towards(x, y, z, eye_at(shot, eye))
+    stance.Pitch, stance.Yaw = 0.85 * stance.Pitch + 16 * (2 * chance(index, 31) - 1), stance.Yaw + (chance(index, 29) < 0.14 and 70 or 40) * askew
+    return stance
+end
+
 local function burst(index, shot, kind, x, y, z, age, now, eye)
     local size, color, into = shot.size * 100, COLORS[shot.color], COLORS[shot.into]
     -- Everything sinks and drifts a little with the air.
     local px, py = x + WIND.x * age, y + WIND.y * age
-    local heads = take(tag(shot.kind, " heads"), tag("h", index), nil, kind.flat and index * 5)
+    -- The one the smoke is planned for, or any that is free.
+    local model, planned_ = tag(shot.kind, " heads"), left[index] and 17 * left[index].number
+    local heads = planned_ and take(model, tag("h", index), planned_) or take(model, tag("h", index), nil, kind.flat and index * 5)
+    if heads then used[index] = heads.seed end
     if not heads then return end
-    local stance = LEVEL
-    if kind.flat then
-        -- Mostly seen well, sometimes askew and now and then from the edge.
-        local askew = 2 * chance(index, 28) - 1
-        stance = towards(x, y, z, eye_at(shot, eye))
-        stance.Pitch, stance.Yaw = 0.85 * stance.Pitch + 16 * (2 * chance(index, 31) - 1), stance.Yaw + (chance(index, 29) < 0.14 and 70 or 40) * askew
-    end
+    local stance = kind.flat and stands(index, shot, x, y, z, eye) or LEVEL
     local old = age / kind.life
     -- First white with heat, then the color of the first and of the second salt.
     local star = mix(mix(WHITE, color, (age - 0.06) / 0.22), into, (old - 0.48) / 0.14)
@@ -887,10 +1107,9 @@ local function burst(index, shot, kind, x, y, z, age, now, eye)
     glow(tag("a", index), px, py, z - size * fallen(kind, age), size * (0.5 + 0.9 * opened(kind, age)), star, 1.3, 0.08 * math.exp(-age * 1.9), eye)
     local shining = (shot.kind == "giant" and 7 or loud and 1.2 or shot.size / 20) * (math.exp(-age * 7) + 0.35 * math.exp(-age * 1.6)) * (old < 1 and 1 or 0)
     if shot.high > 0 then flash(px, py, z, star, shining) else flash_low(px, py, z, star, 0.03 * shining) end
-    return star, shining
+    return star, shining, stance
 end
 
-local low = {}
 -- One shot ``t`` seconds after the first one; ``from`` is where it leaves, in the world.
 local function show_shot(index, shot, t, from, aside, ahead, eye)
     local age, rise = t - shot.at, sky.rise(shot)
@@ -899,30 +1118,16 @@ local function show_shot(index, shot, t, from, aside, ahead, eye)
     local x = from.x + 100 * (aside.x * shot.aside + ahead.x * shot.ahead)
     local y = from.y + 100 * (aside.y * shot.aside + ahead.y * shot.ahead)
     local z = from.z + 100 * shot.high
-    if rise > 0 then
-        if age < 1 then rising(index, from, x, y, z, age, rise, eye) end
-        -- The racks share three clouds and the newest shot has them, so the others only keep them.
-        if low[index % 3] == index then smoke(tag("g", index % 3), from.x, from.y, from.z + 30, age + rise, 230, 0.20, eye)
-        elseif age + rise <= lasts then take("smoke", tag("g", index % 3)) end
-    end
+    if rise > 0 and age < 1 then rising(index, from, x, y, z, age, rise, eye) end
+    local one, kind = left[index], KINDS[shot.kind]
+    local star, shining, stance
+    if age >= 0 and age < ends(kind) then star, shining, stance = burst(index, shot, kind, x, y, z, age, t, eye) end
+    if not one then return end
+    shining = shining or 0
+    if rise > 0 then wake(index, shot, one, from, x, y, z, age, rise, star, 0.4 * shining) end
     if age < 0 then return end
-    local kind = KINDS[shot.kind]
-    local star, shining
-    if age < ends(kind) then star, shining = burst(index, shot, kind, x, y, z, age, t, eye) end
-    if rise > 0 then
-        local wide = shot.size * 72 * (show.SMOKE_WIDE or 1)
-        local large = shot.size > 45 and show.SMOKE_WIDE ~= nil
-        local one = thin and large
-        smoke(tag("a", index), x, y, z - 100, age - 0.12, one and wide * easy.SKY.wider or wide, one and 0.30 * easy.SKY.thicker or 0.30, eye, star, 0.50 * (shining or 0))
-        -- A large shell leaves more than one cloud.
-        for more = 1, large and not thin and 2 or 0 do
-            local turn = index * 2.4 + more * 3.1
-            smoke(tag(more == 1 and "e1." or "e2.", index), x + 40 * shot.size * math.cos(turn), y + 40 * shot.size * math.sin(turn), z - 30 * shot.size * more,
-                age - 0.5 * more, wide * 0.8, 0.26, eye, star, 0.35 * (shining or 0))
-        end
-    else
-        smoke(tag("a", index), x, y, z + 60, age, 300, 0.26, eye, star, 0.3 * (shining or 0))
-    end
+    pattern(index, shot, one, x, y, z, age, stance or kind.flat and stands(index, shot, x, y, z, eye) or LEVEL, eye, star, 0.5 * shining)
+    clouds(index, shot, one, x, y, z, age, eye, star, 0.5 * shining)
 end
 
 -- The whole sky at ``t`` seconds after the first shot. ``boxes`` are the places in
@@ -931,25 +1136,17 @@ function sky.tick(t, boxes, aside, ahead, eye, now)
     candela = show.light and show.light(t) or show.LIGHT_POWER or LIGHT_POWER
     tick_number = tick_number + 1
     thin = easy.any()
-    lasts = SMOKE_S
-    if thin and easy.SMOKE ~= "whole" then
-        local few = easy.SKY
-        local part = math.max(0, math.min(1, (t - few.from) / (few.to - few.from)))
-        lasts = SMOKE_S * (few.smoke[1] + (few.smoke[2] - few.smoke[1]) * part)
-    end
-    bright, spent = {}, {}
+    shone, bright, spent = bright or {}, {}, {}
+    veiled, veils, lined, lines = veils, {}, lines, {}
+    for step = 1, fume.STEPS do lines[step] = {} end
     look_at_sky(now)
     for _, item in ipairs(stock) do item.taken = false end
     watcher = eye
     for _, index in ipairs(seconds[math.floor(t)] or {}) do
         local shot = shots[index]
-        local rise = sky.rise(shot)
-        if rise > 0 and shot.kind ~= "bangers" and t >= shot.at - rise and t - shot.at + rise <= lasts then low[index % 3] = index end
-    end
-    for _, index in ipairs(seconds[math.floor(t)] or {}) do
-        local shot = shots[index]
         show_shot(index, shot, t, boxes[shot.box], aside, ahead, eye)
     end
+    large(t, boxes, aside, ahead, eye)
     for _, item in ipairs(stock) do
         if not item.taken then
             item.owner = nil

@@ -9,13 +9,14 @@ local ue = {
     find_first = function(class) return class == "Ultra_Dynamic_Sky_C" and sky.values or nil end,
     get = function(item, name) return item and item[name] end,
     result = function() end,
+    destroy = function() end,
     call = function(item, name, value) if name == "SetActorHiddenInGame" then item.bHidden = value end end,
 }
 local function nothing() end
 local build = {done = true, frame = nothing, prague = nothing, start = nothing, clear = nothing, reset = nothing, changing = function() return false end}
 for name, module in pairs({
     ghost_unreal = ue, brno_build = build, ghost_landing = {}, ghost_brno = {lost = nothing}, brno_asset = {reset = nothing}, brno_keep = {reset = nothing, release = nothing},
-    brno_life = {hurry = nothing, release = nothing, reset = nothing, count = function() return 0 end},
+    brno_life = {hurry = nothing, hush = nothing, release = nothing, reset = nothing, count = function() return 0 end},
     brno_place = {origin = {x = 0, y = 0, z = 0}, data = function()
         return {prilet = {point = {x = 0, y = 0, z = 0}, yaw = 0}, ridic = {point = {x = 0, y = 0, z = 0}, yaw = 0}, nuse = {point = {x = 0, y = 0, z = 0}, yaw = 0}}
     end},

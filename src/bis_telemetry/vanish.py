@@ -68,6 +68,7 @@ class VanishDesk:
         self._at: dict[str, float] = {}
         self._dropped: dict[str, float] = {}  # who dropped out with a train: when they were last heard
         self._entered: set[str] = set()  # who is in the room, also when they have just dropped out
+        self._lost: set[str] = set()  # who dropped out for longer and has not come back
         self._awake: float | None = None
         self._last = 0.0
         self._no = 0
@@ -77,6 +78,7 @@ class VanishDesk:
         self.vanished = dict(vanished)
         self._at = dict.fromkeys(self.vanished, now)
         self._entered = set(names)
+        self._lost = {player for player, item in self.vanished.items() if item["reason"] == LOST} - self._entered
         self._awake, self._last = now - VANISH_S, now  # this computer has been listening all the time
         self._no = max((item["no"] for item in vanished.values()), default=0)
         for state in states:
@@ -85,8 +87,10 @@ class VanishDesk:
                 self._trains[player] = key, names.get(player, "")
 
     def enter(self, player: str) -> None:
-        """Comes with the room from another administrator, so it is no new entry."""
-        self._entered.add(player)
+        """Comes with the room from another administrator, so it is no new entry. But who dropped out of
+        this half of the room comes back, whatever they have run on their own in the meantime."""
+        if player not in self._lost:
+            self._entered.add(player)
 
     def leave(self, player: str, reason: str, since: float) -> None:
         self._away[player] = since, reason
@@ -125,6 +129,7 @@ class VanishDesk:
                 if entry["reason"] in THEIRS and key and key == entry["key"]:
                     continue  # their game is just taking it away
                 del self.vanished[player]
+            self._lost.discard(player)
             if player not in self._entered:
                 self._entered.add(player)
                 if key:
@@ -141,6 +146,8 @@ class VanishDesk:
                     self._dropped[player] = since  # a new administrator may take over only now, and ``unsure`` has not been asked yet
                 self._vanish(player, reason, now)
                 self._entered.discard(player)
+                if reason == LOST:
+                    self._lost.add(player)
         for player in [player for player, item in self.vanished.items() if item["reason"] not in THEIRS and now - self._at[player] >= FORGET_S]:
             del self.vanished[player]
         while len(self.vanished) > MAX_KEPT:

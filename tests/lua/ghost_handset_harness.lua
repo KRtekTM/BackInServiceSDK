@@ -29,6 +29,13 @@ function shape.create(_, look)
     return item, item
 end
 function shape.speak(_, on) speaking = on end
+local real_time, clock = shape.show_time, nil
+local shown, ready = {}, true
+function shape.show_time(component, text)
+    if ready then shown[#shown + 1] = {component, text} end
+    return ready
+end
+FindFirstOf = function(name) return name == "GLOBAL_TIME_C" and clock or nil end
 
 local camera = object("camera")
 function camera:K2_GetComponentLocation() return {X = 0, Y = 0, Z = 0} end
@@ -86,6 +93,46 @@ press()
 assert(current().dead and not handset.held() and not pawn.equipped and pawn.equip_busy == false and handset.export() == "")
 press()
 assert(pawn.equipped and #made == 1, "and again from the torch")
+
+-- The time of the game on the display, written only when it changes.
+press()
+assert(#shown == 2 and shown[1][2] == "" and shown[2][1] == current() and shown[2][2] == "", "no clock of the game, no time")
+clock = object("clock", {["Current Time"] = {Ticks = (7 * 3600 + 5 * 60 + 59.8) * 1e7}})
+ready = false
+run(600)
+ready = true
+run(1200)
+assert(#shown == 3 and shown[3][2] == "7:05", "tried again until it is there")
+clock["Current Time"] = {Ticks = (86400 + 23 * 3600 + 59 * 60) * 1e7}
+run(600)
+assert(#shown == 4 and shown[4][2] == "23:59")
+clock.dead = true
+clock = object("clock", {["Current Time"] = {Ticks = 0}})
+run(600)
+assert(#shown == 5 and shown[5][2] == "0:00", "also after another clock of the game")
+press()
+press()
+
+-- Its place: in the middle of the top row, between the signal (to point 47) and the
+-- battery (from 212), above the name of the channel (from row 31) and over the display.
+local flat = shape.build()[2].vertices[1].X
+for _, text in ipairs({"0:00", "7:05", "11:11", "23:59"}) do
+    local mesh = shape.time(text)
+    local left, right, top, bottom = 256, 0, 120, 0
+    for _, v in ipairs(mesh.vertices) do
+        local column, row = (1.72 - v.Y) * 256 / 3.44, (6.7 - v.Z) * 120 / 1.6
+        left, right, top, bottom = math.min(left, column), math.max(right, column), math.min(top, row), math.max(bottom, row)
+        assert(v.X > flat and v.X < flat + 0.05)
+    end
+    assert(math.abs(left + right - 256) < 0.01 and left > 90 and right < 166 and top > 7 and bottom < 29, text)
+    assert(#mesh.vertices == (#text + 1) * 4)
+end
+local calls = {}
+local component = object("component")
+function component:CreateMeshSection_LinearColor(index, vertices) calls[#calls + 1] = index .. " " .. #vertices end
+function component:SetMeshSectionVisible(index, on) calls[#calls + 1] = index .. " " .. tostring(on) end
+assert(real_time(component, "7:05") and real_time(component, ""))
+assert(table.concat(calls, ", ") == "5 20, 5 true, 5 false")
 
 -- Writing brings it to the mouth, for a while also after the message.
 press()

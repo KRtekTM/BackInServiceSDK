@@ -16,7 +16,7 @@ local depot = {}
 local LEVEL = "Metromap_03_23"
 local STEP_MS, CARS_MS = 250, 2000
 local EXIT = {id = 8521, x = -333295, y = 868302}   -- the last one on the way out, allowed for 300 s
-local INNER_X = -327336                             -- signal 8520; the depot lies towards +x
+local INNER = {id = 8520, x = -327336, y = 870609}  -- the one before it; the depot lies towards +x
 local LINE = {id = 8571, x = -346087, y = 865015}   -- the one for the trains coming from the line
 local ALLOWED_MS = 285000       -- closed sooner: a train has passed, or somebody else closed it
 local MANAGER = "85"            -- the track layout of the depot
@@ -54,6 +54,7 @@ local YELLOW, STOP = 3, 5
 local LINE_LETTERS, READ_MS, REPLY_READ_MS = 64, 15000, 9000 -- to read both without the recordings
 
 local next_step, track, granted, allowed_at, missed, retry_at, seated, back
+local waits                     -- before the inner signal, which is at Stop
 local manager, held, strangers, next_strangers, switches
 local call, call_ends, heard, promised, orphans
 local message                   -- the text on the screen
@@ -66,6 +67,7 @@ end
 function depot.reset()
     hide()
     next_step, track, granted, allowed_at, missed, retry_at, seated, back = 0, nil, {}, nil, false, 0, true, nil
+    waits = false
     manager, held, strangers, next_strangers, switches = nil, false, {}, 0, {}
     call_ends, heard, promised, orphans = nil, {}, {}, {}
 end
@@ -388,7 +390,8 @@ local function step(context, payload, peers, ghosts, point, find, now)
             if math.abs(along + 2500) < 1500 and math.abs(beside) < BESIDE_CM then track = number end
         end
     end
-    local outside = front < LADDER.x2 and front > EXIT.x
+    -- Out of the hall, and past the signal of the track.
+    local outside = front < math.min(LADDER.x2, track and TRACKS[track].out.x or LADDER.x2) and front > EXIT.x
     local signal = find(EXIT.id, EXIT.x, EXIT.y)
     local state = aspect(signal)
     if allows(state) then
@@ -406,12 +409,16 @@ local function step(context, payload, peers, ghosts, point, find, now)
         if allowed_at and outside and now - allowed_at >= ALLOWED_MS and (lock == nil or lock == "nezamceno") then missed = true end
         granted, allowed_at = {}, nil
     end
+    local inner = front > INNER.x and aspect(find(INNER.id, INNER.x, INNER.y))
+    -- Who passes the inner signal at Stop waits for the word of the dispatcher, not for a route.
+    if waits and front <= INNER.x then missed = false end
+    waits = outside and inner and not allows(inner) or false
     if not in_cab(context) then seated = true end
     if back then
         follow(context, payload, peers, ghosts, point, find, front, cars, now)
     elseif not outside then
         missed = false
-    elseif missed and seated and now >= retry_at and front < INNER_X and in_cab(context) then
+    elseif missed and seated and now >= retry_at and (front <= INNER.x or waits) and in_cab(context) then
         local speed = ue.get(own.loco(context), "Speed")
         track = track or switched_to()
         if track and type(speed) == "number" and math.abs(speed) < STANDS_CM_S then begin(peers, ghosts, find, cars, now) end

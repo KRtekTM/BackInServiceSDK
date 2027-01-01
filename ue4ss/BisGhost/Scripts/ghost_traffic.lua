@@ -2,6 +2,7 @@ local motion = require("ghost_motion")
 local own = require("ghost_own")
 local ue = require("ghost_unreal")
 local lease = require("ghost_lease")
+local bar = require("ghost_bar")
 local traffic = {}
 
 -- Trains of other players as traffic for the game's own signalling.
@@ -21,14 +22,25 @@ local OWN_FRONT, OWN_COVER = PREFIX .. "own" .. FRONT, PREFIX .. "own" .. COVER
 -- From the centre of a car to its end, with some reserve.
 local ACROSS_CM = 1600
 local INTERVAL_MS = 200
+-- A train this near may not stop before a signal any more. Its track may bend on the way.
+local COMING_CM, ASIDE_CM, BEND = 12000, 300, 0.08
+local CARS_MS = 500
+-- The middle of a car is about 10 m behind its nose. Until the last axle is past the signal, one of its
+-- cars is this near.
+local NOSE_CM, BEHIND_CM = 1000, 2500
+-- A train at this distance from a flood gate, with its middle of a car, is at it; within the other one it
+-- must not be coming, at 80 km/h it stops in some 250 m. What moves less than this in half a second stands.
+local AT_CM, COMES_CM, LOOK_MS, MOVES_CM = 5000, 40000, 500, 25
 local GRACE_MS, LOST_GRACE_MS = 5000, 15000
 local sections, signals_manager, dispatchers, trains, placed, next_tick, next_lookup, clean
 local own_sections, own_busy, own_name, own_section, head, all_sections, own_cover
+local computer_cars, next_cars
 
 function traffic.reset()
     sections, signals_manager, dispatchers, trains, placed = nil, nil, {}, {}, {}
     own_sections, own_busy, own_name, own_section, head, all_sections, own_cover = {}, {}, nil, nil, nil, {}, nil
     next_tick, next_lookup, clean = 0, 0, false
+    computer_cars, next_cars = {}, 0
 end
 
 local function text_of(value)
@@ -140,7 +152,8 @@ local function update_dispatchers(busy)
     for id, item in pairs(dispatchers) do
         local ready = ue.get(item.actor, "ready_for_next_train")
         if busy[id] and lease.minds(id, item) or lease.closed(id) then
-            if ready == true and pcall(function() item.actor.ready_for_next_train = false end) then item.held = true end
+            -- Not an answer to a call, see ``granted`` in ghost_lease.lua.
+            if ready == true and pcall(function() item.actor.ready_for_next_train = false end) then item.held, item.was_ready = true, false end
         elseif item.held then
             item.held, item.was_ready = nil, true
             pcall(function() item.actor.ready_for_next_train = true end)
@@ -191,7 +204,7 @@ function traffic.tick(world_key, peers, level, now, find_signal, context)
     for name, section in pairs(current) do
         if name:sub(1, #PREFIX) ~= PREFIX then
             own_sections[name] = section
-        elseif not clean and not placed[name] and name ~= OWN_FRONT and name ~= OWN_COVER then
+        elseif not clean and not placed[name] and name ~= OWN_FRONT and name ~= OWN_COVER and name ~= bar.TRAIN then
             unregister(name) -- left by a previous run of this mod
         end
     end
@@ -231,6 +244,17 @@ function traffic.within(set)
     return false
 end
 
+-- The same only for the train of the player here.
+function traffic.own_in(set)
+    return head ~= nil and set[head.id] == true or set[own_sections[own_name]] == true
+end
+
+-- Whether the train of another player is there.
+function traffic.player_in(set)
+    for _, entry in pairs(placed) do if set[entry.section] then return true end end
+    return false
+end
+
 -- Whether any train is there, also one of another player.
 function traffic.occupied(set)
     for _, section in pairs(all_sections) do if set[section] then return true end end
@@ -248,6 +272,108 @@ function traffic.taken(set)
         if set[entry.section] and not placed[name .. COVER] then return true end
     end
     return false
+end
+
+-- The trains the computer drives here: every car with the key of its train.
+local function computers(now)
+    if now >= next_cars then
+        next_cars, computer_cars = now + CARS_MS, {}
+        for _, car in ipairs(ue.find_all("BP_train_master_BASE_C")) do
+            local cab = ue.valid(car) and ue.get(car, "Loco")
+            if not ue.valid(cab) then cab = car end
+            if ue.valid(cab) and ue.get(cab, "isNAI?") == true then computer_cars[#computer_cars + 1] = {actor = car, train = ue.key(cab), cab = cab} end
+        end
+    end
+    return computer_cars
+end
+
+-- Whether a train the computer drives here is counted in this section.
+function traffic.computer_in(id)
+    for name, section in pairs(own_sections) do if name ~= own_name and section == id then return true end end
+    return false
+end
+
+-- Whether a train the computer drives here is between this signal and the next one; its front may
+-- have only just passed. The signal keeps the name of the last train until the next one comes, so the
+-- name alone counts only while that train stands across it: then the section is not noted yet.
+function traffic.computer_behind(id, actor, now)
+    local locked, named = text_of(ue.get(actor, "locked_to_EVC")), false
+    for name, section in pairs(own_sections) do
+        if name ~= own_name then
+            if section == id then return true end
+            named = named or name == locked
+        end
+    end
+    local at = named and motion.point(ue.result(actor, "K2_GetActorLocation"))
+    local turned = at and motion.rotation(ue.result(actor, "K2_GetActorRotation"))
+    if not turned then return false end
+    local way = math.rad(turned.yaw - 90)      -- of the trains it is for
+    for _, car in ipairs(computers(now)) do
+        local pose = ue.valid(car.actor) and own.pose(car.actor)
+        local dx, dy = pose and pose.point.x - at.x or math.huge, pose and pose.point.y - at.y or 0
+        if dx ^ 2 + dy ^ 2 < BEHIND_CM ^ 2 and dx * math.cos(way) + dy * math.sin(way) > -NOSE_CM
+            and ue.valid(car.cab) and text_of(ue.get(car.cab, "evidencni_cislo")) == locked then return true end
+    end
+    return false
+end
+
+-- How far from the signal the front of the nearest train driven by the computer is that still has it
+-- ahead, below zero, and which train it is. Such a train reads the signal in the very moment it
+-- passes: with a Stop just then it gets the speed 0 and never goes on. Nothing when the own train is before it.
+-- ``reach`` is how far before it to look, otherwise as far as a train may be just coming.
+function traffic.computer_before(actor, now, reach)
+    local at = motion.point(ue.result(actor, "K2_GetActorLocation"))
+    local turned = motion.rotation(ue.result(actor, "K2_GetActorRotation"))
+    if not at or not turned then return nil end
+    local way = math.rad(turned.yaw - 90)      -- of the trains it is for
+    local x, y, fronts = math.cos(way), math.sin(way), {}
+    for _, car in ipairs(computers(now)) do
+        local pose = ue.valid(car.actor) and own.pose(car.actor)
+        if pose then
+            local dx, dy = pose.point.x - at.x, pose.point.y - at.y
+            local along, front = dx * x + dy * y, fronts[car.train]
+            if not front or along > front.along then fronts[car.train] = {along = along, aside = math.abs(dx * y - dy * x), point = pose.point, cab = car.cab} end
+        end
+    end
+    for _, car in ipairs(own.cars(now)) do
+        local pose = own.pose(car)
+        local dx, dy = pose and pose.point.x - at.x or 0, pose and pose.point.y - at.y or 0
+        local along, front = dx * x + dy * y, fronts[OWN_FRONT]
+        if pose and (not front or along > front.along) then fronts[OWN_FRONT] = {along = along, aside = math.abs(dx * y - dy * x)} end
+    end
+    local nearest, train
+    for key, front in pairs(fronts) do
+        if front.along < 0 and front.along > -(reach or COMING_CM) and front.aside < ASIDE_CM - front.along * BEND
+            and (not nearest or front.along > nearest) then nearest, train = front.along, key end
+    end
+    if train == OWN_FRONT then return nil end
+    return nearest, train, train and fronts[train].point, train and fronts[train].cab
+end
+
+-- Whether a train of this game, also one driven by the computer, is at this place or comes to it.
+-- ``seen`` keeps how far each car was. One that is further and seen for the first time may be coming.
+function traffic.comes_to(actor, now, seen)
+    local at, comes, all = motion.point(ue.result(actor, "K2_GetActorLocation")), false, {}
+    if not at then return false end
+    for _, car in ipairs(own.cars(now)) do all[#all + 1] = car end
+    for _, car in ipairs(computers(now)) do all[#all + 1] = car.actor end
+    for _, car in ipairs(all) do
+        local pose = ue.valid(car) and own.pose(car)
+        if pose then
+            local key, far = ue.key(car), math.sqrt((pose.point.x - at.x) ^ 2 + (pose.point.y - at.y) ^ 2)
+            local last = seen[key]
+            if far >= COMES_CM then seen[key] = nil
+            elseif not last then
+                seen[key], comes = {far = far, at = now, comes = true}, true
+            else
+                if now - last.at >= LOOK_MS then
+                    last.comes, last.far, last.at = last.far - far > MOVES_CM, far, now
+                end
+                comes = comes or last.comes or far < AT_CM
+            end
+        end
+    end
+    return comes
 end
 
 -- Where the own train is for the game.

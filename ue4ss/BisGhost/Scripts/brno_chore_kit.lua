@@ -18,7 +18,10 @@ local SCRUBS = {"/Game/Vehicle/Hydrodyne_III/sound/fx/Mopping_Floor_01", "/Game/
 kit.WATER = {up = 22.7, wide = 0.28}
 kit.own = {bucket = {point = {x = 42, y = -30, z = -62}, rotation = {pitch = 0, yaw = 20, roll = 0}},
     brush = {point = {x = 46, y = 12, z = -12}, rotation = {pitch = 90, yaw = 0, roll = 0}, rest = {x = 44, y = 20, z = -23}}}
-kit.worn = {bucket = {bone = "hand_l", point = {x = 8, y = 0, z = 0}, up = -34},
+-- The handle of the game's bucket lies folded on its side +Y, 28 to 31 cm high, and the rim is 38 cm
+-- high and 18.5 cm wide. The figure holds both there: ``palm`` is in the bones of his left hand,
+-- ``edge`` in the bucket.
+kit.worn = {bucket = {bone = "hand_l", point = {x = 8, y = 0, z = 0}, palm = {x = 3.2, y = -9.3, z = 1.5}, edge = {y = 17.5, z = 33}},
     -- As the vests of the police and the pyrotechnicians: x up, y ahead, z to his right hand.
     vest = {bone = "spine_03", point = {x = 2, y = 1, z = 0}}}
 local RETRY_MS, HEARD_CM = 1000, 1500
@@ -229,10 +232,15 @@ function kit.dress(world, id, figure, busy, point, distance, now)
             end
         end
     end
-    -- Whatever the hand does, the bucket hangs straight down from it.
+    -- Whatever the hand does, the bucket hangs straight down from it, beside the leg and not in the ground.
     local hand = on.bucket and ue.result(body, "GetSocketLocation", FName(kit.worn.bucket.bone))
-    if hand and ue.valid(on.bucket[1]) then
-        ue.call(on.bucket[1], "K2_SetActorLocationAndRotation", {X = hand.X, Y = hand.Y, Z = hand.Z + kit.worn.bucket.up}, {Pitch = 0, Yaw = 0, Roll = 0}, false, {}, true)
+    local turn = hand and motion.rotation(ue.result(body, "GetSocketRotation", FName(kit.worn.bucket.bone)))
+    local whole, feet = turn and motion.rotation(ue.result(body, "K2_GetComponentRotation")), turn and motion.point(ue.result(body, "K2_GetComponentLocation"))
+    if whole and feet and ue.valid(on.bucket[1]) then
+        local palm, edge = ue.rotate(ue.quaternion(turn), kit.worn.bucket.palm), kit.worn.bucket.edge
+        local yaw = math.rad(whole.yaw)
+        ue.call(on.bucket[1], "K2_SetActorLocationAndRotation", {X = hand.X + palm.x + edge.y * math.cos(yaw), Y = hand.Y + palm.y + edge.y * math.sin(yaw),
+            Z = math.max(feet.z + 0.5, hand.Z + palm.z - edge.z)}, {Pitch = 0, Yaw = whole.yaw + 90, Roll = 0}, false, {}, true)
     end
     if busy == 2 and distance < HEARD_CM ^ 2 then rub(world, id, point, 0.6 * (1 - math.sqrt(distance) / HEARD_CM), now) end
 end

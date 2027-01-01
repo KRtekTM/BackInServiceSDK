@@ -1,6 +1,6 @@
 [project]
 name = "backinservice-sdk"
-version = "25714832.0.3.260"
+version = "25714832.0.4.366"
 description = "Back in Service komunitní rozšíření a SDK – telemetrický most pro Steam build 25714832 (public, 2026-10-04)."
 requires-python = ">=3.11"
 readme = "README.md"
@@ -17,10 +17,10 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-bis_telemetry = ["dashboard.html", "permanent_rooms.json", "locales/*", "static/trains/*", "static/spray/*", "static/handset/*", "static/mushroom/*", "static/brno/*", "static/brno/pictures/*", "static/brno/pictures-lehce/*", "static/brno/lehce/*", "static/brno/sounds/*", "static/brno/obleceni/*", "static/vlak/*", "static/fireworks/*", "static/voice/*", "static/radio/*", "static/depot/*", "static/menu/*", "fonts/*"]
+bis_telemetry = ["dashboard.html", "permanent_rooms.json", "locales/*", "static/trains/*", "static/spray/*", "static/handset/*", "static/mushroom/*", "static/brno/*", "static/brno/pictures/*", "static/brno/pictures-lehce/*", "static/brno/lehce/*", "static/brno/sounds/*", "static/brno/obleceni/*", "static/brno/kaprova/*", "static/brno/kaprova/pictures/*", "static/brno/kaprova/pictures-lehce/*", "static/brno/kaprova/sounds/*", "static/brno/hrib/*", "static/brno/hrib/pictures/*", "static/vlak/*", "static/fireworks/*", "static/voice/*", "static/radio/*", "static/depot/*", "static/menu/*", "static/dispatch/*", "fonts/*"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pillow"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

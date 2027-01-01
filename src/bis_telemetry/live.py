@@ -124,6 +124,7 @@ TRAIN_NAMES = {
     "Konecna1": "terminal_1",
     "Konecna2": "terminal_2",
     "evidencni_cislo": "evc",
+    "Vevc Given": "vehicle_number",
 }
 
 
@@ -717,6 +718,7 @@ class LiveReader:
             "addr": addr,
             "flags": flags,
             "class_ptr": class_ptr,
+            "outer": struct.unpack_from("<Q", blob, OUTER_OFFSET)[0],
             "name": name,
             "class_name": class_name,
         }
@@ -1571,10 +1573,11 @@ class LiveReader:
         return positions
 
     def _spline_geom(self, actor: int) -> dict[str, Any] | None:
-        cached = self.spline_cache.get(actor)
-        if cached and self._uobj(actor):
-            return cached
         parsed = self._uobj(actor) if actor else None
+        cached = self.spline_cache.get(actor)
+        # Another loaded map has other tracks at the same addresses.
+        if cached and parsed and cached["track"] == (parsed["outer"], parsed["name"]):
+            return cached
         if not parsed:
             self.spline_cache.pop(actor, None)
             return None
@@ -1629,6 +1632,7 @@ class LiveReader:
                 if len(data) == rows * 20:
                     table = [struct.unpack_from("<ff", data, index * 20) for index in range(rows)]
         geom = {
+            "track": (parsed["outer"], parsed["name"]),
             "keys": keys,
             "table": table if sound_table(table, len(keys)) else [],
             "scale": (scale.x or 1.0, scale.y or 1.0, scale.z or 1.0),

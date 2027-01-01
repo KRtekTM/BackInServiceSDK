@@ -4,6 +4,8 @@ local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local landing = require("ghost_landing")
 local curtain = require("ghost_curtain")
+local ground = require("brno_ground")
+local arrival = require("brno_arrival")
 local brno = {}
 
 -- One eaten mushroom in this many leads to Brno, the others turn into a mushroom.
@@ -16,8 +18,13 @@ local trip             -- the way that is just under way
 
 function brno.use(value) square = value end
 function brno.here() return home ~= nil end
+-- Whether he really stands there: not any more once he was put back to Prague, though the floor
+-- under him is only being waited for and he may still return.
+function brno.there() return home ~= nil and not (trip and trip.to == "prague" and trip.moved) end
 -- Where a player is put who falls again and again.
 function brno.safe() return home and square.arrival and square.arrival.point or nil end
+-- How low one can stand on the square, for landing.tick; nil in Prague.
+function brno.level() return home and ground.level or nil end
 function brno.forager() return home and square and square.forager or nil end
 
 -- ``always`` is for trying it out, see BIS_BRNO in mushroom.py.
@@ -80,8 +87,9 @@ local function give_up(context, pawn)
     return failed.to == "brno" and "failed" or "stays"
 end
 
-local function move(context, pawn, now)
+local function move(context, pawn, now, payload)
     if trip.to == "brno" then
+        if square.choose then square.choose(payload) end
         if not square.ready(context) then return end
         local point, turn = motion.point(ue.result(pawn, "K2_GetActorLocation")), ue.result(context, "GetControlRotation")
         if not point then return end
@@ -99,8 +107,8 @@ local function move(context, pawn, now)
 end
 
 -- "there" or "back" once the player can walk again, "failed" when he stays in Prague and
--- "stays" when he stays in Brno. To be called in every frame.
-function brno.travel(world, context, pawn, now)
+-- "stays" when he stays in Brno. To be called in every frame. ``payload`` tells who else is in the room.
+function brno.travel(world, context, pawn, now, payload)
     if not trip then return nil end
     curtain.keep()
     local dt = trip.last and now - trip.last or 0
@@ -118,17 +126,22 @@ function brno.travel(world, context, pawn, now)
         end
         return nil
     end
-    if now - trip.alive > LONGEST_MS or not trip.moved and square.failed and square.failed() then return give_up(context, pawn) end
+    -- Once he stands in Prague the square is gone and there is nothing to give up.
+    local home_again = trip.to == "prague" and trip.steady >= STEADY
+    if now - trip.alive > LONGEST_MS and not home_again or not trip.moved and square.failed and square.failed() then return give_up(context, pawn) end
     if not trip.dark then
         if now < trip.dark_at then return nil end
         trip.dark = now
         curtain.open(world, context, now, trip.look and trip.look.screen)
         return nil
     end
-    if not curtain.covered(now) then return nil end
+    -- The screen was taken away meanwhile. Without a floor there is nothing to wait for; who has one stays there.
+    local lost = not curtain.up()
+    if lost and trip.steady < STEADY then return give_up(context, pawn) end
+    if not lost and not curtain.covered(now) then return nil end
     if not trip.moved then
         if trip.look then square.prepare(trip.look) trip.look = nil curtain.draw(false) end
-        move(context, pawn, now)
+        move(context, pawn, now, payload)
         return nil
     end
     if trip.steady < STEADY then
@@ -136,6 +149,8 @@ function brno.travel(world, context, pawn, now)
         if trip.steady < STEADY then return nil end
         trip.floor, trip.times.floor = now, now - trip.began
         if trip.to == "prague" then
+            local aside = arrival.aside(context, home.point, payload)
+            if aside then put(context, pawn, {point = aside, yaw = home.yaw}) end
             home = nil
             if square.left then square.left() end
         end
@@ -143,7 +158,7 @@ function brno.travel(world, context, pawn, now)
     end
     local settled = trip.to == "prague" or not square.settled or square.settled(now)
     trip.calm = dt < CALM_MS and settled and trip.calm + 1 or 0
-    if trip.calm < CALM and now - trip.floor < (settled and SETTLE_MS or PEOPLE_MS) then return nil end
+    if not lost and trip.calm < CALM and now - trip.floor < (settled and SETTLE_MS or PEOPLE_MS) then return nil end
     local done = trip
     trip = nil
     curtain.close()

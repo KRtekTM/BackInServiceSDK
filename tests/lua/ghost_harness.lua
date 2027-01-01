@@ -364,6 +364,8 @@ assert(faint == 1, "only the SDK status is translucent")
 do
     local kit, place, build, load = require("brno_chore_kit"), require("brno_place"), require("brno_build"), dofile
     local folder, done, bucket, model, before = place.folder, build.done, kit.bucket, build.model, payload
+    local origin = place.origin
+    place.origin = {x = 20820, y = 0, z = 0}      -- as if this were Brno
     local things = {}
     local function thing()
         local item = object("thing", {lies = true})
@@ -409,6 +411,15 @@ do
         assert(not body.alive or body.hidden, how .. ": the figure is gone")
         assert(lying() == 0, how .. ": nothing of his stays")
     end
+    -- A player with 0.3.260 tells of the bucket in Prague too, when he has left Brno through the menu.
+    x, mode = 20820, '"mode":"onfoot","chore":1'
+    go(90)
+    assert(figure() and lying() > 0)
+    place.origin = origin
+    go(5)
+    assert(figure() and lying() == 0, "in Prague it goes away at once")
+    go(90)
+    assert(figure() and lying() == 0, "and never comes back there")
     place.folder, build.done, kit.bucket, build.model, dofile, payload = folder, done, bucket, model, load, before
     for _ = 1, 90 do
         payload = before:gsub('"generated_ms":%d+', '"generated_ms":' .. string.format("%.0f", os.time() * 1000))
@@ -449,6 +460,119 @@ do
         assert((next(given) == nil) == waits)
     end
     square.tick, forager.late = tick, late
+end
+-- The launcher writes nothing for a while: what the room has set stays, but not for ever, and
+-- a message that says the end counts at once. See ghost_gap.lua.
+do
+    local before, fps = payload, 20
+    local spawner = object("trainSpawner_C", {NAIspawner = true, spawner_enabled = true, GetWorld = function() return world end})
+    sources.trainSpawner_C = {spawner}
+    local given, real = {}, {}
+    for name, index in pairs({
+        ghost_tunnel = 2,
+        ghost_graffiti = 3, ghost_radio = 3, ghost_handset = 3, ghost_tv = 4, ghost_spray = 3, ghost_shop = 3, ghost_notices = 3, ghost_fireworks = 3, ghost_forager = 4, 
+        ghost_depot = 3,
+    }) do
+        local module = require(name)
+        real[module] = module.tick
+        module.tick = function(...) given[name] = select(index, ...) end
+    end
+    local function stamp(ago) return string.format("%.0f", (os.time() - ago) * 1000) end
+    local ending = {
+        left = '{"generated_ms":%s,"modes":{"telemetry":true,"multiplayer":false},"config":{},"world":\nnull,"peers":[\n]}\n',
+        closed = '{"generated_ms":%s,"modes":{},"config":{},"world":\nnull,"peers":[\n]}\n',
+    }
+    -- ``how``: "talks", "silent" or one of the endings.
+    local function go(seconds, how)
+        for _ = 1, math.floor(seconds * fps + 0.5) do
+            if ending[how] then payload = ending[how]:format(stamp(0))
+            else
+                payload = before:gsub('"generated_ms":%d+', '"generated_ms":' .. stamp(how == "silent" and 100 or 0))
+                    :gsub('"config":{', '"room":{"name":"R"},"player_id":"me","graffiti":1,"config":{"disable_ai_trains":true,"tunnel_lights":true,')
+            end
+            now = now + 1000 / fps
+            captured_tick()
+        end
+    end
+    -- The first 2.5 s an old message counts by itself.
+    local function silence(seconds) go(seconds - 2.5, "silent") end
+    local function trains()
+        local shown, solid = 0, 0
+        for _, actor in ipairs(spawned) do
+            if actor.kind == "StaticMeshActor" and actor.alive and actor.parent and actor.parent.alive and not actor.parent.RootComponent.gone then
+                shown = shown + 1
+                if actor.RootComponent.collision == 3 then solid = solid + 1 end
+            end
+        end
+        return shown, solid
+    end
+    local function kept(what)
+        assert(spawner.spawner_enabled == false, what .. ": no train of the computer sets out")
+        assert(given.ghost_tunnel == true, what .. ": the tunnels are lit")
+        for _, name in ipairs({"ghost_graffiti", "ghost_radio", "ghost_handset", "ghost_tv", "ghost_spray", "ghost_shop", "ghost_notices", "ghost_fireworks", "ghost_forager"}) do
+            assert(given[name].room and given[name].graffiti == 1, what .. ": " .. name)
+        end
+        assert(given.ghost_depot.player_id == "me", what .. ": the depot does not take itself for a game without a room")
+    end
+    local function freed(what)
+        assert(spawner.spawner_enabled == true and given.ghost_tunnel == false, what .. ": the rules have ended")
+        assert(given.ghost_graffiti.room == nil and given.ghost_radio.room == nil, what)
+        assert(given.ghost_depot.room == nil, what)
+    end
+    for _, seconds in ipairs({3, 6}) do
+        go(4, "talks")
+        kept("before")
+        local all, solid = trains()
+        assert(all > 0 and solid > 0)
+        silence(seconds)
+        kept(seconds .. " s")
+        local still, hard = trains()
+        assert(still == all and hard == 0, seconds .. " s: the others stand there and nobody crashes into them")
+        go(1, "talks")
+        kept("again")
+        assert(select(2, trains()) > 0, "and are solid again")
+    end
+    go(1, "talks")
+    silence(7)
+    kept("7 s")
+    silence(20)
+    freed("20 s")
+    assert(trains() == 0, "nobody stays for ever")
+    for how in pairs(ending) do
+        for _, seconds in ipairs({0, 4}) do
+            go(4, "talks")
+            if seconds > 0 then silence(seconds) kept(how) end
+            go(0.05, how)
+            freed(how)
+            go(4, how)
+            assert(trains() == 0, how .. ": and the others are gone")
+        end
+    end
+    -- Who had left before the silence does not wait for its end.
+    go(4, "talks")
+    local everybody = before
+    before = before:gsub('"peers":%[.*$', '"peers":[\n]}\n')
+    go(0.5, "talks")
+    assert(trains() > 0)
+    go(4.5, "silent")
+    kept("left before")
+    assert(trains() == 0, "left before: he is gone")
+    before = everybody
+    -- Without multiplayer nothing is kept.
+    local multiplayer = before
+    before = before:gsub('"multiplayer":true', '"multiplayer":false')
+    go(4, "talks")
+    kept("alone")
+    go(0.05, "silent")
+    freed("alone")
+    before = multiplayer
+    for module, tick in pairs(real) do module.tick = tick end
+    sources.trainSpawner_C, payload = nil, before
+    for _ = 1, 90 do
+        payload = before:gsub('"generated_ms":%d+', '"generated_ms":' .. stamp(0))
+        now = now + 16
+        captured_tick()
+    end
 end
 payload = '{"room":{},"peers":[]}'
 -- The train under a passenger waits ten seconds for its driver, see ghost_vanish_harness.lua for what follows.

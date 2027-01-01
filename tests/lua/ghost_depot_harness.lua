@@ -274,7 +274,7 @@ exit.State = STOP
 run(20000)
 assert(#said == 0 and entries[1].State == STOP)
 
--- A moving train and one before the inner signal wait.
+-- A moving train and one before the inner signal that is open wait.
 miss(1)
 loco.Speed = 300
 run(3000)
@@ -283,6 +283,7 @@ loco.Speed = 0
 run(3000)
 assert(entries[1].State == YELLOW)
 miss(1)
+inner.State = 1
 outside(-320000)
 run(3000)
 assert(entries[1].State == STOP)
@@ -319,6 +320,81 @@ assert(entries[1].State == STOP and #said == 0, "somebody has just dropped out")
 lease.holds = holds
 run(3000)
 assert(entries[1].State == YELLOW and #said == 1)
+-- The driver got past the signal of the track, but not to the inner one: both on the way out fall to
+-- Stop, and the way back opens as well.
+local function miss_inside(number, front, before)
+    leave(number)
+    inner.State = 1
+    outside(front or -326000)
+    run(298500)
+    if before then before() end
+    assert(#said == 0 and entries[number].State == STOP, "the time is still running")
+    exit.State, inner.State = STOP, STOP
+end
+for number = 1, 5 do
+    miss_inside(number)
+    run(400)
+    assert(entries[number].State == YELLOW and #said == 0 and manager.ready_for_next_train == false, "before the inner signal, track " .. number)
+    run(1200)
+    assert(#said == 1 and said[1].spec == VOICE and #replies == 1 and visible(), "the same call")
+    in_hall(number, -9000)
+    run(2000)
+    assert(entries[number].State == STOP and manager.ready_for_next_train == false, "closed behind the first car")
+    in_hall(number, 0)
+    run(500)
+    assert(manager.ready_for_next_train and depot.export() == "" and #said == 1)
+end
+-- With the inner signal open he can go on to the last one; there he is called.
+miss_inside(1)
+inner.State = 1
+run(20000)
+assert(#said == 0 and entries[1].State == STOP, "he can go on")
+outside(-331500)
+inner.State = STOP
+run(2000)
+assert(#said == 1 and entries[1].State == YELLOW, "and is called at the last one")
+-- Who passes the inner signal at Stop gets no route, as before the signal of the track.
+miss_inside(1)
+loco.Speed = 300
+run(1000)
+outside(-329000)
+run(1000)
+loco.Speed = 0
+run(20000)
+assert(#said == 0 and entries[1].State == STOP, "passed at Stop")
+for number = 1, 5 do
+    miss_inside(number, outs[number].x + 1200)
+    run(20000)
+    assert(#said == 0 and entries[number].State == STOP, "still before the signal of the track " .. number)
+    outside(-326000)
+    run(20000)
+    assert(#said == 0 and entries[number].State == STOP, "and passed it at Stop then")
+end
+-- Nobody else is in danger: what stops the way back from the last signal stops it here as well.
+for _, item in ipairs(obstacles) do
+    if not item[1]:find("own train") then
+        miss_inside(1)
+        item[2]()
+        run(30000)
+        assert(entries[1].State == STOP and #said == 0 and #shown == 0, item[1])
+        item[3]()
+        run(5000)
+        assert(entries[1].State == YELLOW and #said == 1, item[1] .. " is gone")
+    end
+end
+miss_inside(2)
+function lease.holds() return true end
+run(30000)
+assert(entries[2].State == STOP and #said == 0, "the layout is lent to somebody else")
+lease.holds = holds
+run(3000)
+assert(entries[2].State == YELLOW and #said == 1)
+for _, taken in ipairs({true, false}) do
+    miss_inside(2)
+    payload.room, payload.world = {}, {world_id = level, signals = {s8552 = taken and YELLOW or STOP}}
+    run(9000)
+    assert(#said == (taken and 1 or 0) and entries[2].State == (taken and YELLOW or STOP), "as the room says")
+end
 -- A train on the next track is in nobody's way. A closed gate is opened.
 miss(1)
 stranger.x, stranger.y, gates[30].IsOpen = AT[2][1], AT[2][2], false

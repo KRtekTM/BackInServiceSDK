@@ -36,6 +36,7 @@ local function body(kind)
     end
     function item:GetSocketLocation(name) return vector(self:bone(name).point) end
     function item:GetSocketRotation(name) return ue.pyr(ue.rotator(self:bone(name).turn)) end
+    function item:K2_GetComponentLocation() return vector(self.at) end
     function item:K2_GetComponentRotation() return {Pitch = 0, Yaw = self.yaw, Roll = 0} end
     return item
 end
@@ -81,6 +82,19 @@ local function sits(vest, figure, what)
     assert(near(point, plus(plus(bone.point, times(up, 2)), ahead), 0.6), what .. ": the vest is not at its place")
 end
 
+-- The bucket is upright, not in the ground, and its handle, folded at its side +Y, is in the palm.
+local function carries(bucket, figure, what)
+    local point, way = bucket:world()
+    local hand = figure:bone("hand_l")
+    local palm = plus(hand.point, ue.rotate(hand.turn, {x = 3.2, y = -9.3, z = 1.5}))
+    assert(near(ue.rotate(way, Z), Z, 0.001), what .. ": the bucket leans")
+    assert(near(ue.rotate(way, Y), ue.rotate(figure:whole(), {x = -1, y = 0, z = 0}), 0.001), what .. ": the handle is not at the leg")
+    local handle = plus(point, ue.rotate(way, {x = 0, y = 17.5, z = 33}))
+    assert(near(handle, palm, 0.1) or math.abs(point.z - figure.at.z - 0.5) < 0.01 and near({x = handle.x, y = handle.y, z = 0}, {x = palm.x, y = palm.y, z = 0}, 0.1), what .. ": the bucket is not in the hand")
+    assert(point.z >= figure.at.z + 0.4, what .. ": the bucket is in the ground")
+    return point, palm
+end
+
 -- The bones of the passengers: x up, y ahead, z to the right hand.
 local passenger = ue.multiply(turn(Z, 90), ue.multiply(turn(Y, -90), turn(X, 0)))
 local good = nil
@@ -120,7 +134,7 @@ for _, kind in ipairs(kinds) do
         sits(vests[1], figure.component, what .. ", bent")
         dress(2)
         assert(#vests == 1, "it stays the same vest")
-        assert(near(buckets[1]:world(), plus(figure.component:bone("hand_l").point, {x = 0, y = 0, z = -34}), 0.1), what .. ": the bucket hangs from the hand")
+        carries(buckets[1], figure.component, what)
 
         -- With the brush in his hand another body is seen, a crouching one too.
         figure.posed, figure.can = body(kind), {}
@@ -128,7 +142,7 @@ for _, kind in ipairs(kinds) do
         dress(2)
         assert(vests[1].dead and buckets[1].dead and #vests == 2 and vests[2].parent == figure.posed)
         sits(vests[2], figure.posed, what .. ", crouching")
-        assert(near(buckets[2]:world(), plus(figure.posed:bone("hand_l").point, {x = 0, y = 0, z = -34}), 0.1))
+        carries(buckets[2], figure.posed, what .. ", crouching")
 
         -- Another figure, as when he comes back from being a mushroom, and the end of the work.
         local old = figure
@@ -188,6 +202,23 @@ local function cloth(from, way)
         end
     end
     return close, far
+end
+-- The hanging hand of the driver as it really is, standing and with the hand of a crouching one.
+for _, high in ipairs({94, 84, 47, 37}) do
+    kit.reset()
+    buckets = {}
+    local figure = object()
+    figure.component, figure.actor = body({scale = 100, axes = passenger}), object()
+    function figure.component:bone(name)
+        return {point = plus(self.at, ue.rotate(self:whole(), {x = 32, y = 1, z = high})), turn = ue.multiply(self:whole(), {x = -0.4580, y = 0.5157, z = 0.6654, w = -0.2857})}
+    end
+    figure.component.yaw = 60
+    kit.dress({}, "peer", figure, 1, {x = 0, y = 0, z = 0}, 1e9, now)
+    local point, palm = carries(buckets[1], figure.component, "driver, hand at " .. high)
+    local wrist = figure.component:bone("hand_l").point
+    assert(wrist.z - palm.z > 8 and wrist.z - palm.z < 11, "the palm is under the wrist")
+    local away = ue.rotate(ue.inverse(figure.component:whole()), plus(point, times(figure.component.at, -1)))
+    assert(away.x - 18.5 > 24, "the bucket is in his leg, " .. away.x)
 end
 local least, most = math.huge, 0
 for _, ring in ipairs(BODY) do

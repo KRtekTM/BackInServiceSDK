@@ -143,6 +143,47 @@ for count, open in ipairs({false, true}) do
     finish()
 end
 
+-- A flood gate closed by somebody else waits here for the trains of this game, which his game does not see.
+do
+    local function flood_to(open, steps, move)
+        for _ = 1, steps do
+            for _, car in ipairs(actors.BP_train_master_BASE_C or {}) do car.train.x = car.train.x + move end
+            sync.tick(world, {world_authority = false, world = {world_id = "Metromap", signals = {}, gates = {[FLOOD] = open}}}, now, now)
+            assert(not exported:match('"gate_changes":{"'), "waiting is no change by the player: " .. exported)
+            now = now + 50
+        end
+    end
+    flood_to(true, 60, 0)
+    assert(not flood.gate_closed)
+    local body = object("train", {x = 30200})
+    function body:K2_GetComponentLocation() return {X = self.x, Y = 20, Z = 30} end
+    function body:K2_GetComponentRotation() return {Pitch = 0, Yaw = 0, Roll = 0} end
+    local car = placed("car", 0, {["isNAI?"] = true, train = body})
+    actors.BP_train_master_BASE_C = {car}
+    flood_to(true, 20, 0)
+    flood_to(false, 200, -100)
+    assert(not flood.gate_closed, "not in front of a train that is coming")
+    body.x = 3000
+    flood_to(false, 100, 0)
+    assert(not flood.gate_closed, "nor on one that stands at it")
+    flood_to(false, 50, 100)
+    assert(flood.gate_closed, "but once it has gone")
+    flood_to(true, 60, 0)
+    body.x = 10000
+    flood_to(false, 100, 0)
+    assert(flood.gate_closed, "a train that stands further away does not matter")
+    flood_to(true, 60, 0)
+    body.x = 3000
+    flood_to(false, 20, 0)
+    flood_to(true, 20, 0)
+    body.x = 90000
+    flood_to(true, 20, 0)
+    assert(not flood.gate_closed, "opened meanwhile, so it does not close any more")
+    flood_to(false, 20, 0)
+    assert(flood.gate_closed)
+    actors.BP_train_master_BASE_C = nil
+end
+
 -- The local player closes the depot gate; it is reported while still moving.
 timeline:Reverse()
 run({world_id = "Metromap", signals = {}, gates = {[DEPOT] = false, [FLOOD] = false}, gate_revisions = {[DEPOT] = 2}}, false)
@@ -600,8 +641,25 @@ assert(claims() == '["85#"]' and last.State == 3)
 occupied["ai"], last.State = nil, 5
 depot_room({["85"] = "me"}, {5, 5}, 200)
 assert(claims() == "[]")
+-- It passes the first signal and stops right behind it. The game counts it to the hall until all
+-- of it is out, but it is on its way: nothing closes in front of it.
+occupied["45456669"], loco.train.x, desk.ready_for_next_train = 8551, -1000, false
+depot_room({["85"] = "me"}, {5, 5}, 10)
+first.State, last.State = 3, 3
+depot_room({["85"] = "me"}, {5, 5}, 10)
+desk.ready_for_next_train = true
+depot_room({["85"] = "me"}, {3, 3}, 40)
+loco.train.x, first.State = -760, 5
+depot_room({["85"] = "me"}, {5, 3}, 400)
+assert(last.State == 3 and claims() == '["85#"]', "it stands with its front behind the first signal: " .. last.State .. claims())
+-- Then it is out and far along the line, and holds up nobody.
+occupied["45456669"], loco.train.x = 8501, 30000
+depot_room({["85"] = "me"}, {5, 3}, 100)
+occupied["45456669"], last.State = 8521, 5
+depot_room({["85"] = "me"}, {5, 5}, 200)
+assert(claims() == "[]", claims())
 -- The time to go runs out: what is left of the route closes too, and only then the depot is free.
-occupied["45456669"], desk.ready_for_next_train = 8551, false
+occupied["45456669"], loco.train.x, desk.ready_for_next_train = 8551, -1200, false
 depot_room({["85"] = "me"}, {5, 5}, 10)
 first.State, last.State = 3, 3
 depot_room({["85"] = "me"}, {5, 5}, 10)
@@ -614,6 +672,7 @@ depot_room({["85"] = "me"}, {5, 3}, 40)
 assert(last.State == 5 and exported:find('"8521":%[%d+,5%]') and claims() ~= "[]", exported)
 depot_room({["85"] = "me"}, {5, 5}, 120)
 assert(claims() == "[]")
+loco.train.x = 1200
 -- Back after a dropout, the depot belongs to somebody else: the old route is over here, and
 -- the room hears nothing that could close the route of the other one.
 desk.ready_for_next_train = false
@@ -824,6 +883,86 @@ do
     loco.train.x = 60000
     line_room("me", 300)
     assert(claims() == "[]" and refused == 0)
+    -- The dispatcher answers a call only when the train has long been past that signal, and a train
+    -- of the computer has come there meanwhile. Nobody needs that route, so nobody waits for it.
+    function line:K2_GetActorRotation() return {Pitch = 0, Yaw = 90, Roll = 0} end
+    occupied["45456669"], occupied["7288"], loco.train.x = 4533, 4532, 120000
+    line_room("me", 20)
+    grant()
+    line_room("me", 20)
+    assert(claims() == "[]", claims())
+    back.ready_for_next_train, back.player_waiting = true, true
+    line_room(nil, 20)
+    assert(claims() == "[]" and back.player_waiting == false, "nor does the call wait: " .. claims())
+    line.K2_GetActorRotation = nil
+    -- Also when this game has not seen it pass: the train of the computer there is not his.
+    occupied["45456669"], loco.train.x = 4531, 48000
+    line_room("me", 100)
+    grant()
+    line_room("me", 100)
+    assert(claims() == '["83!"]', claims())
+    occupied["45456669"], loco.train.x = 4533, 180000
+    line_room("me", 200)
+    assert(claims() == "[]", "he has gone another way: " .. claims())
+    occupied["7288"], back.ready_for_next_train, line.State = nil, true, 2
+    -- The game of somebody else is just setting a route here and the dispatcher waits for it. That is
+    -- no answer: the call by itself goes on, and only a route really set for it, or the train going away, ends it.
+    local function calls()
+        occupied["45456669"], loco.train.x = 4531, 48000
+        line_room(nil, 100)
+        back["Automatic?"], back.ready_for_next_train, back["last player navest set"], line.State = true, true, 0, 2
+        line_room("me", 100)
+        assert(claims() == '["83"]' and back.ready_for_next_train == true, claims())
+    end
+    for _, busy in ipairs({false, true}) do
+        calls()
+        for _ = 1, 3 do
+            line_room("me", 20, true)
+            assert(back["Automatic?"] == true and back.ready_for_next_train == false and claims() == '["83"]', "the call is lost: " .. claims())
+            line_room("me", 20)
+            assert(back["Automatic?"] == true and back.ready_for_next_train == true and claims() == '["83"]', claims())
+        end
+        grant()
+        line_room("me", 20, busy)
+        assert(back["Automatic?"] == false and claims() == '["83!"]', "the call was answered: " .. claims())
+        loco.train.x = 180000
+        line_room("me", 100)
+        assert(claims() == "[]", claims())
+        calls()
+        line_room("me", 20, true)
+        loco.train.x = 180000
+        line_room("me", 100, busy)
+        assert(back["Automatic?"] == false and claims() == "[]", "he has gone away: " .. claims())
+    end
+    -- A train of the computer comes to the turnback and the game sets the switches for it. It forgets every
+    -- call there, and the driver would wait for ever. The same when somebody else has just begun a route.
+    for _, flag in ipairs({"Automatic?", "player_waiting"}) do
+        for _, busy in ipairs({false, true}) do
+            calls()
+            back["Automatic?"], back.player_waiting = false, false
+            back[flag] = true
+            line_room("me", 20)
+            back["Automatic?"], back.player_waiting = false, false
+            line_room("me", 20, busy)
+            assert(back[flag] == true and claims() == '["83"]', "the game has forgotten the call: " .. flag .. " " .. claims())
+            line_room("me", 20)
+            assert(back[flag] == true and back.ready_for_next_train == true, flag)
+            back.player_waiting = false
+            grant()
+            for _ = 1, 3 do line_room("me", 20) end
+            assert(back["Automatic?"] == false and back.player_waiting == false and claims() == '["83!"]', "an answered call came back: " .. claims())
+            loco.train.x = 180000
+            for _ = 1, 3 do line_room("me", 100) end
+            assert(back["Automatic?"] == false and back.player_waiting == false and claims() == "[]", claims())
+        end
+    end
+    -- He has gone away: nothing is put back.
+    calls()
+    loco.train.x = 180000
+    for _ = 1, 3 do line_room("me", 100) end
+    assert(back["Automatic?"] == false and claims() == "[]", "a call of somebody who has left: " .. claims())
+    refused = 0
+    back.ready_for_next_train, line.State = true, 2
     -- A call by itself gets its route before anybody can stop it, but the room has not lent
     -- it: Stop in the very next frame, and the dispatcher asks again.
     occupied["45456669"], loco.train.x = 4531, 48000
@@ -908,9 +1047,9 @@ do
     back.player_waiting, back.ready_for_next_train = true, true
     alone(200, true, true)
     assert(line.State == 5 and looked == 0, "closed while he waits")
-    back.player_waiting = false
+    loco.train.x = 180000
     alone(10, true, true)
-    assert(line.State == 2 and looked == 1, "open again " .. looked)
+    assert(back.player_waiting == false and line.State == 2 and looked == 1, "open again " .. looked)
     alone(400, true, true)
     assert(looked == 1, "once is enough")
     -- The same when the room ends meanwhile.
@@ -921,6 +1060,7 @@ do
     assert(line.State == 2 and looked == 2, "open again " .. looked)
     back.player_waiting = false
     alone(100, false, false)
+    assert(back.player_waiting == false, "a call from the last room came back")
     -- A train that only passes against one that turns: 2in1 at Strasnicka leads from 4532 to the
     -- other track, to the place between 1486 and 1487, where the trains come by 1485.
     local along = placed("BP_svetelna_navestidlo_A_Navestidlo_C", 52000, {ID = 1486, State = 2})
@@ -942,6 +1082,7 @@ do
     -- In the game of everybody, also of who only drives by: Stop for as long as it is lent.
     track("other", "2in1", 100, 4531, true)
     assert(along.State == 5 and line.State == 2, "only the signal that leads into the route")
+    assert(#sync.closed() == 1 and sync.closed()[1] == along, "and whoever paints the lamps hears of it")
     along.State = 2
     track("other", "2in1", 1, 4531, true)
     assert(along.State == 5, "not even for a frame")
@@ -962,7 +1103,12 @@ do
     assert(along.State == 5)
     -- Whoever got it is gone: the room takes it back, and the line is open.
     track(nil, nil, 100, 1300, true)
-    assert(along.State == 2)
+    assert(along.State == 2 and #sync.closed() == 0)
+    -- The same in a game that does not decide about the signals.
+    track("other", "2in1", 100, 4531)
+    assert(along.State == 5 and sync.closed()[1] == along)
+    track(nil, nil, 100, 1300, true)
+    assert(along.State == 2 and #sync.closed() == 0)
     -- The connection is lost: the same after a while.
     track("other", "2in1", 20, 4531, true)
     assert(along.State == 5)

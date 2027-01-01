@@ -22,11 +22,14 @@ package.preload.ghost_unreal = function() return {object = function(path) return
     result = function(_, name, key) if name == "WasInputKeyJustPressed" then return pressed[key.KeyName] == true end return held[key.KeyName] == true end} end
 package.preload.ghost_graffiti = function() return {of = function(id)
     local mine = {} for _, piece in ipairs(list) do if piece.by == id then mine[#mine + 1] = piece end end return mine end} end
-local talk = {places = {}, busy = function() return false end, perform = function(_, lines) for _, line in ipairs(lines) do said[#said + 1] = line end end}
+local speaks, mute = 0, false                                   -- until when the police talk
+local talk = {places = {}, busy = function() return false end, perform = function(_, lines) if mute then error("no voice") end for _, line in ipairs(lines) do said[#said + 1] = line end end}
 package.preload.brno_talk = function() return talk end
 package.preload.brno_place = function() return {} end
 package.preload.brno_asset = function() return {get = function() end} end
 package.preload.brno_build = function() return {done = true} end
+local inside, prague = true, false
+package.preload.ghost_brno = function() return {here = function() return inside end, there = function() return inside and not prague end} end
 local kit = require("brno_chore_kit")
 -- Every side of the brush faces outward.
 for _, part in ipairs(kit.brush_shape()) do
@@ -217,6 +220,69 @@ payload.graffiti = 1 run(100) assert(chore.export():find('"part":0.000'))
 payload.graffiti = nil run(11000) payload.graffiti = 1 run(100) assert(not chore.export():find("scrub"))
 chore.release() assert(not chore.export():find("scrub"))
 list = {} run(3000) said = {}
+
+-- The end: the bucket goes back to the police after their praise, or to Hóstibař, and only once.
+speaks = 0
+talk.busy = function() return now < speaks end
+local function eyes() for step = 1, 40 do run(50) if shown == nil then return step * 50 end end end
+local function washed(id, poor)
+    list, payload.graffiti, payload.painting, context.money, said = {painting(id, "me", 0, 0)}, 1, {}, poor and 100 or 5000, {}
+    where = police.standing[2] run(100) run(50, "E") run(50) run(50, "E") run(2000)
+    if poor then where = police.car held.E = true run(12200) held.E = false end
+    where = spot(0, 0) held.E = true run(4700) held.E = false list = {} run(1700)
+    assert(chore.state() == "done" and shown == 1 and chore.holds() and chore.export() == ',"chore":1')
+    blinks, said = {}, {}
+end
+local function free_again() assert(shown == nil and not chore.holds() and not chore.busy() and chore.export() == "") end
+local function praise()
+    where = police.standing[1] run(50) assert(heard("policajt6")) speaks = now + 4000
+end
+for _, poor in ipairs({false, true}) do
+    washed(501, poor)
+    run(60000) assert(shown == 1 and chore.holds() and #blinks == 0, "whoever does not come back keeps it")
+    praise()
+    run(3900) assert(shown == 1 and #blinks == 0, "not before the last word")
+    local ms = eyes() assert(ms >= 500 and ms <= 800 and #blinks == 1 and blinks[1] == 3.5, "in the dark of one blink")
+    free_again() assert(chore.state() == "forgiven", "Hóstibař does not know yet")
+    run(5000) assert(#blinks == 1 and not heard("policajt6"), "once")
+    chore.forgive() run(3000) assert(chore.state() == nil and #blinks == 1)
+end
+-- To Hóstibař first: as before, and the police have nothing more to say.
+washed(502) chore.forgive() assert(shown == 1) eyes() free_again() assert(chore.state() == nil)
+where = police.standing[1] run(5000) assert(#blinks == 1 and not heard("policajt6"))
+-- Both at once: at Hóstibař's during the praise, and at the police during his blink and the other way round.
+washed(503) praise() run(1000) assert(chore.state() == "done") chore.forgive() eyes() run(6000) free_again() assert(#blinks == 1 and chore.state() == nil)
+washed(504) chore.forgive() run(100) where = police.standing[1] run(6000) free_again() assert(#blinks == 1 and not heard("policajt6"))
+washed(505) praise() run(4100) assert(#blinks == 1 and shown == 1) assert(chore.state() == "forgiven") chore.forgive() run(6000) free_again() assert(#blinks == 1)
+-- He walks away from the praise, the messages stop, or it never ends: it goes on.
+washed(506) praise() where = spot(-3000, 3000) run(6000) free_again() chore.forgive()
+washed(507) praise() payload.graffiti = nil run(20000) free_again() payload.graffiti = 1 chore.forgive()
+washed(508) praise() speaks = math.huge run(14000) assert(shown == 1) run(2500) free_again() speaks = 0 chore.forgive()
+-- They cannot say it at all, or somebody else is talking all the time.
+washed(509) mute = true where = police.standing[1] run(1500) free_again() mute = false chore.forgive()
+washed(510) speaks = math.huge where = police.standing[1] run(7000) assert(shown == 1) run(2500) free_again() assert(not heard("policajt6")) speaks = 0 chore.forgive()
+-- An open menu is waited for.
+washed(511) context.bShowMouseCursor = true where = police.standing[1] run(20000) assert(shown == 1) context.bShowMouseCursor = nil praise() run(6000) free_again() chore.forgive()
+-- He scrawled something more before he came back, or it came late: only that is washed, without a fine.
+local paid
+for _, late in ipairs({false, true}) do
+    washed(512) paid = context.money
+    if late then praise() run(500) end
+    list = {painting(513, "me", 0, 0)} run(100)
+    assert(chore.state() == "working" and shown == 1 and #blinks == 0)
+    speaks = 0 where = spot(0, 0) held.E = true run(4700) held.E = false list = {} run(1700)
+    assert(chore.state() == "done" and context.money == paid and #blinks == 0)
+    said = {} praise() run(6000) free_again() assert(#blinks == 1)
+    chore.forgive()
+end
+-- Afterwards it is a new punishment.
+list, said = {painting(514, "me", 0, 0)}, {} run(100) assert(chore.state() == "guilty") run(50, "E") assert(heard("policajt7"))
+run(50) run(50, "E") assert(context.money == paid - 500) run(2000) assert(shown == 1 and chore.holds())
+-- Out of Brno, to the menu, out of the room: at once, and nothing is owed.
+chore.release() list = {} free_again = nil assert(not chore.holds() and chore.export() == "" and chore.state() == nil)
+run(3000) assert(chore.state() == nil and shown == nil)
+washed(515) chore.reset() assert(not chore.holds() and chore.export() == "") run(3000) assert(chore.state() == nil)
+blinks, fades, said, list = {}, {}, {}, {}
 
 -- The effect without the game's one: what the camera shows is counted as the engine does,
 -- and nothing of ours may be needed for the picture to come back.

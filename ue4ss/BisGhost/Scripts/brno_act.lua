@@ -23,7 +23,7 @@ local act = {}
 -- helmet sit (cm; x up, y ahead, z to the right hand), how they lean and how wide they are.
 act.MEN = {
     {way = "fanos", name = "Fanóš", who = "F", shape = "casual_m_006/casual-m-0006", behind = 0, run = 415, startled = 0.5},
-    {way = "lojzek", name = "Lojzek", who = "L", shape = "casual_m_0127/casual-m-0127", behind = 0.6, run = 549, startled = 1.05},
+    {way = "lojzek", name = "Lojzek", who = "L", shape = "casual_m_0127/casual-m-0127", up = 1.2, behind = 0.6, run = 549, startled = 1.05},
 }
 act.vest = {bone = "spine_03", x = 2, y = 1, z = 0, lean = 0, wide = 1}
 act.helmet = {bone = "head", x = 11.5, y = 1.5, z = 0, lean = -4, wide = 1}
@@ -302,7 +302,7 @@ local function move(world, camera, base, man, one, name, since, line, eye, now, 
     local turn = motion.angle_delta(yaw, one.yaw)
     one.yaw = one.yaw + math.max(-TURN_DEG_S * dt, math.min(TURN_DEG_S * dt, turn))
     local still = speed == 0 and math.abs(turn) < 0.5 and math.abs(wanted - one.at) < 0.5
-    local at = {x = base.x + point.x, y = base.y + point.y, z = base.z + point.z}
+    local at = {x = base.x + point.x, y = base.y + point.y, z = base.z + point.z + (man.up or 0)}
     one.point = at
     if one.double then pose(base, man, one, name, since, line, point, speed == 0, dt) end
     if not (still and one.still) or one.lower ~= one.lowered then

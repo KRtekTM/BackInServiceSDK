@@ -33,7 +33,7 @@ STEAM_DLL_NAME = "steam_api64.dll"
 ROOM_FILTER_KEY = "bis_community_sdk"
 ROOM_FILTER_VALUE = "room.v1"
 # What a room tells about itself; the meaning is in room_list.RoomAd.
-ROOM_KEYS = ("room", "name", "players", "max", "host", "password", "permanent", "rules", "term", "protocol", "sdk", "owner")
+ROOM_KEYS = ("room", "name", "players", "max", "host", "password", "permanent", "rules", "term", "protocol", "sdk", "owner", "half")
 # Players never enter the lobby, it only makes the room visible in the list. Steam
 # hides a full one, so a few strangers inside must not fill it.
 LOBBY_SEATS = 250
@@ -563,6 +563,10 @@ class SteamSession:
         )
 
     def receive(self, connection: int, limit: int = 64) -> list[bytes]:
+        return [data for data, _ in self.take(connection, limit)]
+
+    def take(self, connection: int, limit: int = 64) -> list[tuple[bytes, bool]]:
+        """The messages that have come, each with whether it was sent as one that must arrive."""
         slots = (c_void_p * limit)()
         count = self._call(
             "SteamAPI_ISteamNetworkingSockets_ReceiveMessagesOnConnection", self._sockets, connection, slots, limit,
@@ -571,7 +575,7 @@ class SteamSession:
         for pointer in slots[:max(count, 0)]:
             try:
                 message = ctypes.cast(pointer, POINTER(_Message)).contents
-                received.append(ctypes.string_at(message.data, message.size))
+                received.append((ctypes.string_at(message.data, message.size), bool(message.flags & SEND_RELIABLE)))
             finally:
                 self._call("SteamAPI_SteamNetworkingMessage_t_Release", pointer)
         return received

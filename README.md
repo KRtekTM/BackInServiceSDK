@@ -1,8 +1,8 @@
-# Back in Service komunitní rozšíření a SDK 25714832.0.3.260
+# Back in Service komunitní rozšíření a SDK 25714832.0.4.366
 
 Neoficiální komunitní projekt – není spojený s vývojářem ani vydavatelem hry a není jím schválený. Technické identifikátory (`backinservice-sdk`, named pipe `\\.\pipe\BackInServiceSDK.*`, složka nastavení `%LOCALAPPDATA%\BackInServiceSDK`) zůstávají kvůli zpětné kompatibilitě.
 
-Telemetrický most pro hru **Back in Service**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.3.260`.
+Telemetrický most pro hru **Back in Service**. Tato verze SDK je určená pro instalaci Steam build **25714832** (veřejná větev, 4. 10. 2026, AppID 3331320). Unreal `ProjectVersion` v téhle buildě je `0.0.0.0`, proto se kompatibilita pozná podle Steam build ID. Verze SDK je ve formátu `{verze hry}.{verze SDK}`, tedy teď `25714832.0.4.366`.
 
 Hra nemá oficiální telemetry SDK. Živé čtení jde buď přímo z paměti běžící hry (`--source live`), nebo přes UE4SS a jména Blueprint vlastností. Offsety z dumpů se pro běh nepoužívají; live zdroj si aktuální offsety bere z UClass za běhu.
 
@@ -263,7 +263,7 @@ Návěstidla řídí hra správce i podle souprav ostatních hráčů. Každá h
 
 Písma Sedgwick Ave Display, Rubik Wet Paint a Knewave jsou pod licencí SIL Open Font License 1.1, její texty leží u nich v `src/bis_telemetry/fonts`.
 
-Obrázek zamčeného Dispečinku ve výběru lokace (`src/bis_telemetry/static/menu/dispecink.png`) je vlastní render projektu z vlastního 3D modelu sálu. Není v něm nic ze hry ani z fotografií.
+Obrázky Dispečinku ve výběru lokace (`src/bis_telemetry/static/menu/dispecink.png` a `dispecink-zamceny.png`) jsou vlastní render projektu z vlastního 3D modelu sálu. Není v nich nic ze hry ani z fotografií.
 
 ## Ověření
 

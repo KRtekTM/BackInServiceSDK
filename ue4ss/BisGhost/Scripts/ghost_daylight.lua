@@ -24,6 +24,7 @@ function daylight.reset()
     place, place_at, last, unknown, corrected, before, again, next_look = nil, nil, nil, false, false, nil, true, 0
 end
 daylight.reset()
+daylight.LEVEL, daylight.OPEN, daylight.NAMES = LEVEL, OPEN, NAMES
 
 -- "open", "tunnel", or nothing where it is not sure.
 function daylight.place(point)

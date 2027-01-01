@@ -11,6 +11,7 @@ local spray = require("ghost_spray")
 local handset = require("ghost_handset")
 local forager = require("ghost_forager")
 local tv = require("ghost_tv")
+local dispatch = require("ghost_dispatch")
 local brno_note = require("brno_note")
 local brno_organ = require("brno_organ")
 local brno_chore = require("brno_chore")
@@ -20,7 +21,10 @@ local crowd = require("ghost_crowd")
 local traffic = require("ghost_traffic")
 local depot = require("ghost_depot")
 local lease = require("ghost_lease")
+local queue = require("ghost_queue")
 local vanish = require("ghost_vanish")
+local bar = require("ghost_bar")
+local ROUTES = require("ghost_dispatch_desk").ROUTES
 local sync = {}
 local SIGNAL_CLASS = "BP_svetelna_navestidlo_A_Navestidlo_C"
 local GATE_CLASS = "BP_hermetic_gate_Blueprint1_C"
@@ -45,6 +49,9 @@ local SHARED_KEY = "BIS_SDK_MULTIPLAYER_WORLD"
 local LOCAL_SIGNAL_MS = 1500
 local REQUEST_MS = 4000
 local APPROACH_CM = 40000
+-- So long a train of the computer may stand before a signal that is open for it.
+local COMPUTER_MS, BACK_CM = 20000, 100
+local LEAVES_MS = 60000                 -- at a turnback it turns its cabs first and goes about 35 s after the signal has opened
 -- After the state of the room was applied, a control that is different again was not
 -- moved by the player: a map that is just being loaded puts it back, for example.
 local SETTLE_MS, FIRST_SETTLE_MS, APPLY_TRIES, GIVE_UP_MS = 1000, 5000, 3, 10000
@@ -53,7 +60,7 @@ local SNAP_S, SNAP_FRAMES = 0.05, 3
 local world_since = 0
 local clock, level, world_key, next_discovery, next_controls, next_signals, next_export
 local signals, gates, signal_values, gate_values, changes, scan_index, sublevels
-local signal_requests, applied_requests, applied_refusals, own_at, in_room
+local signal_requests, applied_requests, applied_refusals, own_at, in_room, lent, held
 local event_version = os.time() * 1000
 local last_export
 
@@ -69,10 +76,12 @@ function sync.reset()
     next_discovery, next_controls, next_signals, next_export, scan_index = 0, 0, 0, 0, 1
     signals, gates, signal_values, gate_values, changes = {}, {}, {}, {}, {}
     sublevels = {}
-    signal_requests, applied_requests, applied_refusals, own_at = {}, nil, {}, nil
+    signal_requests, applied_requests, applied_refusals, own_at, lent, held = {}, nil, {}, nil, {}, {}
     events.reset()
     traffic.reset()
     lease.reset()
+    queue.reset()
+    bar.forget()
     share("")
 end
 
@@ -96,6 +105,7 @@ local function forget_hidden()
     for package, sublevel in pairs(sublevels) do
         if not ue.valid(sublevel) or ue.result(sublevel, "IsLevelVisible") ~= true then
             sublevels[package] = nil
+            for _, item in ipairs(signals) do if item.package == package then bar.drop(item.address) end end
             local kept = {}
             for _, item in ipairs(signals) do if item.package ~= package then kept[#kept + 1] = item end end
             signals, scan_index = kept, 1
@@ -157,6 +167,7 @@ local function discover(world)
             if previous and ue.key(previous.actor) == ue.key(item.actor) then
                 previous.package, item = item.package, previous
             end
+            item.address = ue.key(item.actor)
             signals[#signals + 1], seen[item.key] = item, true
             -- Keep what is known: the others must not see signals vanish.
             values[item.key] = signal_values[item.key]
@@ -201,13 +212,54 @@ local function set_signal(item, state, now)
     if pcall(function() item.actor.State = state end) then
         item.seen = state
         signal_values[item.key] = state
-        ue.call(item.actor, "set_state_to_lights")
+        bar.lights(item.actor, state == 5 or state == 6)
         if state == 5 or state == 6 then lease.look_later(item, now) end
     end
 end
 
 local function aspect(value)
     return type(value) == "number" and value % 1 == 0 and value >= 0 and value <= 31
+end
+
+local function stops(state) return state == 5 or state == 6 end
+
+-- The turnbacks on the line, by the signals of their routes.
+local TURNBACK_OF = {}
+for id, routes in pairs(ROUTES) do for _, route in ipairs(routes) do TURNBACK_OF[route.from], TURNBACK_OF[route.to] = id, id end end
+local function turnback_of(id) return TURNBACK_OF[id] or type(id) == "number" and id > 8100 and id < 8500 and tostring(id // 100) or nil end
+
+-- Whether this signal is now only a matter of the trains driven by the computer. Every game runs its own
+-- ones and its dispatcher opens and closes the signals of a turnback for them, so there the state of
+-- another game is about a train that is not here. It is different as soon as the room has lent the
+-- turnback to a player, or the train of a player is there or on the way.
+local function for_computers(item, now)
+    local turnback = turnback_of(item.id)
+    if not turnback or lent[turnback] or item.blocked or ue.get(item.actor, "obratove_navestidlo") ~= true
+        or traffic.player_in({[item.id] = true}) then return false end
+    local at = motion.point(ue.result(item.actor, "K2_GetActorLocation"))
+    for _, car in ipairs(at and own.cars(now) or {}) do
+        local pose = own.pose(car)
+        if pose and (pose.point.x - at.x) ^ 2 + (pose.point.y - at.y) ^ 2 < APPROACH_CM ^ 2 then return false end
+    end
+    return true
+end
+
+-- Whether the Stop of another game has to wait, because a train of the computer is just coming to this
+-- open signal. The game closes it itself behind that train.
+local function waits_for_computer(item, now)
+    local along, train = nil, nil
+    local turnback = turnback_of(item.id)
+    if not item.blocked and (turnback and (item.for_computer or not lent[turnback]) or not turnback and ue.get(item.actor, "obratove_navestidlo") ~= true) and not held[item.id] and not traffic.player_in({[item.id] = true}) then
+        along, train = traffic.computer_before(item.actor, now)
+    end
+    if not along then item.coming = nil return false end
+    local coming = item.coming
+    if not coming or coming.train ~= train then
+        coming = {train = train, since = now, nearest = along}
+        item.coming = coming
+    end
+    coming.nearest = math.max(coming.nearest, along)
+    return along > coming.nearest - BACK_CM and (now - coming.since < (turnback and LEAVES_MS or COMPUTER_MS) or traffic.computer_behind(item.id, item.actor, now))
 end
 
 -- The room learns of a route, or of its end, from the game it was set in.
@@ -237,6 +289,10 @@ local function update_signals(desired, now, guest)
             if item.seen ~= nil and state ~= item.seen then item.closed_at = (state == 5 or state == 6) and now or nil end
             local routed = item.seen ~= nil and state ~= item.seen
                 and (item.granted or traffic.routing() and ue.get(item.actor, "obratove_navestidlo") == true)
+                and not (not item.granted and for_computers(item, now))
+            -- Opened by the dispatcher here for a train of the computer, which has to get away then.
+            if stops(state) then item.for_computer = nil
+            elseif item.seen ~= nil and state ~= item.seen and not routed and for_computers(item, now) then item.for_computer = true end
             -- Whoever is the administrator now: the route belongs to this game
             -- until a train passes the signal or this game cancels it.
             if routed then
@@ -248,11 +304,15 @@ local function update_signals(desired, now, guest)
                 -- This game changed the signal: its train passed, or its
                 -- dispatcher answered. The administrator's game follows in a
                 -- moment, so don't return the old aspect meanwhile.
-                item.local_until = now + LOCAL_SIGNAL_MS
+                -- But only the dispatcher may open what the room has closed.
+                item.local_until = (stops(state) or not stops(remote) or ue.get(item.actor, "obratove_navestidlo") == true)
+                    and now + LOCAL_SIGNAL_MS or nil
                 if routed then ask_for(item, state, now) end
             end
+            if item.seen ~= nil and state ~= item.seen or stops(state) then item.coming = nil end
             if item.closed_at and (now - item.closed_at > 1000 or traffic.passed(item.id, item.actor, now)) then item.closed_at = nil end
             item.seen, signal_values[item.key] = state, state
+            if stops(remote) and stops(state) then bar.put(item.actor, "room") elseif not stops(remote) then bar.take(item.actor, "room") end
             if aspect(remote) then
                 if remote == state then
                     item.local_until, item.ended = nil, nil
@@ -265,10 +325,28 @@ local function update_signals(desired, now, guest)
                 elseif item.ended and (state == 5 or state == 6) then
                     -- Neither does it know that the route is over.
                     if now >= (item.local_until or 0) then ask_for(item, state, now) end
+                elseif stops(remote) and not stops(state) and waits_for_computer(item, now)
+                    or stops(state) and not stops(remote) and (traffic.computer_behind(item.id, item.actor, now)
+                        or turnback_of(item.id) and traffic.computer_in(bar.besides(item.actor))) then
+                    -- It is about the trains of the other game: here one is coming, or has just passed.
                 elseif traffic.at_head(item.id) and (remote == 5 or remote == 6)
                     or now >= (item.local_until or 0) and not traffic.at_head(item.id) then
                     set_signal(item, remote, now)
+                    if stops(remote) then bar.put(item.actor, "room") end
                 end
+            end
+        end
+    end
+end
+
+-- The Stops of the other games that have waited. The room forgets the request itself after a while.
+local function apply_later(now)
+    for _, item in ipairs(signals) do
+        if item.later then
+            if not ue.valid(item.actor) or stops(ue.get(item.actor, "State")) then item.later = nil
+            elseif not waits_for_computer(item, now) then
+                set_signal(item, item.later, now)
+                item.later = nil
             end
         end
     end
@@ -323,7 +401,10 @@ local function apply_requests(requests, peers, context, now)
                         if request[3] and train_comes(item, peers, context, now) then
                             -- The route of somebody who left can wait until this train is gone.
                             applied_requests[key] = nil
+                        elseif stops(state) and not stops(ue.get(item.actor, "State")) and waits_for_computer(item, now) then
+                            item.later = state
                         else
+                            item.later = nil
                             set_signal(item, state, now)
                         end
                     end
@@ -402,8 +483,14 @@ local function update_gate(id, item, remote, revision, now, active)
     item.target = target
     gate_values[id] = target
     if remote == target or (revision ~= nil and revision ~= item.local_revision) then item.local_until = nil end
-    if type(remote) == "boolean" and target ~= remote and now >= (item.local_until or 0)
-        and now >= (item.retry_at or 0) then
+    local wanted = type(remote) == "boolean" and target ~= remote and now >= (item.local_until or 0) and now >= (item.retry_at or 0)
+    -- The function that closes a flood gate does not look for trains as its button does, and the game of
+    -- the other player saw only its own. Here it closes when no train of this game is at it or comes to it.
+    if wanted and not remote and not item.control.timeline then
+        item.seen = item.seen or {}
+        wanted = not traffic.comes_to(item.actor, now, item.seen)
+    else item.seen = nil end
+    if wanted then
         if not item.synced then item.fresh_until = now + FIRST_SETTLE_MS end
         local fresh = now < (item.fresh_until or 0)
         if apply_control(item, remote, fresh) then
@@ -459,7 +546,7 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
     -- In a room this game reports itself even while the administrator is still
     -- in the menu and there is no world to share yet.
     if not authority and type(state.world_id) ~= "string" and type(payload.room) ~= "table" and not (in_room and lease.remembers(payload.modes, now)) then
-        if in_room then lease.reset(); traffic.release(); lease.release(signals); sync.reset(); world_key, in_room = key, false end
+        if in_room then bar.release(); lease.reset(); traffic.release(); lease.release(signals); sync.reset(); world_key, in_room = key, false end
         -- Without a room only the map of the dashboard needs the signals.
         forget_hidden()
         if now >= next_discovery then discover(world); next_discovery = now + 4000 end
@@ -467,25 +554,32 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
             next_signals = now + 100
             update_signals(nil, now)
         end
+        if level then queue.tick({}, now) end
         if level and #signals > 0 and now >= next_export then
             next_export = now + 250
             share('"signals":' .. fields(signal_values, tostring))
         end
         return
     end
-    if not in_room then sync.reset(); world_key, in_room = key, true end
+    if not in_room then bar.release(); sync.reset(); world_key, in_room = key, true end
     forget_hidden()
     if now >= next_discovery then discover(world); next_discovery = now + 4000 end
     if not level then return end
     local matching = state.world_id == level
+    lent = type(payload.routes) == "table" and payload.routes or {}
+    local desk = type(payload.dispatch) == "table" and payload.dispatch.desk
+    held = {}
+    for _, id in ipairs(type(desk) == "table" and type(desk.holds) == "table" and desk.holds or {}) do held[tonumber(id) or 0] = true end
     traffic.tick(world_key, payload.peers, level, now, find_signal, context)
     lease.tick(payload.routes, payload.player_id, traffic.dispatchers(), traffic.within, signals, context, authority,
-        function(item, lost) give_up(item, now, not authority and not lost) end, now, payload.modes, traffic.occupied, traffic.section, traffic.taken)
+        function(item, lost) give_up(item, now, not authority and not lost) end, now, payload.modes, traffic.occupied, traffic.section, traffic.taken, traffic.own_in)
+    queue.tick(lent, now)
     if authority then apply_requests(matching and state.signal_requests, payload.peers, context, now)
     elseif matching then
         apply_refusals(state.signal_refusals, payload.player_id, now)
         applied_requests = applied_requests or {}   -- once this one is the administrator, no request is old
     end
+    apply_later(now)
     if (authority or matching or lease.lost()) and now >= next_signals then
         next_signals = now + 25
         -- Without a fresh state (its owner is in the menu or just left) the
@@ -520,7 +614,7 @@ function sync.tick(world, payload, now, now_wall, context, viewer)
         local active = events.read(world)
         for id, request in pairs(signal_requests) do if now > request[3] then signal_requests[id] = nil end end
         local list = active and ',"events":[' .. (#active > 0 and '"' .. table.concat(active, '","') .. '"' or "") .. "]" or ""
-        share('"world_id":"' .. level .. '"' .. lang.export() .. list .. crash.export() .. notices.export() .. radio.export() .. forager.export() .. fireworks.export() .. seat .. can .. tv.export() .. brno_note.export() .. brno_organ.export() .. brno_chore.export() .. passengers.export() .. crowd.export() .. traffic.export() .. lease.export(now) .. vanish.export(context) .. depot.export() .. ',"signals":' .. fields(signal_values, tostring)
+        share('"world_id":"' .. level .. '"' .. lang.export() .. list .. crash.export() .. notices.export() .. radio.export() .. forager.export() .. fireworks.export() .. seat .. can .. tv.export() .. dispatch.export() .. brno_note.export() .. brno_organ.export() .. brno_chore.export() .. passengers.export() .. crowd.export() .. traffic.export() .. lease.export(now) .. vanish.export(context) .. depot.export() .. ',"signals":' .. fields(signal_values, tostring)
             .. ',"gates":' .. fields(gate_values, tostring)
             .. ',"signal_changes":' .. fields(signal_requests, function(value) return string.format("[%d,%d]", value[1], value[2]) end)
             .. ',"gate_changes":' .. fields(changes, function(value) return string.format("[%d,%s]", value[1], tostring(value[2])) end))
@@ -540,6 +634,16 @@ end
 
 -- The states of the signals by their keys, for the map.
 function sync.signals() return signal_values end
+
+-- The signals this game keeps at Stop for a turnback, by themselves: some numbers are there twice.
+function sync.closed()
+    local list = {}
+    for _, item in ipairs(signals) do if item.blocked and ue.valid(item.actor) then list[#list + 1] = item.actor end end
+    return list
+end
+
+-- The SDK goes: the game opens its signals itself again.
+function sync.release() bar.release() queue.release() end
 
 sync.reset()
 return sync

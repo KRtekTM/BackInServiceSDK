@@ -80,6 +80,65 @@ assert(played[1].name == "hrac_gampl" and now + seconds * 1000 >= played[1].to)
 assert(talk.answer(object(), "hrac_nechci", now) == 0 and #played == 1)
 run(8000)
 assert(not talk.busy())
+-- KRtekTM never begins by himself, whatever is going on around him; he answers only key E.
+begin()
+do
+    local krtek, asleep, quiet, key, cursor = {x = -1000, y = -4750, z = 213}, false, false, false, false
+    local asks = object({WasInputKeyJustPressed = function() return key end})
+    asks.bShowMouseCursor = false
+    local at, ahead = {x = -900, y = -4900, z = 150}, {x = -0.5, y = 0.8, z = 0}
+    local function stay(ms, sitting)
+        for _ = 1, ms // 20 do
+            now = now + 20
+            talk.tick(object(), asks, base, at, specs, sitting ~= false and krtek or nil, asleep, quiet, now, ahead)
+        end
+    end
+    local function press() key = true stay(20) key = false end
+    local function offered()
+        for _, one in ipairs(shown) do if not one.to and one.text:find("KRtekTM", 1, true) and one.text:find("[E]", 1, true) then return true end end
+        return false
+    end
+    -- He comes, waits, goes far away and back, the guitarist falls asleep and wakes: silence.
+    for _, y in ipairs({-9000, -5100, -4900, -4900, -9000, -4900}) do
+        at.y = y
+        for _, sleeps in ipairs({false, true, false}) do asleep = sleeps stay(20000) end
+    end
+    assert(#played == 0 and not talk.speaker(), "he speaks by himself: " .. names())
+    assert(offered())
+    press()
+    assert(talk.speaker() == "krtek" and names() == "krtek1")
+    stay(100)
+    assert(not offered(), "nothing is offered while he speaks")
+    press()
+    assert(#played == 1, "a second press starts nothing")
+    at.y = -9000                                   -- he goes away in the middle
+    stay(20000)
+    assert(not talk.busy() and not talk.speaker() and #played == 1 and not offered())
+    at.y = -4900
+    stay(100) press() stay(20000) press() stay(20000)
+    assert(names() == "krtek1 krtek2 krtek1", names())
+    asleep = true
+    press() stay(20000) press() stay(20000)
+    assert(names() == "krtek1 krtek2 krtek1 krtek2 krtek2", names())
+    -- Not while the fireworks are on, not from behind, not from afar, not with a window open, not before he sits.
+    local before = #played
+    quiet = true stay(100) assert(not offered()) press() quiet = false
+    ahead = {x = 0.5, y = -0.8, z = 0} stay(100) assert(not offered()) press() ahead = {x = -0.5, y = 0.8, z = 0}
+    at.y = -5100 stay(100) assert(not offered()) press() at.y = -4900
+    asks.bShowMouseCursor = true press() asks.bShowMouseCursor = false
+    key = true stay(20, false) key = false
+    assert(#played == before, "he spoke when nobody could ask")
+    stay(100) assert(offered())
+    talk.hush()
+    assert(not offered(), "back in Prague nothing of it is seen")
+end
+-- While he speaks, his game waits; out of sight it is back on the clock of the room.
+do
+    local laptop = require("brno_laptop")
+    assert(laptop.pause(1000, false, false) == 1000 and laptop.pause(1001, true, false) == 1001 and laptop.pause(1010, true, false) == 1001)
+    assert(laptop.pause(1010.5, false, false) == 1001 and laptop.pause(1012.5, false, false) == 1003, "it goes on where it stopped")
+    assert(laptop.pause(1020, true, false) == 1010.5 and laptop.pause(1030, false, true) == 1030 and laptop.pause(1031, false, false) == 1031)
+end
 talk.release()
 for _, one in ipairs(mouths) do assert(one.dead) end
 print("BisGhost Brno talk harness passed")

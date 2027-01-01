@@ -18,6 +18,8 @@ typing.PAD, typing.HOVER, typing.TRAVEL = 0.75, 0.55, 0.25   -- half a finger; h
 typing.ALONG, typing.LIFT, typing.TILT, typing.ROLL = 29, 9.05, 7.3, -2.15
 typing.LEAN = {spine_01 = 11, spine_03 = 9}      -- without it his arms are too short
 typing.LOOK = 6                                  -- the head goes down to the screen a little more
+-- When somebody asks him: how far the head turns after that person (degrees) and how far his back rises.
+typing.ASIDE, typing.RISE = {side = 62, up = 20, down = 15}, 0.35
 typing.BREATH_DEG, typing.BREATH_S = 0.5, 4.3
 typing.PRESS_S, typing.MOVE_S, typing.EARLY_S = 0.15, 0.2, 0.04
 typing.TIPS = {index = 2.3, middle = 2.5, ring = 2.3, pinky = 1.9}
@@ -127,6 +129,14 @@ function typing.keys(solution, elapsed, step)
 end
 function typing.over(state, last, from) state.up = from + (last.to - from) * last.share end
 
+-- How the head turns from ``head`` to ``eye``, {x, y, z}; ``yaw`` is the way he sits.
+function typing.toward(head, eye, yaw)
+    local x, y, z = eye.x - head.x, eye.y - head.y, eye.z - head.z
+    local side = (math.deg(math.atan(y, x)) - yaw + 180) % 360 - 180
+    local up, most = math.deg(math.atan(z, math.sqrt(x * x + y * y))), typing.ASIDE
+    return math.max(-most.side, math.min(most.side, side)), math.max(-most.down, math.min(most.up, up))
+end
+
 -- ``source``: name of a bone = {p = place, q = turn} of the sitting animation.
 function typing.desk(source)
     local hips = add(source.thigh_l.p, sub(source.thigh_r.p, source.thigh_l.p), 0.5)
@@ -199,15 +209,22 @@ local function mix(a, b, k) return {a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2
 
 -- The turns of all bones that differ from the animation, parents first: {bone, turn}. ``tips``
 -- and ``short`` tell where the fingers end and what is missing to the goals.
-function typing.pose(set, keys, seconds)
+-- ``aside`` says to whom he talks: {side = degrees to his right, up = degrees, share = 0 to 1}.
+function typing.pose(set, keys, seconds, aside)
     local source, list, short, tips = set.source, {}, {}, {}
     local function put(bone, q) list[#list + 1] = {bone, q} end
     local breath = typing.BREATH_DEG * math.sin(seconds / typing.BREATH_S * 2 * math.pi)
-    local low = around(set.right, typing.LEAN.spine_01 + breath)
-    local all = around(set.right, typing.LEAN.spine_01 + typing.LEAN.spine_03 + breath)
+    local share = aside and aside.share or 0
+    local lean = 1 - typing.RISE * share
+    local low = around(set.right, typing.LEAN.spine_01 * lean + breath)
+    local all = around(set.right, (typing.LEAN.spine_01 + typing.LEAN.spine_03) * lean + breath)
     put("spine_01", times(low, source.spine_01.q))
     put("spine_03", times(all, source.spine_03.q))
-    put("Head", times(around(set.right, typing.LEAN.spine_01 + typing.LEAN.spine_03 + typing.LOOK), source.Head.q))
+    -- At the screen the head hangs down; aside it is upright and turned.
+    local down = (typing.LEAN.spine_01 + typing.LEAN.spine_03 + typing.LOOK) * (1 - share)
+    local head = around(set.right, down - (share > 0 and aside.up * share or 0))
+    if share > 0 then head = times(around({0, 0, 1}, aside.side * share), head) end
+    put("Head", times(head, source.Head.q))
     local chest = add(source.spine_01.p, turn(low, sub(source.spine_03.p, source.spine_01.p)))
     local function carried(bone) return add(chest, turn(all, sub(source[bone].p, source.spine_03.p))) end
     for _, s in ipairs({"r", "l"}) do

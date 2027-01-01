@@ -151,6 +151,8 @@ class SteamLink:
                     code = str(frame["why"])
                 elif kind in ("up", "down", "direct"):
                     self._add("down" if kind == "direct" else kind, _peer(frame["peer"]))
+                elif kind in ("renewed", "ended"):
+                    _note(f"connection {kind}: " + ", ".join(f"{key} {value}" for key, value in sorted(frame.items()) if key != "event"))
                 elif kind == "name":
                     self._add("name", _peer(frame["peer"]), player_name(frame["name"]))
                 elif kind == "online":

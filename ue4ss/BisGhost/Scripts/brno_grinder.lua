@@ -20,6 +20,7 @@ grinder.GRIP = {ahead = 8.5, up = 2.5}   -- from the wrist to the middle of the 
 grinder.CURL = {32, 62, 38}              -- how the fingers bend around it (degrees)
 grinder.HANDLE = 10                      -- cm from the crank to the middle of its handle
 local MESH_TURN = -90
+local CLIMB_CM_S = 2
 local PACE, TURN_DEG_S, ARM_S = 85, 170, 0.45
 local SEEN_CM, FAR_MS, RETRY_MS = 2500, 120, 3000
 local KEEP_CM, ORGAN_CM = 80, 75         -- from the player, from the middle of the organ
@@ -110,7 +111,7 @@ local function make(world, base, plan, now)
     local mesh = assets.get(folder .. grinder.shape .. "." .. grinder.shape:match("[^/]+$"), now)
     local class = assets.get(folder .. move .. "." .. move:match("[^/]+$") .. "_C", now)
     if not mesh or not class then return false end
-    place, yaw = {x = plan.grinder.x, y = plan.grinder.y}, nil
+    place, yaw = {x = plan.grinder.x, y = plan.grinder.y, z = plan.grinder.z}, nil
     local pose = {point = {x = base.x + place.x, y = base.y + place.y, z = base.z + plan.grinder.z}, rotation = {pitch = 0, yaw = 0, roll = 0}}
     local actor = ue.spawn(world, "SkeletalMeshActor", pose)
     if not actor then return false end
@@ -151,10 +152,12 @@ local function walk(base, plan, wanted, look, player, dt)
         going = moving
         field("Speed", moving and 150.0 or 0.0)
     end
+    -- The pavement slopes a little between the two places.
+    place.z = place.z + math.max(-CLIMB_CM_S * dt, math.min(CLIMB_CM_S * dt, wanted.z - place.z))
     local to = math.deg(math.atan(look.y - place.y, look.x - place.x))
     yaw = yaw or to
     yaw = yaw + math.max(-TURN_DEG_S * dt, math.min(TURN_DEG_S * dt, motion.angle_delta(to, yaw)))
-    ue.move(body, {point = {x = base.x + place.x, y = base.y + place.y, z = base.z + wanted.z}, rotation = {pitch = 0, yaw = yaw + MESH_TURN, roll = 0}})
+    ue.move(body, {point = {x = base.x + place.x, y = base.y + place.y, z = base.z + place.z}, rotation = {pitch = 0, yaw = yaw + MESH_TURN, roll = 0}})
     return there
 end
 

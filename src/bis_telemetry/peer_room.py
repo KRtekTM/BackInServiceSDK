@@ -15,6 +15,7 @@ them. One thread calls ``step``; everything else may be called from any thread.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import math
@@ -68,6 +69,7 @@ MAX_CARS = 20
 BYTES_S, BYTES_BURST = 300_000.0, 2_000_000.0
 MESSAGES_S, MESSAGES_BURST = 80.0, 400.0
 FLOOD_S = 60.0
+BACK_S = 6.0
 APART_S = 180.0  # after a dropout the other half of the room is looked for more often
 ADOPT_S = 10.0  # so long the game of a new administrator may take over the signals of the room
 
@@ -230,7 +232,7 @@ class PeerClient(MpClient):
         self.vouched = vouched  # peer -> the name from Steam, shared with the room
         self.founder = self.permanent = self.room_id = ""
         self._brno = False  # whether this player is there
-        self.term = 1
+        self.term, self.apart = 1, 0
         self._crowds: PeerCrowdView = PeerCrowdView()
         self._last: dict[str, dict[str, Any]] = {}  # of everybody inside, also of who is silent for a while
 
@@ -252,8 +254,11 @@ class PeerClient(MpClient):
         super().publish(state)
 
     def publish_radio(self, message: dict[str, Any]) -> None:
-        """The administrator does not know who is where, so the channel is told with the message."""
-        super().publish_radio({**message, "channel": BRNO_CHANNEL} if self._brno and "ask" not in message else message)
+        """The administrator does not know who is where, so the channel is told with the message. And
+        when it was said: a dropout can hold it back."""
+        if "ask" not in message:
+            message = {**message, "said_ms": round(time.monotonic() * 1000), **({"channel": BRNO_CHANNEL} if self._brno else {})}
+        super().publish_radio(message)
 
     def take_messages(self) -> list[dict[str, Any]]:
         messages = []
@@ -335,6 +340,7 @@ class PeerClient(MpClient):
         self.founder, self.permanent = (_as_str(room.get(key)) or "" for key in ("founder", "permanent"))
         self.room_id = str(room["room_id"])
         self.term = room["term"] if type(room.get("term")) is int and 0 < room["term"] < 10**8 else 1
+        self.apart = room["apart"] if type(room.get("apart")) is int and 0 <= room["apart"] < 10**5 else 0
 
     def _store_players_locked(self, players: list[Any]) -> None:
         self.members, self.order, self.names, self._players = {}, {}, {}, {}
@@ -360,8 +366,10 @@ class PeerCore(RoomCore):
 
     """The rules of the room on the administrator's computer. A client is a peer."""
 
-    def __init__(self, me: str, room_id: str, *, founder: str = "", permanent: str = "", term: int = 1, **options: Any) -> None:
+    def __init__(self, me: str, room_id: str, *, founder: str = "", permanent: str = "", term: int = 1, apart: int = 0,
+                 **options: Any) -> None:
         super().__init__(**options)
+        self.apart = apart  # how often the room has lost its administrator in a dropout, see room_list.better
         self.me, self.room_id, self.founder, self.permanent, self.term = me, room_id, founder, permanent, term
         self._order: dict[str, int] = {}
         # Players of the previous administrator who have not found this one yet.
@@ -385,7 +393,7 @@ class PeerCore(RoomCore):
         """Goes on with the room as the player's computer knows it."""
         with client._lock:
             world, graffiti, tv = client._world, client._graffiti, client._tv
-            note, organ = client._note, client._organ
+            note, organ, hall = client._note, client._organ, client._hall
             routes = client._route_owners or {}
             vanished = dict(client._vanished_trains or {})
             standing = [{**state, "player_id": player_id} for player_id, state in client._last.items() if player_id in client.members]
@@ -399,6 +407,9 @@ class PeerCore(RoomCore):
             self._rules.expect_kicked(heir.get("kicked"))
             self._wall.pieces = [{**piece, "player_id": piece.get("player_id") or ""} for piece in graffiti]
             self._tv = tv
+            self._hall = copy.copy(hall)  # the client goes on with its own
+            if gone and hall.dispatcher == gone:
+                self._hall.heard = now if heard is None else heard  # his ten seconds run since then
             shown = (world or {}).get("signals") or {}
             still_open = {layout for key, state in shown.items() if state not in STOP_ASPECTS and (layout := layout_of(key))}
             told = heir.get("line_routes")
@@ -500,6 +511,12 @@ class PeerCore(RoomCore):
                 self._clients[peer]["left"] = True
         self._drop_client(peer)
 
+    def heard(self, peer: str) -> None:
+        """Whatever comes from a computer shows that it is there, not only what is for the administrator."""
+        with self._lock:
+            if peer in self._clients:
+                self._clients[peer]["seen"] = time.time()
+
     def rename(self, peer: str, name: Any) -> None:
         with self._lock:
             info = self._clients.get(peer)
@@ -507,6 +524,12 @@ class PeerCore(RoomCore):
             if info and info["player_id"] and name != info["name"]:
                 info["name"] = name
                 self._broadcast_roster_locked()
+
+    def missing(self, heard: dict[str, float]) -> None:
+        """Who fell silent together with the old administrator is in the other half of the room."""
+        with self._lock:
+            for player_id, since in heard.items():
+                self._trains.leave(player_id, LOST, since)
 
     def end_waiting(self) -> None:
         """Whoever has not come by now has left together with the old administrator."""
@@ -545,7 +568,7 @@ class PeerCore(RoomCore):
 
     def _info_locked(self) -> dict[str, Any]:
         return {**super()._info_locked(), "room_id": self.room_id, "founder": self.founder,
-                "permanent": self.permanent, "term": self.term}
+                "permanent": self.permanent, "term": self.term, "apart": self.apart}
 
     def _visitor(self, info: dict[str, Any], message: dict[str, Any]) -> Visitor:
         peer = next(peer for peer, other in self._clients.items() if other is info)
@@ -672,6 +695,7 @@ class PeerRoom:
         self._dialed: dict[str, float] = {}
         self._redial: set[str] = set()  # who was connected when this player's own connection to Steam ended
         self._redial_until = math.inf
+        self._sound = self._clock()  # when this computer was last awake and on Steam
         self._reset()
 
     def _reset(self) -> None:
@@ -702,6 +726,7 @@ class PeerRoom:
         self._ad_at = 0.0
         self._look_at = math.inf
         self._apart_until = -math.inf
+        self._back_until = -math.inf  # who has just come back moves to the others and not they here
         self._packer = StatePacker()
         self._at: tuple[float, float, Any] | None = None
         self._row_no = self._full_no = 0
@@ -755,6 +780,13 @@ class PeerRoom:
 
     def step(self) -> None:
         now = self._clock()
+        if self.online:
+            if self.core is not None and now - self._sound >= SILENT_S:
+                # It was this computer that dropped out: more than the others, who have only lost their administrator.
+                self.core.apart += 2
+                self._back_until = now + BACK_S
+                self._fell_apart(now)
+            self._sound = now
         for event in self.transport.poll():
             self._event(event, now)
         while self._todo and (self.me or self.status == "failed"):
@@ -858,6 +890,8 @@ class PeerRoom:
         if link is None or not data:
             return
         link.heard = now
+        if self.core is not None:
+            self.core.heard(peer)
         passed, link.counted = now - link.counted, now
         link.bytes_left = min(BYTES_BURST, link.bytes_left + passed * BYTES_S) - len(data)
         link.messages_left = min(MESSAGES_BURST, link.messages_left + passed * MESSAGES_S) - 1
@@ -918,7 +952,7 @@ class PeerRoom:
         elif self.core is not None:
             if message.get("room") != self.core.room_id:
                 reason = "gone"
-            elif self._moving:
+            elif self._moving or message.get("runs") is True and now < self._back_until:
                 reason = "moving"
         elif self.client is None or message.get("room") != self.client.room_id or member_id(peer) not in self.client.members:
             reason = "gone"
@@ -1011,7 +1045,8 @@ class PeerRoom:
     def _say_hello(self, peer: str, proof: str | None = None) -> None:
         self._said_name = self.name
         self._send(peer, TO_CORE, {"type": "hello", "name": self.name, "room": self._courted_room, "protocol": ROOM_PROTOCOL,
-                                   **({"moved": True} if self._moved or self._moving else {}), **({"proof": proof} if proof else {})})
+                                   **({"moved": True} if self._moved or self._moving else {}),
+                                   **({"runs": True} if self._moving else {}), **({"proof": proof} if proof else {})})
 
     def _court(self, now: float) -> None:
         if self._courted is None:
@@ -1105,6 +1140,7 @@ class PeerRoom:
         config = client.server_config()
         self.core = PeerCore(
             self.me, client.room_id, founder=client.founder, permanent=client.permanent, term=client.term + 1,
+            apart=client.apart + bool(gone and not self._lost_left),
             name=room.get("name") or "", password=client.password if room.get("password") else "",
             max_players=room.get("max_players"), blocks=blocks,
             notices=notices if isinstance(notices, list) else DEFAULT_NOTICES, **self._options(config),
@@ -1112,6 +1148,10 @@ class PeerRoom:
         gone_id = member_id(gone) if gone else None
         gone_name = client.names.get(gone_id or "", "")
         self.core.inherit(client, heir, gone_id, now, self._lost_left, self._lost_heard)
+        if gone and not self._lost_left:
+            links = ((peer, self._links.get(peer)) for peer in self.core.present().values() if peer != self.me)
+            self.core.missing({member_id(peer): link.heard if link else self._lost_heard
+                               for peer, link in links if not self._alive(peer, now)})
         self._courted, self._hello_at, self._court_until = None, math.inf, math.inf
         self._took_over = now
         self._start_core(now)
@@ -1167,13 +1207,17 @@ class PeerRoom:
             self._founder_back = None
         ad = RoomAd(core.room_id, core.room()["name"], min(len(core.present()), core.room()["max_players"] or MAX_PLAYERS),
                     core.room()["max_players"] or MAX_PLAYERS, self.me, core.room()["password"],
-                    {rule: getattr(core, rule) for rule in RULES}, core.permanent, core.term)
+                    {rule: getattr(core, rule) for rule in RULES}, core.permanent, core.term,
+                    here=self._here_now(core, now), apart=core.apart)
         if ad != self._ad and now >= self._ad_at:
             self._ad, self._ad_at = ad, now + AD_S
             self.transport.advertise(ad)
         if now >= self._look_at:
             self._look_at = now + (self._chance.uniform(4, 6) if now < self._apart_until else self._chance.uniform(45, 75))
             self.transport.list()
+
+    def _here_now(self, core: PeerCore, now: float) -> int:
+        return 1 + sum(peer != self.me and core.admitted(peer) and self._alive(peer, now) for peer in core.present().values())
 
     def _tell_heirs(self, core: PeerCore, now: float) -> None:
         heir = core.heir()
@@ -1201,7 +1245,9 @@ class PeerRoom:
         unwanted = [ad for ad in others if not core.welcome(ad.host)]
         others = [ad for ad in others if ad not in unwanted]
         core.term = max([core.term, *(ad.term + 1 for ad in unwanted if ad.term < 10**6)])
-        mine = RoomAd(**{**vars(self._ad), "players": len(core.present()), "ad_id": self._ad_id})
+        core.apart = min([core.apart, *(ad.apart for ad in unwanted)])
+        mine = RoomAd(**{**vars(self._ad), "players": len(core.present()), "ad_id": self._ad_id,
+                         "here": self._here_now(core, now), "apart": core.apart})
         if others and better(others[0], mine):
             self._moving = True
             self._call(others[0].host, others[0].room_id, now, JOIN_S)

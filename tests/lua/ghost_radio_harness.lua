@@ -25,9 +25,10 @@ StaticFindObject = function(path)
 end
 StaticConstructObject = function(kind)
     local item = object({Font = {OutlineSettings = {}}, class = kind.class, text = ""})
-    for _, method in ipairs({"SetFont", "SetJustification", "SetAnchorsInViewport", "AddToViewport", "SetAlignmentInViewport", "SetPositionInViewport", "SetRenderOpacity"}) do
+    for _, method in ipairs({"SetFont", "SetJustification", "SetAnchorsInViewport", "AddToViewport", "SetAlignmentInViewport", "SetRenderOpacity"}) do
         item[method] = function() end
     end
+    function item:SetPositionInViewport(at) self.at = at end
     function item:SetText(text) self.text = text end
     function item:GetText() return name(self.text) end
     function item:SetVisibility(value) self.visibility = value end
@@ -41,7 +42,7 @@ StaticConstructObject = function(kind)
     return item
 end
 
-local pressed, held = false, false
+local pressed, held, spot = false, false, nil
 local phone = object({Code = name("0"), ["Phone Up?"] = false, waiting_for_ok = false,
     GetClass = function() return object({GetFName = function() return name("BP_ECS_PART_Phone_C") end}) end})
 local looking = object({GetOwner = function() return phone end, GetScaledSphereRadius = function() return 25 end,
@@ -58,7 +59,7 @@ local presets = {"Prosím o rozsvícení", "Prosím o umytí", "Ohňostroj", ""}
 local set, now = {presets = presets, marks = {"lights_on", "graffiti", "fireworks", ""}, messages = {}}, 0
 local payload = {room = {radio = set}}
 local function tick(count)
-    for _ = 1, count or 1 do now, time = now + 50, time + 0.05; radio.tick(object(), controller, payload, now, nil, nil, held); pressed = false end
+    for _ = 1, count or 1 do now, time = now + 50, time + 0.05; radio.tick(object(), controller, payload, now, nil, nil, held, spot); pressed = false end
 end
 local function shown(part)
     for index = #labels, 1, -1 do
@@ -89,6 +90,59 @@ view.Yaw = 10
 phone.Code = name("4out2")
 open()
 assert(mode == "game", "the dispatcher goes first")
+-- When he has answered and set the route, the radio is free again without the train moving. The
+-- same in both trains, in the hall of the depot and at a turnback on the line.
+do
+    local dispatcher = require("ghost_dispatcher")
+    local calls = false
+    dispatcher.calling = function() return calls and phone or nil end
+    local class = phone.GetClass
+    local manager = object({player_waiting = false, ["Automatic?"] = false})
+    phone["Obrat Mng"] = manager
+    for _, where in ipairs({{"BP_ECS_PART_Phone_C", "1out1"}, {"BP_ECS_PART_Phone_C", "2in1"}, {"BP_8171_PART_Phone_C", "1out1"}, {"BP_8171_PART_Phone_C", "2in1"}}) do
+        phone.GetClass = function() return object({GetFName = function() return name(where[1]) end}) end
+        local function closed(why) open() assert(mode == "game", why) end
+        local function opens(why)
+            open()
+            assert(mode == "ui", why)
+            focus = "around" -- Esc
+            tick(20)
+            assert(mode == "game")
+        end
+        phone.Code = name(where[2])
+        closed("he has not been called yet")
+        calls, phone["Phone Up?"] = true, true
+        closed("the driver talks to him")
+        calls, manager.player_waiting = false, true
+        closed("he talks")
+        phone["Phone Up?"] = false
+        closed("he has told the driver to wait")
+        manager.player_waiting, manager["Automatic?"] = false, true
+        closed("and asks again by himself")
+        phone["Phone Up?"], manager["Automatic?"] = true, false
+        closed("he tells about the route")
+        phone["Phone Up?"] = false
+        opens("he has finished: " .. where[1] .. " " .. where[2])
+        calls, phone["Phone Up?"] = true, true
+        closed("a new call at the same place")
+        calls, phone["Phone Up?"] = false, false
+        opens("and he has finished again")
+        -- Turned away from the radio while the train leaves: at the next stop he is asked anew.
+        system.comp_able = nil
+        phone.Code = name("0")
+        tick(5)
+        phone.Code, system.comp_able = name(where[2]), looking
+        closed("the next route")
+        phone["Obrat Mng"] = nil
+        calls = true
+        tick(5)
+        calls = false
+        closed("nobody knows who sets the route")
+        phone["Obrat Mng"], phone.Code = manager, name("0")
+        tick(5)
+    end
+    phone.GetClass, phone.Code, phone["Obrat Mng"] = class, name("4out2"), nil
+end
 train.Speed = 900
 open()
 assert(mode == "ui" and focus == "inside" and shown("Co poslat ostatním?"), "a moving train does not need him")
@@ -126,6 +180,39 @@ tick(1)
 focus = "around" -- Esc
 tick(1)
 assert(mode == "game" and not radio.export():find("žž", 1, true))
+
+-- The radio on the desk of the dispatcher's hall ------------------------------
+do
+    local sits, menu = true, nil
+    system.comp_able = nil -- no other radio is near
+    menu = {title = "Všem?", presets = {"Tady dispečink. Konec.", "Druhá"}, marks = {"all_thanks", "all_stay"}, alive = function() return sits end}
+    local function desk() assert(radio.desk(object(), controller, now, menu) and not radio.desk(object(), controller, now, menu)) tick(12) end
+    tick(80)
+    desk()
+    assert(mode == "ui" and radio.writing() and shown("Všem?") and shown("1   Tady dispečink. Konec.") and shown("3   Napsat vlastní"))
+    type_text("0")
+    assert(mode == "ui", "no fireworks from here")
+    type_text("1")
+    assert(mode == "game" and radio.export():match('"text":"Tady dispečink. Konec.","hall":"all_thanks","desk":true}%]$'), radio.export())
+    tick(80)
+    desk()
+    type_text("3")
+    type_text("Pozor")
+    focus = nil -- Enter
+    tick(1)
+    assert(mode == "game" and radio.export():match('"text":"Pozor","desk":true}%]$'), radio.export())
+    desk()
+    sits = false
+    tick(1)
+    assert(mode == "game" and not radio.writing(), "he got up")
+    sits = true
+    desk()
+    set.chat = false
+    tick(1)
+    assert(mode == "game", "the room has switched the chat off")
+    set.chat = nil
+    system.comp_able = looking
+end
 
 -- The keys always come back ---------------------------------------------------
 for _, leave in ipairs({
@@ -332,4 +419,19 @@ assert(asked())
 payload.room = nil
 tick(1)
 assert(not asked())
+-- With the map open the messages are at the bottom of it, not over its heading.
+payload.room = {radio = set}
+set.messages = {{id = (os.time() + 5) * 1000, name = "Karel", text = "Jedu na Skalku"}}
+tick(2)
+local first = shown("Jedu na Skalku")
+assert(first and not first.root.dead and first.root.at.Y == 0 and not first.WrapTextAt)
+spot = {anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 1}, position = {X = -165, Y = 400}}
+tick(2)
+local second = shown("Jedu na Skalku")
+assert(first.root.dead and second ~= first and second.root.at == spot.position and second.WrapTextAt == 900)
+tick(5)
+assert(shown("Jedu na Skalku") == second and not second.root.dead, "made only once")
+spot = nil
+tick(2)
+assert(second.root.dead and shown("Jedu na Skalku").root.at.Y == 0, "and back when the map is closed")
 io.write("BisGhost radio harness passed\n")

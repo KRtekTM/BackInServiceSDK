@@ -20,6 +20,8 @@ local ride = require("ghost_ride")
 local vanish = require("ghost_vanish")
 local daylight = require("ghost_daylight")
 local own = require("ghost_own")
+local first = require("ghost_first")
+local own_sign = require("ghost_sign")
 local passengers = require("ghost_passengers")
 local crowd = require("ghost_crowd")
 local notices = require("ghost_notices")
@@ -29,6 +31,7 @@ local depot = require("ghost_depot")
 local graffiti = require("ghost_graffiti")
 local spray = require("ghost_spray")
 local handset = require("ghost_handset")
+local hands = require("ghost_hands")
 local shop = require("ghost_shop")
 local inventory = require("ghost_inventory")
 local hiss = require("ghost_hiss")
@@ -38,9 +41,14 @@ local tidy = require("ghost_tidy")
 local mushroom = require("ghost_mushroom")
 local forager = require("ghost_forager")
 local chore_kit = require("brno_chore_kit")
+local brno_place = require("brno_place")
 local square = require("ghost_brno_square")
 local brno = require("ghost_brno")
 brno.use(square)
+local street = require("ghost_street")
+local portal, portal_brno = require("ghost_portal"), require("portal_brno")
+local PORTALS = {praha = {place = require("street_place"), build = require("street_build")}, brno = portal_brno}
+local dispatch = require("ghost_dispatch")
 local curtain = require("ghost_curtain")
 local landing = require("ghost_landing")
 local veil = require("ghost_veil")
@@ -50,6 +58,7 @@ local birds = require("ghost_birds")
 local live_map = require("ghost_map")
 local postcard = require("ghost_postcard")
 local start_sdk = require("ghost_start")
+local gap = require("ghost_gap")
 
 local SAMPLE_INTERVAL_MS = 15
 local PEER_GRACE_MS = 1250
@@ -218,6 +227,7 @@ local function reset_world()
     graffiti.reset()
     spray.reset()
     handset.reset()
+    hands.reset()
     shop.reset()
     inventory.reset()
     crouch.reset()
@@ -233,9 +243,13 @@ local function reset_world()
     dispatcher.reset()
     forager.reset()
     chore_kit.reset()
+    street.reset()
+    portal.reset()
+    portal_brno.reset()
     fireworks.reset()
     birds.reset()
     live_map.reset()
+    dispatch.reset()
     menu.reset()
     postcard.reset()
     ai.reset()
@@ -247,11 +261,14 @@ local function reset_world()
     vanish.reset()
     daylight.reset()
     own.reset()
+    first.reset()
+    own_sign.reset()
     depot.reset()
     passengers.reset()
     crowd.reset()
     landing.reset()
     veil.reset()
+    gap.reset()
 end
 
 local function get_world()
@@ -393,6 +410,14 @@ local function phone_look()
     return type(room) == "table" and type(room.radio) == "table" and room.radio.handset or nil
 end
 
+-- The vest and the bucket are only for who is in Brno. A player with 0.3.260 went on telling of them
+-- in Prague after he had left through the menu.
+local WASHING_CM = 60000
+local function washes(ghost, at)
+    local o = brno_place.origin
+    return ghost.chore and math.abs(at.x - o.x) < WASHING_CM and math.abs(at.y - o.y) < WASHING_CM and ghost.chore or nil
+end
+
 local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt, budget)
     local walk = ghost.on_foot and motion.at(ghost.walk, now)
     local pose = walk and walk.body
@@ -425,6 +450,7 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
         update_label(ghost, point, nil, now)
         return budget
     end
+    local busy = walk and washes(ghost, avatar_point) or nil
     if pose then -- position from the character capsule; the mesh is placed at its feet
         pose = {point = {x = pose.point.x, y = pose.point.y, z = pose.point.z - 84}, rotation = pose.rotation}
     end
@@ -445,14 +471,14 @@ local function update_player(ghost, point, anchor, cab_slot, player_id, now, dt,
         (ghost.mushroom and mushroom or avatars).animate(ghost.avatar, (step or pose or cab_slot.pose).point, (seat or ghost.sitting) and true or false, ghost.in_train, dt, now, pose and ghost.crouching)
         -- A mushroom has no hands.
         local can, can_state, look = walk and walk.can, ghost.can_state, nil
-        if walk and ghost.chore then
-            can_state, can, look = 0, chore_kit.arm(ghost.id, ghost.chore, now)
+        if busy then
+            can_state, can, look = 0, chore_kit.arm(ghost.id, busy, now)
         else look = can_look(ghost.paint, ghost.can_state) end
         if not ghost.mushroom then budget = torches.update(world, ghost.avatar, {torch = walk and walk.torch, light = ghost.light, can = can,
             phone = walk and walk.phone, phone_state = ghost.phone_state, phone_look = phone_look(),
             can_state = can_state, crouch = pose and not ghost.sitting and ghost.crouching, look = look}, motion.distance_squared(point, avatar_point), now, dt, budget) end
     end
-    chore_kit.dress(world, ghost.id, not ghost.mushroom and ghost.avatar or nil, walk and ghost.chore or nil, avatar_point, motion.distance_squared(point, avatar_point), now)
+    chore_kit.dress(world, ghost.id, not ghost.mushroom and ghost.avatar or nil, busy, avatar_point, motion.distance_squared(point, avatar_point), now)
     update_label(ghost, point, {x = avatar_point.x, y = avatar_point.y,
         z = avatar_point.z + (walk and (ghost.sitting and 75 or 120 - 50 * (ghost.avatar and ghost.avatar.low or 0)) or 395)}, now)
     return budget
@@ -587,7 +613,7 @@ local function tick()
         veil.fail()
     end
     curtain.tick(now)
-    landing.tick(context, brno.safe(), brno.waiting() or vanish.waiting(), now, veil.up())
+    landing.tick(context, brno.safe() or street.safe() or dispatch.safe(), brno.waiting() or vanish.waiting() or street.waiting() or dispatch.waiting(), now, veil.up(), brno.level())
     local wall = os.time() * 1000
     local payload = last_payload
     if now >= next_read then
@@ -598,6 +624,8 @@ local function tick()
     -- but the client went on: read again first, or a player in Brno would be sent back to Prague.
     if payload and wall - payload.generated_ms > 2500 then payload = read_feed(wall) end
     if not payload or wall - payload.generated_ms > 2500 then payload = {} end
+    -- ``payload`` is empty as soon as the messages stop, ``held`` keeps the last one for a while.
+    local held = gap.tick(payload, now, dt)
     lang.hear(payload.language)
     start_sdk.tick(payload)
     ars.tick(context, payload.config, now)
@@ -629,15 +657,20 @@ local function tick()
         end
     end
     ride.tick(context, ghosts, train_collisions)
-    daylight.tick(level_name, point, ride.host() ~= nil, brno.here() or brno.waiting(), now)
-    local moved = brno.waiting() or veil.up()
+    daylight.tick(level_name, point, ride.host() ~= nil, brno.here() or brno.waiting() or street.here() or street.waiting() or dispatch.here() or dispatch.waiting(), now)
+    local moved = brno.waiting() or street.waiting() or dispatch.waiting() or veil.up()
     vanish.tick(current_world, context, payload, ghosts, now, moved)
+    first.tick(current_world, context, type(payload.room) == "table", moved or vanish.waiting(), now)
+    own_sign.tick(context, now)
     local news = vanish.news()
     if news then notices.say(news) end
     for id, ghost in pairs(ghosts) do
         -- A train does not vanish from under its passenger: he is taken to a station first.
         local unseen = now - ghost.seen
-        if unseen > (vanish.told(id) and 0 or PEER_GRACE_MS) and not vanish.holds(id, ghost, payload, unseen, ghost.elsewhere, now, moved) then
+        -- When nothing comes at all, they stand where they were seen last. Collisions are off by then, and
+        -- the sections under their trains stay occupied for longer (ghost_traffic), so nobody is sent into them.
+        local waits = not ghost.elsewhere and gap.covers(ghost.seen)
+        if unseen > (vanish.told(id) and 0 or waits and math.huge or PEER_GRACE_MS) and not vanish.holds(id, ghost, payload, unseen, ghost.elsewhere, now, moved) then
             remove_player(ghost)
             ghosts[id] = nil
             ride.left(id)
@@ -646,31 +679,37 @@ local function tick()
     chore_kit.sweep()
     for _ = 1, math.min(10, #retired) do ue.destroy(table.remove(retired)) end
     overlay.tick(current_world, payload, now)
-    notices.tick(current_world, context, payload, now, radio.writing(), level_name, overlay.below(), live_map.opened() or forager.talking())
-    radio.tick(current_world, context, payload, now, ghosts, point, forager.offering())
+    notices.tick(current_world, context, held, now, radio.writing(), level_name, overlay.below(), live_map.opened() or forager.talking())
+    radio.tick(current_world, context, held, now, ghosts, point, forager.offering(), live_map.text_place())
     dispatcher.tick(current_world, context, now)
-    depot.tick(current_world, context, payload, level_name, ghosts, point, world_sync.signal_at, now)
+    depot.tick(current_world, context, held, level_name, ghosts, point, world_sync.signal_at, now)
     menu.tick(level_name, payload, now, current_world)
     postcard.tick(current_world, level_name, payload, now)
-    ai.tick(current_world, type(payload.config) == "table" and payload.config.disable_ai_trains == true, point, now)
+    ai.tick(current_world, type(held.config) == "table" and held.config.disable_ai_trains == true, point, now)
     local look = ue.result(camera, "GetCameraRotation")
-    tunnel.tick(current_world, type(payload.config) == "table" and payload.config.tunnel_lights == true, point, now, look and tonumber(look.Yaw))
+    tunnel.tick(current_world, type(held.config) == "table" and held.config.tunnel_lights == true, point, now, look and tonumber(look.Yaw))
     crouch.tick(current_world, context, dt)
     jump.tick(current_world, context, now)
-    hiss.tick(current_world, payload.spray_can, now)
-    spray.tick(current_world, context, payload, ghosts, collisions, now, dt)
-    handset.tick(current_world, context, payload, spray.passed(), radio.writing(), now, dt)
-    shop.tick(current_world, context, payload, now)
+    hiss.tick(current_world, held.spray_can, now)
+    spray.tick(current_world, context, held, ghosts, collisions, now, dt)
+    handset.tick(current_world, context, held, spray.passed(), radio.writing(), now, dt)
+    shop.tick(current_world, context, held, now)
     inventory.tick(context, now)
-    tv.tick(current_world, level_name, context, payload, point, now, live_map.opened())
-    graffiti.tick(current_world, level_name, payload, ghosts, context, point, now)
-    forager.tick(current_world, context, camera, payload, level_name, point, now, dt)
+    tv.tick(current_world, level_name, context, held, point, now, live_map.opened())
+    graffiti.tick(current_world, level_name, held, ghosts, context, point, now)
+    -- Brno has a longer reserve of its own and has to know that the messages have stopped.
+    forager.tick(current_world, context, camera, (brno.here() or brno.waiting()) and payload or held, level_name, point, now, dt)
     -- An empty message says to everything in Brno that the next one is late, and it goes on with what it knows.
     square.tick(current_world, context, point, radio.writing() or forager.talking(), forager.late() and {} or payload, now)
-    fireworks.tick(current_world, context, payload, level_name, point, now)
+    hands.tick(context)
+    street.tick(current_world, context, held.street, brno.here() or brno.waiting() or vanish.waiting() or veil.up(), now)
+    portal_brno.tick(current_world, type(held.portal) == "table" and held.portal.brno, brno.here() and not brno.waiting(), now)
+    portal.tick(current_world, held.portal, PORTALS, now, point, look, context, type(held.forager) == "table" and held.forager.mushroom == true)
+    fireworks.tick(current_world, context, held, level_name, point, now)
     local launch, since, over = fireworks.shots()
     birds.tick(current_world, level_name, point, launch, since, over, now)
-    live_map.tick(current_world, level_name, context, ghosts, world_sync.signals(), radio.writing(), now, payload.room, payload.player_id)
+    live_map.tick(current_world, level_name, context, ghosts, world_sync.signals(), radio.writing(), now, held.room, held.player_id)
+    dispatch.tick(current_world, context, held, ghosts, world_sync.signals(), point, look, radio.writing(), held.player_id, now, level_name, world_sync.closed)
     if next(ghosts) == nil then
         passengers.release()
         return
@@ -680,9 +719,9 @@ local function tick()
     local budget = draw_cars(cars, now, dt, MAX_SPAWNS_PER_FRAME)
     train_sound.tick(current_world, cars, now, point)
     ride.follow(context, ghosts, now)
-    crash.tick(context, cars, ghosts, payload.player_id, train_collisions, now)
+    crash.tick(context, cars, ghosts, held.player_id, train_collisions, now)
     for _, ghost in pairs(ghosts) do
-        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, payload.player_id, now, dt, budget)
+        budget = update_player(ghost, point, ghost.anchor, ghost.cab_slot, held.player_id, now, dt, budget)
     end
     passengers.tick(current_world, ghosts, point, now, dt, budget)
 end
@@ -707,6 +746,7 @@ if ModRef then ModRef.OnUnload = function()
     depot.release()
     spray.release()
     handset.release()
+    hands.release()
     shop.release()
     hiss.release()
     crouch.release()
@@ -716,13 +756,18 @@ if ModRef then ModRef.OnUnload = function()
     graffiti.release()
     forager.release()
     chore_kit.release()
+    portal.release()
+    portal_brno.release()
     square.release()
+    street.release()
     if veil.up() then curtain.close() end
     vanish.release()
     landing.release()
     fireworks.release()
     birds.release()
     live_map.release()
+    dispatch.release()
+    world_sync.release()
     close_feed()
     reset_world()
 end end

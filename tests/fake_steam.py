@@ -108,7 +108,8 @@ class Port:
     def poll(self) -> list[tuple]:
         ready = [event for at, event in self.queue if at <= self.net.clock.now]
         self.queue = [item for item in self.queue if item[0] > self.net.clock.now]
-        return ready
+        # A call that nobody took ends in silence when they have called here in the meantime, see steam_helper.
+        return [event[:2] if event[0] == "down" else event for event in ready if event[0] != "down" or len(event) == 2 or event[1] not in self.links]
 
     def wait(self, _seconds: float) -> None:
         pass
@@ -117,7 +118,7 @@ class Port:
         if peer in self.links or not self.alive:
             return
         if not self._reaches(peer):
-            self.queue.append((self.net.clock.now + TIMEOUT_S, ("down", peer)))
+            self.queue.append((self.net.clock.now + TIMEOUT_S, ("down", peer, "never up")))
             return
         for port, other in ((self, peer), (self.net.ports[peer], self.me)):
             if other in port.links:

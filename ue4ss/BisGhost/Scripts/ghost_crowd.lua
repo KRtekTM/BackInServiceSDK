@@ -27,6 +27,7 @@ local REMOVED_MS = 5000           -- the game does not want him at that place
 local LAND_MS = 1500
 local REFILL_MS = 300000          -- the entrance lets only 25 people in for one visit of the player
 local LEAVE_CM = 2000
+local VISIT_CM = 3000             -- an entrance so near to the hall above the escalators belongs to it
 local JUMP_CM = 300
 local SPAWNS_PER_FRAME = 2
 local TURN_PER_MS = 0.36
@@ -109,6 +110,14 @@ local function closed_stations(world)
     return closed
 end
 
+-- An entrance counts whom it let in, even while closed; a visit that ends clears that. Its start then
+-- works only with the player there.
+local function begin_visit(spawner)
+    ue.call(spawner, "playerLeft")
+    set(spawner, "player_in_station?", true)
+    ue.call(spawner, "zahajeni_provozu")
+end
+
 -- ``crowd_too``: the platforms get people at once, not only those who come in later.
 local function open(world, place, crowd_too)
     local closed = closed_stations(world)
@@ -119,15 +128,25 @@ local function open(world, place, crowd_too)
                 set(spawner, "station_closed", false)
                 set(spawner, "spawner_disabled", false)
                 if entrance then
-                    -- It counts whom it let in, even while closed; a visit that ends
-                    -- clears that. Its start then works only with the player there.
-                    ue.call(spawner, "playerLeft")
-                    set(spawner, "player_in_station?", true)
-                    ue.call(spawner, "zahajeni_provozu")
+                    begin_visit(spawner)
                 else
                     ue.call(spawner, "playerEntered", {})
                 end
             end
+        end
+    end
+end
+
+-- The game counts the people it lets in through the entrance of a station and stops at 25 until the
+-- player has left. Whoever was away in the street and is back comes for a new visit, but the game does
+-- not take it as one. With shared passengers the entrance is started again now and then anyway.
+function crowd.visit(world, point, now)
+    if active then refill_at = math.min(refill_at, now) return end
+    local closed = closed_stations(world)
+    for _, spawner in ipairs(ue.find_all(SPAWNER_CLASS)) do
+        if ue.valid(spawner) and ue.get(spawner, "prubezny_spawner") == true and not closed[text(ue.get(spawner, "Station ID"))] then
+            local at = ue.xyz_of(spawner)
+            if math.abs(at.x - point.x) < VISIT_CM and math.abs(at.y - point.y) < VISIT_CM and math.abs(at.z - point.z) < VISIT_CM then begin_visit(spawner) end
         end
     end
 end

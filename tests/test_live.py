@@ -484,3 +484,46 @@ def test_an_unsound_table_of_a_track_is_not_used() -> None:
     assert not sound_table([(0.0, 0.0), (5.0, 1.0)], 3)  # does not reach the last point
     assert not sound_table([(0.0, 0.0), (5.0, 0.5), (4.0, 1.0)], 2)
     assert not sound_table([(0.0, 0.0), (float("nan"), 1.0)], 2)
+
+
+def test_a_track_of_another_loaded_map_is_not_taken_for_the_one_now_at_its_address() -> None:
+    """A new map puts another track where one of the old map was; its cars would stand far away."""
+
+    memory: dict[int, bytes] = {}
+
+    def track(name: str, level: int, x: float) -> None:
+        reader.name, reader.level = name, level
+        keys = b"".join(
+            struct.pack("<fxxxx9dB7x", index, x, 1000.0 * index, 0, 0, 1000.0, 0, 0, 1000.0, 0, 1) for index in range(2)
+        )
+        memory[5000] = keys
+        memory[4000] = struct.pack("<Qii", 5000, 2, 2)
+
+    class Reader(LiveReader):
+        name, level = "", 0
+
+        def _uobj(self, address):
+            return {"class_ptr": address, "name": self.name, "outer": self.level, "class_name": "Track"}
+
+        def _class_props(self, class_ptr):
+            return {1000: {"RootComponent": (8, 8), "Spline": (16, 8)},
+                    2000: {"RelativeLocation": (0, 24), "RelativeRotation": (24, 24)},
+                    3000: {"SplineCurves": (1000, 16)}}[class_ptr]
+
+        def u64(self, address):
+            return {1008: 2000, 1016: 3000}[address]
+
+        def _vec3(self, _address):
+            return Vec3(0.0, 0.0, 0.0)
+
+        def read(self, address, size):
+            return memory[5000][address - 5000:][:size] if address >= 5000 else memory[address]
+
+    reader = Reader.__new__(Reader)
+    reader.spline_cache = {}
+    track("Track_12", 1, 100000.0)
+    assert reader._world_at_spline_distance(1000, 500.0).x == 100000.0
+    track("Track_40", 1, -300000.0)
+    assert reader._world_at_spline_distance(1000, 500.0).x == -300000.0
+    track("Track_40", 2, 200000.0)
+    assert reader._world_at_spline_distance(1000, 500.0).x == 200000.0, "every part of the map counts its tracks from the beginning"

@@ -76,7 +76,8 @@ class TrainTelemetry:
     name: str | None = None
     class_name: str | None = None
     consist_id: str | None = None
-    evc: str | None = None
+    evc: str | None = None  # the game's own mark of the train, not what is painted on it
+    vehicle_number: str | None = None  # painted on the front of this car
     destination: str | None = None
     speed: float | None = None
     speedometer: float | None = None
@@ -192,6 +193,7 @@ class TrainTelemetry:
             "class_name",
             "consist_id",
             "evc",
+            "vehicle_number",
             "destination",
             "station_id",
             "last_station",
@@ -458,6 +460,7 @@ class TelemetrySnapshot:
     mushroom: int | None = None
     # The game this player plays on the television: level, run and moves.
     tv: dict[str, Any] | None = None
+    dispatch: dict[str, Any] | None = None
     brno_note: dict[str, Any] | None = None
     # The painting this player is washing off in Brno: id and the part that is left. Then
     # the vest and the bucket: 1 worn, 2 while scrubbing.
@@ -525,6 +528,7 @@ class TelemetrySnapshot:
             paint=dict(payload["paint"]) if isinstance(payload.get("paint"), dict) else None,
             mushroom=payload["mushroom"] if type(payload.get("mushroom")) is int else None,
             tv=dict(payload["tv"]) if isinstance(payload.get("tv"), dict) else None,
+            dispatch=dict(payload["dispatch"]) if isinstance(payload.get("dispatch"), dict) else None,
             scrub=dict(payload["scrub"]) if isinstance(payload.get("scrub"), dict) else None,
             chore=payload["chore"] if payload.get("chore") in (1, 2) and type(payload["chore"]) is int else None,
             brno_note=dict(payload["brno_note"]) if isinstance(payload.get("brno_note"), dict) else None,

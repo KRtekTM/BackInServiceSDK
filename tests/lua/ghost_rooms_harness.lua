@@ -106,6 +106,8 @@ local function front_page()
         MenuCanvasPanelWidget = widget("CanvasPanel"), reachable = {start, tutorial, help, options, credits, quit}})
     function page:GetWorld() return game end
     function page:GetOwningPlayer() return game end
+    page.back = true
+    function page:SetAllowPressBack(value) self.back = value end
     function page:go_level_select() self.selections = self.selections + 1 main.children = {choice} end
     function page:SetMenuAndChildReferences(canvas, design)
         assert(canvas == self.MenuCanvasPanelWidget and design == false)
@@ -183,7 +185,7 @@ assert(names() == GAMES and said().open == false, "without the launcher the menu
 local ROWS = {
     {key = "a", permanent = true, name = "Ostrý provoz", password = false, players = 0, max_players = 35, cells = {"v provozu", "zapnuty", "povoleny"}, about = "kolize zapnuty, tunely tmavé\nchat zapnutý", compatible = true},
     {key = "r1", permanent = false, name = 'Naše "tajná"', password = true, players = 7, max_players = 12, cells = {"bez provozu", "vypnuty", "bez limitů"}, about = "kolize vypnuty\nchat vypnutý", compatible = true, owner = "<b>Pepa</b>"},
-    {key = "r2", permanent = false, name = "Stará", password = false, players = 2, max_players = 9, about = "jiná verze SDK", compatible = false, owner = "neznámý"},
+    {key = "r2", permanent = false, name = "Stará", password = false, players = 2, max_players = 9, about = "jiná verze SDK", compatible = false, older = true, owner = "neznámý"},
 }
 answer("starting", {loading = true})
 tick()
@@ -218,6 +220,18 @@ tick()
 click("ZPĚT")
 tick()
 assert(said().open == false and front.visibility == 0 and item.focused, "the keys go on from the item")
+assert(front.back == true, "a click leaves no key to wait for")
+-- The game asks whether to quit when Escape is released over its front page.
+for _, one in ipairs({{27, item}, {2, item}}) do
+    front.LastSelectedUserWidget = one[2]
+    tick()
+    assert(said().open == true and front.back == false, "the page below our screen has no Escape")
+    keys[one[1]]()
+    tick()
+    assert(said().open == false and front.visibility == 0 and front.back == false, "the key may still be down")
+    tick(5)
+    assert(front.back == true, "then the page is as before")
+end
 front.LastSelectedUserWidget = options
 tick()
 assert(said().open == false, "another item of the game is not ours")
@@ -277,7 +291,12 @@ answer("list", {rows = ROWS})
 tick()
 click("Stará")
 assert(said()["do"] == nil, "a room of another version cannot be chosen")
+local OLDER = "Místnost má starší verzi SDK. Její hráči si ho musí aktualizovat."
+tick()
+assert(texts():find(OLDER, 1, true), "a room with an older SDK says why")
 click("OBNOVIT")
+tick()
+assert(not texts():find(OLDER, 1, true), "a refresh takes it away")
 assert(said()["do"] == "refresh" and said().id == second * 1000 + 1)
 answer("list", {rows = ROWS})
 tick()
@@ -416,6 +435,7 @@ answer("inside")
 room = {admin = true, name = "Naše směna"}
 tick(1)
 assert(front.selections == 1 and not root.shown and said().open == false and front.visibility == 0, "the level selection comes next")
+assert(front.back == true, "and Escape works in it at once")
 tick(5)
 assert(said()["do"] == nil)
 main.children = {front}

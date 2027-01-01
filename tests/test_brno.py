@@ -15,6 +15,11 @@ def test_square_is_whole(monkeypatch) -> None:
     assert square and square["always"] is False
     assert set(square["sounds"]) == set(brno.SOUNDS)
     assert {"krtek1", "krtek2", "pitko1", "pitko2", "pitko3", "pitko4"} <= set(square["lines"])
+    assert {f"policajt{number}" for number in range(1, 8)} <= set(square["lines"])
+    assert {f"hlidac{guard}{number}" for guard in "abcd" for number in range(1, 5)} | {f"pyrotechnik{number}" for number in range(1, 4)} <= set(square["lines"])
+    # The game tells recordings apart by their length.
+    lengths = sorted(line["seconds"] for line in square["lines"].values())
+    assert all(after - before > 0.005 for before, after in zip(lengths, lengths[1:]))
     folder = Path(square["folder"])
     pieces = re.findall(r'"(\w+)"', (folder / "dily.lua").read_text(encoding="utf-8"))
     assert pieces[0] == "kolize" and len(pieces) > 40

@@ -20,7 +20,7 @@ from .i18n import text
 from .roomrules import MAX_PLAYERS, MAX_ROOM_NAME, clean_line
 
 # Raise it when players of an older SDK could not play in the same room.
-ROOM_PROTOCOL = 1
+ROOM_PROTOCOL = 2
 # The order is part of the protocol: a room announces its rules as ones and zeros.
 RULES = ("disable_ai_trains", "train_collisions", "tunnel_lights", "ars_limits", "shared_passengers", "buy_equipment", "radio_chat",
          "radio_actions")
@@ -33,6 +33,7 @@ OWNER_WIDTH = 24
 # They print as nothing although they count as letters or symbols.
 _BLANK = dict.fromkeys(map(ord, "\u115f\u1160\u2800\u3164\uffa0"), " ")
 _PEER = re.compile(r"[a-z]{1,16}:[0-9A-Za-z]{1,64}")
+_HALF = re.compile(r"([0-9]{1,3})\.([0-9]{1,6})")
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,8 @@ class RoomAd:
     sdk: str = SDK_VERSION
     ad_id: int = 0
     owner: str = ""  # the name on Steam of whoever keeps the room, only read, see steam_helper
+    here: int = 0  # who can be reached now, without those who are only expected back; 0 when it is not said
+    apart: int = 0  # grows in the half of a room that has lost the administrator in a dropout
 
     @property
     def compatible(self) -> bool:
@@ -113,6 +116,7 @@ class RoomAd:
             "host": self.host, "password": "1" if self.password else "0", "permanent": self.permanent,
             "rules": "".join("1" if self.rules.get(rule) else "0" for rule in RULES),
             "term": str(self.term), "protocol": str(self.protocol), "sdk": self.sdk,
+            "half": f"{self.here}.{self.apart}",
         }
 
     @classmethod
@@ -130,11 +134,13 @@ class RoomAd:
                 or not 0 <= players <= limit or term < 1 or protocol < 1 or permanent and fixed is None
                 or len(rules) < len(RULES) or not name and fixed is None):
             return None
+        half = _HALF.fullmatch(data.get("half") or "")
         return cls(
             room_id, fixed.name if fixed else name, players, limit, host, data.get("password") == "1" and not fixed,
             dict(fixed.rules) if fixed else {rule: value == "1" for rule, value in zip(RULES, rules)},
             permanent, term, protocol, clean_line(data.get("sdk"), 32), ad_id,
             "" if fixed else shown_name(data.get("owner"), OWNER_WIDTH),
+            *map(int, half.groups() if half else (0, 0)),
         )
 
 
@@ -163,22 +169,20 @@ def rules_text(rules: Mapping[str, bool]) -> str:
 
 
 def better(ad: RoomAd, other: RoomAd) -> bool:
-    """Which of two copies of one room stays: where more players are, otherwise the same one for everybody."""
-    if ad.players != other.players:
-        return ad.players > other.players
-    if ad.room_id == other.room_id and ad.term != other.term:
-        return ad.term > other.term
-    return ad.ad_id < other.ad_id
+    """Which of two copies of one room stays, the same one for everybody. Who comes from the other one has dropped out.
+
+    It is the one with more players, of two equal ones the one that has kept its administrator.
+    """
+    return _order(ad) < _order(other)
+
+
+def _order(ad: RoomAd) -> tuple[Any, ...]:
+    return -(ad.here or ad.players), ad.room_id, ad.apart, -ad.term, ad.ad_id
 
 
 def copies(ads: Iterable[RoomAd], room_id: str, permanent: str) -> list[RoomAd]:
     """Everything that is the same room for the players, the best first."""
-    found = [ad for ad in ads if ad.compatible and (ad.permanent == permanent if permanent else ad.room_id == room_id)]
-    for index in range(1, len(found)):  # few items and an order without a sorting key
-        while index and better(found[index], found[index - 1]):
-            found[index - 1], found[index] = found[index], found[index - 1]
-            index -= 1
-    return found
+    return sorted((ad for ad in ads if ad.compatible and (ad.permanent == permanent if permanent else ad.room_id == room_id)), key=_order)
 
 
 def room_rows(ads: Iterable[RoomAd]) -> list[dict[str, Any]]:
@@ -202,6 +206,7 @@ def room_rows(ads: Iterable[RoomAd]) -> list[dict[str, Any]]:
                      "players": ad.players, "max_players": ad.max_players, "rules": dict(ad.rules),
                      "cells": rule_cells(ad.rules) if ad.compatible else [],
                      "about": rules_text(ad.rules) if ad.compatible else text("rooms.other_sdk"), "compatible": ad.compatible,
+                     "older": ad.protocol < ROOM_PROTOCOL,
                      "owner": player_name(ad.owner)})
     return rows
 

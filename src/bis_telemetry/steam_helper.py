@@ -7,6 +7,12 @@ talks to it through its input and output; when that breaks, it ends.
 
 A frame is its length (4 bytes), a kind (1 byte) and the content. ``J`` is a
 command or an event in JSON, ``D`` a message: account (8), reliable (1), data.
+
+Sometimes one direction of a connection goes dead while the other works, and only a new
+connection helps. So when a player is not heard for ``RENEW_S``, they are called again next to
+the old connection, and the new one takes over in the middle of the talk: each side says how many
+of the messages that must arrive it has got, and the other sends the rest. The launcher does not
+hear of it. Who is silent for ten seconds is disconnected as before.
 """
 
 from __future__ import annotations
@@ -32,6 +38,13 @@ STEP_S = 0.005
 QUIT_S = 0.4  # for the last words, for example why a player was sent away
 _HEAD = struct.Struct("<IB")
 _DATA = struct.Struct("<QB")
+RENEW_S = 4.0  # in play the longest silence was 1.0 s; a call takes up to 3 s and has to be done within 10 s
+RENEW_AGAIN_S = 15.0  # so that a bad network does not make one connection after another
+ACK_S = 1.0
+RENEW_PORT = 1  # the virtual port where only calls that go on with a connection come
+# A message between two helpers. The rooms use only the lower half of the first byte.
+_OWN = struct.Struct("<BBQ")
+_OWN_KIND, _ACK, _RESUME = 0x10, 0, 1
 _FULL = 25  # EResult: the send buffer of the connection is full
 
 
@@ -80,6 +93,23 @@ class Link:
         self.replaces = False
         self.waiting: deque[bytes] = deque()
         self.waiting_bytes = 0
+        self.heard = self.acked_at = 0.0
+        self.got = 0  # messages that must arrive, from the other side
+        self.confirmed = 0  # of ours, the other side has got so many
+        self.kept: deque[bytes] | None = deque()  # sent and not confirmed; None: too much, cannot be sent again
+        self.kept_bytes = 0
+        self.next: tuple[int, bool] | None = None  # the connection that is to take over, and whether we call
+        self.called_at = float("-inf")
+        self.old: int | None = None  # until the other side has moved to the new connection as well
+        self.resuming = False  # it is not known yet what the other side has got
+
+    def confirm(self, got: int) -> bool:
+        if self.kept is None or not self.confirmed <= got <= self.confirmed + len(self.kept):
+            return False
+        for _ in range(got - self.confirmed):
+            self.kept_bytes -= len(self.kept.popleft())
+        self.confirmed = got
+        return True
 
 
 class Helper:
@@ -95,6 +125,8 @@ class Helper:
         self.running = True
         self.online = True
         self.next_check = 0.0
+        self.renewals = -1  # the listen socket for calls that go on with a connection
+        self.stepped = time.monotonic()
         self.names: dict[int, str] = {}
 
     def tell(self, **event: Any) -> None:
@@ -108,6 +140,7 @@ class Helper:
                 raise st.SteamUnavailable("no_account")
             steam.start_relay_network()
             steam.listen()
+            self.renewals = steam.listen(RENEW_PORT)
             self.tell(event="ready", me=str(self.me))
             threading.Thread(target=self._read, daemon=True).start()
             while self.running:
@@ -117,7 +150,7 @@ class Helper:
             if self.lobby:
                 steam.leave_room(self.lobby)
             for link in self.links.values():
-                steam.close_connection(link.connection, linger=True)
+                self._close(link, linger=True)
             steam.wait(lambda: False, QUIT_S)
 
     def _read(self) -> None:
@@ -132,7 +165,7 @@ class Helper:
         self.steam.pump()
         events, self.steam.connection_events = self.steam.connection_events, []
         for connection, listen, state, account in events:
-            self._changed(connection, bool(listen), state, account)
+            self._changed(connection, listen, state, account)
         while True:
             try:
                 frame = self.commands.get_nowait()
@@ -144,11 +177,13 @@ class Helper:
                 self._do(frame)
         for account, link in list(self.links.items()):
             if link.up:
-                for data in self.steam.receive(link.connection):
-                    if len(data) <= MAX_FRAME - _DATA.size:
-                        write_data(self.target, account, data, True)
+                self._take(account, link)
                 self._flush(account, link)
         now = time.monotonic()
+        late, self.stepped = now - self.stepped > 1.0, now  # this program stood, not the network
+        for account, link in list(self.links.items()):
+            if link.up:
+                self._mind(account, link, now, late)
         if now >= self.next_check:
             self.next_check = now + 2.0
             online = bool(self.steam.logged_on())
@@ -179,7 +214,7 @@ class Helper:
         elif do == "close":
             link = self.links.pop(peer, None)
             if link:
-                self.steam.close_connection(link.connection, linger=True)
+                self._close(link, linger=True)
         elif do == "list":
             self.steam.list_rooms(lambda rooms: self.tell(event="rooms", rooms=rooms))
         elif do == "advertise":
@@ -220,10 +255,97 @@ class Helper:
 
         self.steam.create_room(wrote, created)
 
-    def _changed(self, connection: int, incoming: bool, state: int, account: int | None) -> None:
-        link = self.links.get(account or 0)
+    def _take(self, account: int, link: Link) -> None:
+        """What has come over the connection in use."""
+        for data, reliable in self.steam.take(link.connection):
+            link.heard = time.monotonic()
+            if len(data) == _OWN.size and data[0] == _OWN_KIND:
+                _, what, got = _OWN.unpack(data)
+                if what == _RESUME and not self._resume(account, link, got):
+                    return
+                if what == _ACK and not link.resuming:
+                    link.confirm(got)
+                continue
+            link.got += reliable
+            if len(data) <= MAX_FRAME - _DATA.size:
+                write_data(self.target, account, data, True)
+
+    def _mind(self, account: int, link: Link, now: float, late: bool) -> None:
+        """Tells the other side what has come, and calls it again when nothing comes from it."""
+        if late:
+            link.heard = max(link.heard, now)
+        if now - link.acked_at >= ACK_S and not link.resuming:
+            link.acked_at = now
+            self.steam.send(link.connection, _OWN.pack(_OWN_KIND, _ACK, link.got), st.SEND_UNRELIABLE)
+        if (now - link.heard >= RENEW_S and now - link.called_at >= RENEW_AGAIN_S and link.next is None
+                and link.kept is not None and self.online):
+            link.called_at = now
+            try:
+                link.next = self.steam.connect(st.steam_identity(account), RENEW_PORT), True
+            except st.SteamCallError:
+                pass
+
+    def _called_again(self, connection: int, account: int | None, link: Link | None) -> None:
+        """The other side does not hear us and wants to go on over a new connection."""
+        both = link is not None and link.next is not None and link.next[1]
+        if (link is None or not link.up or link.resuming or link.kept is None or both and self.me < (account or 0)
+                or self.steam.accept(connection) != 1):
+            self.steam.close_connection(connection)
+            return
+        if link.next is not None:
+            self.steam.close_connection(link.next[0])
+        link.next = connection, False
+
+    def _move(self, account: int, link: Link) -> None:
+        """The new connection is here. What still comes over the old one is sent again over this one."""
+        self._take(account, link)
+        if self.links.get(account) is not link or link.next is None:
+            return
+        now, before = time.monotonic(), self.steam.connection_info(link.connection)
+        link.old, link.connection, link.next = link.connection, link.next[0], None
+        after = self.steam.connection_info(link.connection)
+        # For the log of a test: which relays, never who.
+        self.tell(event="renewed", silent=round(now - link.heard, 1), age=round(now - link.up_at),
+                  relays=[getattr(info, name, 0) for info in (before, after) for name in ("pop_relay", "pop_remote")])
+        link.resuming, link.up_at = True, now
+        self.steam.send(link.connection, _OWN.pack(_OWN_KIND, _RESUME, link.got), st.SEND_RELIABLE)
+
+    def _resume(self, account: int, link: Link, got: int) -> bool:
+        """The other side is on the new connection, too, and says from where to go on."""
+        if not link.resuming or not link.confirm(got):
+            self._drop(account, link)
+            return False
+        link.resuming = False
+        if link.old is not None:
+            self.steam.close_connection(link.old)
+            link.old = None
+        link.waiting.extendleft(reversed(link.kept))
+        link.waiting_bytes += link.kept_bytes
+        link.kept.clear()
+        link.kept_bytes = 0
+        return True
+
+    def _changed(self, connection: int, listen: int, state: int, account: int | None) -> None:
+        link, incoming = self.links.get(account or 0), bool(listen)
         known = link is not None and link.connection == connection
-        if state == st.STATE_CONNECTING and incoming:
+        ended = state in (st.STATE_CLOSED_BY_PEER, st.STATE_PROBLEM_LOCALLY)
+        if state == st.STATE_CONNECTING and listen == self.renewals:
+            self._called_again(connection, account, link)
+        elif link is not None and link.next is not None and link.next[0] == connection:
+            if state == st.STATE_CONNECTED:
+                if self._relayed(connection):
+                    self._move(account, link)
+                else:
+                    self.tell(event="direct", peer=str(account))
+                    self._drop(account, link)
+            elif ended:
+                self.steam.close_connection(connection)
+                link.next = None
+        elif link is not None and link.old == connection:
+            if ended:
+                self.steam.close_connection(connection)
+                link.old = None
+        elif state == st.STATE_CONNECTING and incoming:
             # Both sides may call at once; then the call of the lower number stays.
             if (not account or account == self.me or link is None and len(self.links) >= MAX_LINKS
                     or link is not None and link.ours and self.me < account and not self._old(link) or self.steam.accept(connection) != 1):
@@ -231,14 +353,13 @@ class Helper:
                 return
             replaces = link is not None and link.up
             if replaces:  # they called again, so the old connection is dead; "down" waits for the new one
-                self.steam.close_connection(link.connection)
+                self._close(link)
             elif link is not None:
                 self._drop(account, link)
             self.links[account] = Link(connection, False)
             self.links[account].replaces = replaces
         elif state == st.STATE_CONNECTED and known:
-            info = self.steam.connection_info(connection)
-            if info is None or not info.flags & st.FLAG_RELAYED:
+            if not self._relayed(connection):
                 # Never let the other side see the address of this player.
                 self.tell(event="direct", peer=str(account))
                 self._drop(account, link)
@@ -246,26 +367,41 @@ class Helper:
             if link.replaces:
                 self.tell(event="down", peer=str(account))
             link.up, link.up_at = True, time.monotonic()
+            link.heard = link.up_at
             self.steam.ask_name(account)
             self.names.pop(account, None)
             self._name(account, self.steam.name_of(account))
             self.tell(event="up", peer=str(account))
-        elif state in (st.STATE_CLOSED_BY_PEER, st.STATE_PROBLEM_LOCALLY):
+        elif ended:
             if known:
                 if state == st.STATE_CLOSED_BY_PEER:
                     # The last message says why, for example that the player was blocked.
-                    for data in self.steam.receive(connection):
-                        write_data(self.target, account, data, True)
-                self._drop(account, link)
+                    self._take(account, link)
+                elif link.up:
+                    info = self.steam.connection_info(connection)
+                    self.tell(event="ended", reason=getattr(info, "end_reason", 0), silent=round(time.monotonic() - link.heard, 1),
+                              relays=[getattr(info, name, 0) for name in ("pop_relay", "pop_remote")])
+                if self.links.get(account) is link:
+                    self._drop(account, link)
             else:
                 self.steam.close_connection(connection)
+
+    def _relayed(self, connection: int) -> bool:
+        info = self.steam.connection_info(connection)
+        return info is not None and bool(info.flags & st.FLAG_RELAYED)
+
+    def _close(self, link: Link, linger: bool = False) -> None:
+        self.steam.close_connection(link.connection, linger=linger)
+        for other in (link.old, link.next and link.next[0]):
+            if other is not None:
+                self.steam.close_connection(other)
 
     def _old(self, link: Link) -> bool:
         """Connected for a while, so a new call does not mean that both sides called at once."""
         return link.up and time.monotonic() - link.up_at > 3.0
 
     def _drop(self, account: int, link: Link) -> None:
-        self.steam.close_connection(link.connection)
+        self._close(link)
         if self.links.get(account) is link:
             del self.links[account]
         self.names.pop(account, None)
@@ -286,14 +422,20 @@ class Helper:
             self._drop(account, link)
 
     def _flush(self, account: int, link: Link) -> None:
-        while link.waiting:
+        while link.waiting and not link.resuming:
             result = self.steam.send(link.connection, link.waiting[0], st.SEND_RELIABLE)
             if result == _FULL:
                 return
             if result != 1:
                 self._drop(account, link)
                 return
-            link.waiting_bytes -= len(link.waiting.popleft())
+            data = link.waiting.popleft()
+            link.waiting_bytes -= len(data)
+            if link.kept is not None:
+                link.kept.append(data)
+                link.kept_bytes += len(data)
+                if link.kept_bytes > MAX_BACKLOG:
+                    link.kept = None  # they confirm nothing, so there is no going on with them
 
 
 def _where(error: BaseException) -> str:

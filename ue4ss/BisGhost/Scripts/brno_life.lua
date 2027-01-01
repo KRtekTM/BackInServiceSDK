@@ -4,6 +4,7 @@
 local evening = require("brno_evening")
 local people = require("brno_people")
 local crew = require("brno_crew")
+local guards = require("brno_crew_talk")
 local lights = require("brno_lights")
 local sounds = require("brno_sounds")
 local talk = require("brno_talk")
@@ -27,11 +28,11 @@ local chore = require("brno_chore")
 local life = {}
 
 -- For trials a part can be switched off: life.on.people = false.
-life.on = {evening = true, people = true, crew = true, lights = true, sounds = true, talk = true, chore = true, moving = true, krtek = true, watch = true, laptop = true, note = true, panel = true, billboard = true, organ = true, grinder = true, police = true, act = true, clap = true, space = true, birds = true, radio = true}
+life.on = {evening = true, people = true, crew = true, guards = true, lights = true, sounds = true, talk = true, chore = true, moving = true, krtek = true, watch = true, laptop = true, note = true, panel = true, billboard = true, organ = true, grinder = true, police = true, act = true, clap = true, space = true, birds = true, radio = true}
 life.ms, life.longest, life.problems = {}, 0, {}
 local KRTEK_READY_MS = 1500      -- his head is where it belongs only when he sits
 local focal, look_at = nil, 0          -- how fine his screen is (brno_panel.lua), asked once a second
-local last, seat, seated, dressed, desk
+local last, seat, seated, dressed, desk, game
 
 function life.reset() lamps.dim, focal, look_at = 1, nil, 0 last, seat, seated, dressed, desk, life.ms, life.longest, life.problems = nil, nil, nil, false, nil, {}, 0, {} end
 
@@ -40,7 +41,11 @@ local function run(name, action)
     if not life.on[name] or life.problems[name] then return end
     local began = os.clock()
     local ok, problem = xpcall(action, debug.traceback)
-    if not ok then life.problems[name] = tostring(problem) end
+    if not ok then
+        life.problems[name] = tostring(problem)
+        -- Nobody may keep the bucket for ever.
+        if name == "chore" then pcall(chore.release) end
+    end
     local spent = (os.clock() - began) * 1000
     life.ms[name] = (life.ms[name] or spent) * 0.98 + spent * 0.02
     life.longest = math.max(life.longest, spent)
@@ -83,13 +88,16 @@ function life.tick(at)
             desk = krtek.desk()
         elseif dressed then
             krtek.tick(at.camera, at.eye)
-            local solution, elapsed, step = laptop.play(at.seconds)
-            krtek.play(at.eye, solution, elapsed, step, at.seconds)
+            local asked = talk.speaker() == "krtek"
+            game = laptop.pause(at.seconds, asked, (at.eye.x - seat.x) ^ 2 + (at.eye.y - seat.y) ^ 2 > 900 ^ 2)
+            local solution, elapsed, step = laptop.play(game)
+            krtek.play(at.eye, solution, elapsed, step, at.seconds, asked, dt)
         end
     end)
-    run("laptop", function() laptop.tick(at.world, at.folder, at.model, desk, at.eye, at.seconds, at.now) end)
-    run("talk", function() talk.tick(at.world, at.context, at.base, at.player, at.lines, dressed and seat or nil, asleep, at.quiet or show or playing or note.writing() or organ.busy(), at.now) end)
+    run("laptop", function() laptop.tick(at.world, at.folder, at.model, desk, at.eye, game or at.seconds, at.now) end)
+    run("talk", function() talk.tick(at.world, at.context, at.base, at.player, at.lines, dressed and seat or nil, asleep, at.quiet or show or playing or note.writing() or organ.busy() or chore.message() ~= nil, at.now, at.ahead) end)
     run("chore", function() chore.tick(at, police.places(at.base), dt) end)
+    run("guards", function() guards.tick(at, at.quiet or note.writing() or organ.busy()) end)
     run("note", function() note.tick(at.world, at.context, at.base, at.folder, at.eye, at.player, at.bell, at.payload, at.dark, at.quiet or talk.busy(), at.now) end)
     run("panel", function() panel.tick(at.world, at.base, at.folder, at.eye, at.dark, at.now) end)
     run("billboard", function()
@@ -98,7 +106,7 @@ function life.tick(at)
     end)
     run("organ", function() organ.tick(at.world, at.context, at.base, at.folder, at.model, at.player, at.organ, at.payload, at.seconds, programme, at.quiet or talk.busy() or note.writing(), at.now, dt, rested) end)
     run("grinder", function() grinder.tick(at.world, at.base, at.model, organ.plan(), at.eye, at.player, organ.grinder(at.now), at.now, dt) end)
-    run("radio", function() radio.tick(at.world, at.base, at.folder, at.model, at.payload, programme, at.quiet or talk.busy(), at.now) end)
+    run("radio", function() radio.tick(at.world, at.base, at.folder, at.model, at.payload, at.eye, programme, at.quiet or talk.busy(), at.now) end)
     run("birds", function()
         local since, over = evening.shots(at.seconds, at.sounds)
         birds.tick(at.world, at.base, at.eye, at.seconds, since, over, at.now)
@@ -124,8 +132,11 @@ function life.hurry(on) people.hurry, crew.hurry, evening.hidden = on, on, on en
 function life.waits(now) return life.on.evening and evening.waits(now) end
 function life.count() return people.state() .. crew.state() .. lights.state() .. moving.state() end
 
+-- He has just left: nothing written may hang there until the square is cleared.
+function life.hush() for _, part in ipairs({krtek, talk}) do pcall(part.hush) end end
+
 function life.release()
-    for _, part in ipairs({clap, evening, people, crew, lights, sounds, talk, moving, laptop, note, panel, panel.billboard, organ, grinder, police, act, space, birds, radio, chore, watch}) do pcall(part.release) end
+    for _, part in ipairs({clap, evening, people, crew, lights, sounds, talk, moving, laptop, note, panel, panel.billboard, organ, grinder, police, act, space, birds, radio, chore, guards, watch}) do pcall(part.release) end
     pcall(krtek.stop)
     life.reset()
 end

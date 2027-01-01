@@ -8,6 +8,7 @@ local voice = require("ghost_forager_voice")
 local brno = require("ghost_brno")
 local chore = require("brno_chore")
 local talk = require("brno_talk")
+local house = require("ghost_dispatch_house")
 local forager = {}
 
 -- Hóstibař picks mushrooms in the grass around the Hostivař depot and offers
@@ -22,6 +23,7 @@ local OFFER_CM, FORGET_CM, AGAIN_CM = 300, 480, 1200
 local GREET_CM = 700        -- standing still, he turns to a player this near
 local TURN_DEG_S = 150
 local NEWS_MS, BYE_MS = 11000, 5000
+local NO_BUCKET = 2          -- the pardon that does not speak of the bucket
 local TALE_MS = 9000         -- between two tales in Brno
 local CONFIRM_MS, ABSENT_MS = 4000, 30000
 -- So long a player in Brno waits for a lost room. The SDK itself gives up 30 s after it
@@ -215,9 +217,10 @@ local function show(world, camera, look, pose, standing, viewer, player, now, dt
             basket.retry = now + 1000
         end
     end
-    -- In Brno the name would tell from afar and through the houses where to look for him.
+    -- In Brno the name would tell from afar and through the houses where to look for him, and
+    -- in the dispatcher's hall by the depot it would hang on the wall.
     label = widget.name_over(label, world, camera, NAME, {x = pose.point.x, y = pose.point.y, z = pose.point.z + (pose.basket and 150 or 204)},
-        distance, pose.basket and widget.IN_BRNO_CM)
+        distance, house.where() ~= "out" and 0 or pose.basket and widget.IN_BRNO_CM)
 end
 
 local function walking(context)
@@ -228,11 +231,13 @@ end
 
 -- What he says, another line every time, and the plain words below it.
 local said = {}
-local function middle_text(world, kind, text, distance, in_brno)
+local function middle_text(world, kind, text, distance, in_brno, number)
     if in_brno == nil then in_brno = brno.here() end
     if in_brno then kind = "brno_" .. kind end
-    said[kind] = (said[kind] or os.time()) + 1
-    local number = said[kind] % #TALK[kind] + 1
+    if not number then
+        said[kind] = (said[kind] or os.time()) + 1
+        number = said[kind] % #TALK[kind] + 1
+    end
     local spoken_ms = 1000 * voice.say(kind, number, distance) + 500
     text = lang.text("game.said", {text = lang.text(TALK[kind][number])}) .. (text and "\n\n" .. text or "")
     return widget.create(world, text, {size = 24, order = 100, centered = true, wrap = true,
@@ -272,7 +277,9 @@ local function offer_mushroom(world, context, pawn, look, pose, player, may_eat,
         end
         return
     end
-    if guilt == "done" then refused = false end
+    -- Washed: he takes the bucket himself, or the police already have it.
+    local clean = guilt == "done" or guilt == "forgiven"
+    if clean then refused = false end
     if brno.here() and refused and not news and distance and distance < FORGET_CM then
         tale_at = tale_at or now + TALE_MS
         if now >= tale_at then
@@ -297,9 +304,9 @@ local function offer_mushroom(world, context, pawn, look, pose, player, may_eat,
     end
     if not offer and news then return end
     if not offer or not widget.valid(offer) then
-        offer = middle_text(world, guilt == "done" and "forgiven" or "offer", lang.text("game.forager.offer"), distance)
+        offer = middle_text(world, clean and "forgiven" or "offer", lang.text("game.forager.offer"), distance, nil, guilt == "forgiven" and NO_BUCKET or nil)
         if not offer then return end
-        pardon = pardon or guilt == "done"
+        pardon = pardon or clean
         chore.forgive()
     end
     if ue.result(context, "WasInputKeyJustPressed", key(REFUSE)) == true then
@@ -409,7 +416,7 @@ function forager.tick(world, context, camera, payload, level, viewer, now, dt)
     reply_now(world, now)
     local pawn, player = walking(context)
     if not (look and places and level == LEVEL and room_seconds(payload, now)) then brno.cancel() end
-    local trip = brno.travel(world, context, pawn, now)
+    local trip = brno.travel(world, context, pawn, now, payload)
     -- Under the loading screen a mushroom comes to Brno as the player again.
     if brno.here() then meal = nil end
     if look or body then wear(world, look, look and pawn, now, dt) end

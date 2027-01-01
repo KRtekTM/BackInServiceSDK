@@ -1,6 +1,8 @@
 import time
 from pathlib import Path
 
+import pytest
+
 from bis_telemetry.mock import mock_snapshot
 from bis_telemetry.model import TelemetrySnapshot, Vec3
 from bis_telemetry.mp import MpClient, MpRelay, extract_local_state
@@ -72,6 +74,32 @@ def test_watcher_does_not_repeat_old_messages_after_the_main_menu() -> None:
     silent = RadioWatcher()
     assert silent.update(TelemetrySnapshot.from_dict(game)) == []
     assert silent.update(TelemetrySnapshot.from_dict({**game, "radio": [new]})) == [{"text": "teď", "preset": None}]
+
+
+@pytest.mark.parametrize("call", (False, True))
+def test_a_late_message_is_not_a_fast_one(call) -> None:
+    """After a dropout everything that has waited comes at once. The gap counts for the one who speaks."""
+    desk = RadioDesk()
+
+    def say(said_ms, now, player="p1"):
+        message = {"text": f"Zpráva {said_ms}", "said_ms": said_ms}
+        said = desk.call(player, message, now) if call else desk.say(player, "Bára", message, now)
+        return said and said["text"]
+
+    assert [say(at, 100.0) for at in (90_000, 93_100, 96_200)] == ["Zpráva 90000", "Zpráva 93100", "Zpráva 96200"]
+    assert say(96_200, 100.1) is None, "each one once"
+    assert say(97_000, 100.2) is None, "too soon after the last one by the clock of who speaks"
+    assert say(99_300, 103.3), "as if nothing had happened"
+
+
+def test_a_strange_clock_opens_no_door_to_a_flood() -> None:
+    desk = RadioDesk()
+    said = [now for now in range(0, 600) if desk.say("p1", "Bára", {"text": "Ahoj", "said_ms": now * 60_000}, now / 10)]
+    assert len(said) <= 5 + 60 / 2, "a few at once and then one in two seconds"
+    # A clock that goes back or tells nonsense shuts nobody up, and the old rule holds.
+    for at, stamp in ((100, 5), (103, 4), (106, "x"), (109, True), (112, -1), (115, 10**30), (118, None)):
+        assert desk.say("p1", "Bára", {"text": "Ahoj", "said_ms": stamp}, at)
+        assert not desk.say("p1", "Bára", {"text": "Ahoj", "said_ms": stamp}, at + 1)
 
 
 def test_desk_holds_back_a_flood_and_remembers_requests() -> None:
@@ -331,3 +359,30 @@ def test_radio_does_not_reach_from_brno_to_prague() -> None:
         for player in players:
             player.stop()
         relay.stop()
+
+
+def test_the_desk_of_the_hall_speaks_as_the_control_centre(monkeypatch) -> None:
+    said = RadioWatcher._said({"id": 1, "text": MESSAGES["lights_on"], "desk": True})
+    assert said == {"text": MESSAGES["lights_on"], "desk": True}, "no request of a player"
+    desk, log = RadioDesk(), RadioLog()
+    heard = desk.call("a", said, 10.0)
+    assert heard == {"player_id": "a", "name": "Dispečink", "text": MESSAGES["lights_on"], "desk": True}
+    assert desk.call("a", said, 11.0) is None and not desk.requests(11.0) and desk.ask(20.0) is None
+    log.add(heard, "a", 1)
+    assert [(item["name"], item["own"], item["dispatcher"], "desk" in item, "voice" in item) for item in log.latest()] == [("Dispečink", True, True, False, False)]
+    monkeypatch.setattr("bis_telemetry.radio.language", lambda: "en")
+    assert log.latest()[0]["name"] == "Control centre" and log.latest()[0]["text"] == MESSAGES["lights_on"]
+
+
+def test_prepared_messages_of_the_desk_are_read_in_every_language(monkeypatch) -> None:
+    desk, log = RadioDesk(), RadioLog()
+    for at, more in enumerate(({"hall": "wait", "train": 5}, {"hall": "understood", "who": "Eva"}, {"hall": "all_stay"}, {"hall": "wait"}, {"hall": "nonsense"})):
+        # The game sends what its player reads; the room gets it in Czech, for the mark says what it is.
+        said = RadioWatcher._said({"id": at, "text": "Own words", "desk": True, **more})
+        log.add(desk.call("a", said, 10.0 * at), "b", at + 1)
+    assert [item["text"] for item in log.latest()] == ["Vlak 05, rozumím. Stůjte a vyčkejte na povolující návěst.", "Eva, rozumím. Konec.",
+        "Tady dispečink. Vlaky ve stanicích zůstanou stát, dokud se neozvu.", "Own words", "Own words"]
+    for lang, first in (("en", "Train 05, understood."), ("de", "Zug 05, verstanden."), ("ru", "Поезд 05, понял."), ("uk", "Поїзд 05, зрозуміло.")):
+        monkeypatch.setattr("bis_telemetry.radio.language", lambda lang=lang: lang)
+        texts = [item["text"] for item in log.latest()]
+        assert texts[0].startswith(first) and texts[3:] == ["Own words"] * 2 and "dispečink" not in texts[2]

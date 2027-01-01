@@ -67,8 +67,11 @@ local CZECH_GLYPHS = {}
 for _, code in utf8.codes(" ()+,-.0123456789:=ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz§´ÁÍÚáéíóúýČčďĚěŇňŘřŠšŤťŮůŽž") do
     CZECH_GLYPHS[code] = true
 end
-local PLAIN = {["É"] = "E", ["Ý"] = "Y", ["Ď"] = "D", ["Ó"] = "O", ["Ľ"] = "L", ["ľ"] = "l", ["Ĺ"] = "L", ["ĺ"] = "l",
-    ["Ŕ"] = "R", ["ŕ"] = "r", ["Ô"] = "O", ["ô"] = "o", ["Ä"] = "A", ["ä"] = "a", ["/"] = "-", ["–"] = "-"}
+-- The small letter with the same accent is about as high as the capitals beside it.
+local PLAIN = {["É"] = "é", ["Ý"] = "ý", ["Ó"] = "ó", ["Ď"] = "D", ["Ľ"] = "L", ["ľ"] = "l", ["Ĺ"] = "L", ["ĺ"] = "l",
+    ["Ŕ"] = "R", ["ŕ"] = "r", ["Ô"] = "O", ["ô"] = "o", ["Ä"] = "A", ["ä"] = "a", ["Ö"] = "O", ["ö"] = "o",
+    ["Ü"] = "U", ["ü"] = "u", ["ß"] = "ss", ["Ł"] = "L", ["ł"] = "l", ["/"] = "-", ["–"] = "-", ["&"] = "+", ["'"] = "´", ["’"] = "´"}
+train.DESTINATION_BOARD = DESTINATION_BOARD
 local primitive = {cube = true, sphere = true, cylinder = true, capsule = true, cone = true, plane = true}
 local origin = {x = 0, y = 0, z = 0}
 local unit_scale = {x = 1, y = 1, z = 1}
@@ -689,18 +692,28 @@ function train.text(component, text)
     return ok and value ~= nil and ue.call(component, "SetText", value)
 end
 
--- Returns the atlas font that covers the text, and the text it can draw.
-local function sign_font(text, preferred)
-    if not utf8.len(text) then text = text:gsub("[\128-\255]", "") end
-    local latin = true
-    for _, code in utf8.codes(text) do latin = latin and code < 256 end
-    if latin then return preferred or ue.object(LATIN_FONT), text end
+function train.czech_font(font)
+    return ue.valid(font) and (ue.name(font) or ""):find("Fira", 1, true) ~= nil
+end
+
+-- The text with only the letters the Czech font of the signs has.
+function train.legible(text)
     local drawable = {}
     for _, code in utf8.codes(text) do
         local letter = utf8.char(code)
         drawable[#drawable + 1] = CZECH_GLYPHS[code] and letter or PLAIN[letter] or ""
     end
-    return ue.object(CZECH_FONT), table.concat(drawable)
+    return table.concat(drawable)
+end
+
+-- Returns the atlas font that covers the text, and the text it can draw.
+local function sign_font(text, preferred)
+    if not utf8.len(text) then text = text:gsub("[\128-\255]", "") end
+    local latin = true
+    for _, code in utf8.codes(text) do latin = latin and code < 256 end
+    if latin and train.czech_font(preferred) then return preferred, train.legible(text) end
+    if latin then return preferred or ue.object(LATIN_FONT), text end
+    return ue.object(CZECH_FONT), train.legible(text)
 end
 
 local function set_sign_text(component, text, definition)

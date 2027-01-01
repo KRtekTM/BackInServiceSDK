@@ -33,6 +33,12 @@ function ars.release()
     driven = {}
 end
 
+-- A limit that somebody else has given back meanwhile: ``was`` counts no more, ``limit`` does.
+function ars.instead(train, was, limit)
+    local item = driven[ue.key(train)]
+    if item and item.limit == was then item.limit = limit end
+end
+
 -- Call in every frame, before the game notices a new limit.
 function ars.tick(context, config, now)
     if type(config) == "table" then off, seen = config.ars_limits == false, now

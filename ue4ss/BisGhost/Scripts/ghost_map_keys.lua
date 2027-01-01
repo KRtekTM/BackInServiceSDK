@@ -4,8 +4,9 @@ local keys = {}
 -- The keys of the map. In the cab the game has a step of power on the numeric 2
 -- and a step of the brake on 8. While the map is open they only move the map: a
 -- list of keys of our own goes before the game's lists and takes them away. The
--- mod still sees them, and all the other keys go on driving.
-local TAKEN = {"NumPadTwo", "NumPadFour", "NumPadFive", "NumPadSix", "NumPadEight", "NumPadZero", "Decimal", "Add", "Subtract"}
+-- mod still sees them, and all the other keys go on driving. Escape closes the map
+-- and does not open the menu of the game.
+local TAKEN = {"NumPadTwo", "NumPadFour", "NumPadFive", "NumPadSix", "NumPadEight", "NumPadZero", "Decimal", "Add", "Subtract", "Escape"}
 local FIRST, CHECK_MS = 1000, 500
 local OPTIONS = {bIgnoreAllPressedKeysUntilRelease = true}
 -- A held key goes on after a while, like on a keyboard.

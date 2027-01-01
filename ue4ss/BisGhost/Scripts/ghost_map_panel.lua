@@ -12,13 +12,15 @@ local BAR, FOOT, SIDE = 52, 46, 330
 local PART_X, PART_Y, LEAST_X, LEAST_Y, WIDEST = 0.9, 0.86, 1250, 640, 21 / 9
 local WIDTH, HEIGHT
 local LEGEND, LINE_HEIGHT, SIGN = 144, 24, 15
+-- Three lines for a player. When there are more than fit, they take turns.
+local PLAYER_HEIGHT, TURN_MS = 58, 6000
 local HIT_TEST_INVISIBLE, HIDDEN, CLIP = 3, 2, 1
 local LETTER = 0.6                       -- width of a letter against the size of the font
 -- The game has no italic letters of its own, these are of the engine.
 local ITALIC = "/Engine/EngineFonts/Roboto.Roboto"
 local WATER = canvas.color("8CC8EA")
 local WHITE, GREY, GREEN, BLACK, LINE = canvas.color("FFFFFF"), canvas.color("A9B0A9"), canvas.color("044404", 0.85), canvas.color("050605", 0.7), canvas.color("8A8F8A")
-local KEYS = {{"M", "game.map.close"}, {"NUM 8 4 6 2", "game.map.move"}, {"+ -", "game.map.zoom"}, {"0 ,", "game.map.next_train"}, {"5", "game.map.whole_or_back"}}
+local KEYS = {{"M / ESC", "game.map.close"}, {"NUM 8 4 6 2", "game.map.move"}, {"+ -", "game.map.zoom"}, {"0 ,", "game.map.next_train"}, {"5", "game.map.whole_or_back"}}
 local MINE = canvas.color(canvas.ME)
 panel.LETTER = LETTER
 
@@ -47,7 +49,7 @@ end
 local function label(window, parent, x, y, size, ink, options)
     options = options or {}
     local item, slot = put(window, parent, "TextBlock", x, y)
-    if options.middle then ue.call(slot, "SetAlignment", {X = 0.5, Y = 0}) end
+    if options.middle or options.right then ue.call(slot, "SetAlignment", {X = options.right and 1 or 0.5, Y = 0}) end
     local font, asset = item.Font, ue.object(options.light and LIGHT or BOLD) or ue.object(BOLD)
     if asset then font.FontObject = asset end
     font.Size = size
@@ -166,8 +168,13 @@ function panel.fit(world)
     HEIGHT = math.max(LEAST_Y, math.floor(y / scale * PART_Y))
     WIDTH = math.max(LEAST_X, math.floor(math.min(x / scale * PART_X, HEIGHT * WIDEST)))
     panel.MAP_WIDTH, panel.MAP_HEIGHT = WIDTH - SIDE, HEIGHT - BAR - FOOT
-    -- Lines between the train and the legend, one is the heading.
-    panel.PLAYERS = math.max(2, (HEIGHT - FOOT - LEGEND - BAR - 350) // LINE_HEIGHT - 1)
+    -- Between the train and the legend, below the heading.
+    panel.PLAYERS = math.max(1, (HEIGHT - FOOT - LEGEND - BAR - 350 - LINE_HEIGHT) // PLAYER_HEIGHT)
+end
+
+-- Where a text over the map belongs: at the bottom of it, in the middle. As the options of ghost_widget.lua.
+function panel.below()
+    return {anchor = {X = 0.5, Y = 0.5}, alignment = {X = 0.5, Y = 1}, position = {X = -SIDE / 2, Y = HEIGHT / 2 - FOOT - 12}}
 end
 
 function panel.create(world, map, signs)
@@ -193,6 +200,7 @@ function panel.create(world, map, signs)
     block(window, 0, 0, WIDTH, BAR, GREEN)
     panel.write(label(window, root, WIDTH / 2, 6, 25, WHITE, {light = true, middle = true, plain = true}), lang.text("game.map.title"))
     window.mode = label(window, root, 16, 17, 12, WHITE)
+    window.time = label(window, root, WIDTH - 18, 6, 25, WHITE, {light = true, right = true, plain = true})
     block(window, panel.MAP_WIDTH, BAR, 1, panel.MAP_HEIGHT, LINE)
     block(window, 0, HEIGHT - FOOT, WIDTH, 1, LINE)
     local x = 18
@@ -236,24 +244,39 @@ local function cut(text, letters)
     return text:sub(1, utf8.offset(text, letters) - 1) .. "…"
 end
 
--- ``rows`` are pairs of a name and a value, ``players`` lines with the signs before them.
-function panel.tell(window, title, rows, players)
+-- ``rows`` are pairs of a name and a value, ``players`` have a name, the way they travel,
+-- a place, a version and the signs before the name.
+function panel.tell(window, title, rows, players, now)
     panel.write(window.title, cut(title, 22))
     for index, row in ipairs(window.rows) do
         local wanted = rows[index]
         panel.write(row.name, wanted and wanted[1] or "")
         panel.write(row.value, wanted and cut(wanted[2], 28) or "")
     end
-    panel.write(window.heading, #players > 0 and lang.text("game.map.players") or "")
+    local all, first, most = #players, 1, panel.PLAYERS
+    if all > most then
+        window.turned = window.turned or now
+        first = (now - window.turned) // TURN_MS % ((all + most - 1) // most) * most + 1
+        players = table.move(players, first, math.min(all, first + most - 1), 1, {})
+    else
+        window.turned = nil
+    end
+    panel.write(window.heading, all > 0 and lang.text("game.map.players") .. (all > most and string.format("  %d–%d / %d", first, first + #players - 1, all) or "") or "")
     for index = 1, math.max(#players, #window.players) do
         local wanted, entry = players[index], window.players[index]
         if not entry then
-            local y = BAR + 350 + index * LINE_HEIGHT
-            entry = {line = label(window, window.root, window.side, y, 11, WHITE), signs = {}, y = y}
+            local y = BAR + 350 + LINE_HEIGHT + (index - 1) * PLAYER_HEIGHT
+            entry = {line = label(window, window.root, window.side, y, 11, WHITE), way = label(window, window.root, window.side, y + 18, 10, WHITE), place = label(window, window.root, window.side, y + 34, 10, GREY),
+                version = label(window, window.root, WIDTH - 12, y + 2, 9, GREY, {right = true}), signs = {}, y = y}
             window.players[index] = entry
         end
         local many = wanted and #wanted.signs or 0
-        panel.write(entry.line, wanted and cut(wanted.text, 33 - 2 * many) or "")
+        -- The name has the rest of its line, beside the signs and the version.
+        local room = wanted and (SIDE - 30 - 8 - many * (SIGN + 4) - 8 * utf8.len(wanted.version)) // 9
+        panel.write(entry.line, wanted and cut(wanted.name, room) or "")
+        panel.write(entry.way, wanted and cut(wanted.way or wanted.place, 38) or "")
+        panel.write(entry.place, wanted and wanted.way and cut(wanted.place, 38) or "")
+        panel.write(entry.version, wanted and wanted.version or "")
         local ink = wanted and wanted.me and MINE or WHITE
         if entry.ink ~= ink then
             ue.call(entry.line.item, "SetColorAndOpacity", {SpecifiedColor = ink, ColorUseRule = 0})

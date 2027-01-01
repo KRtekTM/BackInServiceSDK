@@ -188,6 +188,62 @@ end
 
 function shape.reset() retry = nil end
 
+-- The clock in the top row of the display. Its digits are those of the keys, which are in
+-- the picture already, only dark and smaller; where they are in it follows from KEYS in
+-- build_handset.py. Places on the display are in its own points, 256 x 120.
+local CLOCK, INK = 5, 0.005
+local MIDDLE, BASE = 128, 26                -- of the text on the display
+local SMALLER = 16 / 21.6                   -- 16 points high, the digits of the keys have 21.6
+local PITCH, COLON = 15.9 * SMALLER, 7
+local DIGIT = {left = -9, right = 9, top = -23.2, bottom = 1.4}
+local FULL = {59.5, 225}                    -- inside the stem of 1, where the color is full
+
+local function digit_at(digit)
+    local index = digit == 0 and 10 or digit - 1
+    return 160 + (index % 3 - 1) * 100.98, 232.4 + (index // 3) * 55.44
+end
+
+function shape.time(text)
+    local mesh, x = can.builder(), DEEP / 2 + 0.022
+    local function box(left, top, right, bottom, u1, v1, u2, v2)
+        local corners = {}
+        for index, c in ipairs({{left, top, u1, v1}, {right, top, u2, v1}, {right, bottom, u2, v2}, {left, bottom, u1, v2}}) do
+            corners[index] = can.vertex(mesh, x, 1.72 - c[1] * 3.44 / 256, 6.7 - c[2] * 1.6 / 120, 1, 0, 0, c[3] / 320, c[4] / 416)
+        end
+        quad(mesh, table.unpack(corners))
+    end
+    local wide = 0
+    for letter in text:gmatch(".") do wide = wide + (letter == ":" and COLON or PITCH) end
+    local at = MIDDLE - wide / 2
+    for letter in text:gmatch(".") do
+        local digit = tonumber(letter)
+        if digit then
+            local u, v = digit_at(digit)
+            local middle = at + PITCH / 2
+            box(middle + DIGIT.left * SMALLER, BASE + DIGIT.top * SMALLER, middle + DIGIT.right * SMALLER, BASE + DIGIT.bottom * SMALLER,
+                u + DIGIT.left, v + DIGIT.top, u + DIGIT.right, v + DIGIT.bottom)
+            at = at + PITCH
+        else
+            for _, bottom in ipairs({BASE, BASE - 8.5}) do
+                box(at + COLON / 2 - 1.5, bottom - 3, at + COLON / 2 + 1.5, bottom, FULL[1], FULL[2], FULL[1], FULL[2])
+            end
+            at = at + COLON
+        end
+    end
+    return mesh
+end
+
+-- ``text`` like 7:05, empty hides the clock. True when it is there.
+function shape.show_time(component, text)
+    if text == "" then
+        ue.call(component, "SetMeshSectionVisible", CLOCK, false)
+        return true
+    end
+    if not can.add_section(component, CLOCK, shape.time(text)) then return false end
+    ue.call(component, "SetMeshSectionVisible", CLOCK, true)
+    return true
+end
+
 -- ``look`` has the paths of the pictures: base, normal, orm and screen.
 function shape.create(world, look, pose, now)
     local parent, names = can.material(now)
@@ -221,6 +277,9 @@ function shape.create(world, look, pose, now)
             if material then sky.color(material, light, light, light, 1) end
         end
     end
+    -- The clock has nothing to show yet, but its color stays.
+    local ink = sky.shine(component, CLOCK, through, screen)
+    if ink then sky.color(ink, INK, INK * 2, INK, 1) end
     shape.speak(component, false)
     return actor, component
 end

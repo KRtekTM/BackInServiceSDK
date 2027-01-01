@@ -32,10 +32,10 @@ function police.reset() plan, standing, worn, lamps, retry, due, lit = nil, {}, 
 
 local function sex(who) return who:sub(1, 5) == "woman" and "woman" or "man" end
 
--- For people.lua: the walkers who are policemen, by the number of their way.
-local function enlist()
-    for _, one in ipairs(police.WALKERS) do people.fixed[one.walk] = police.shapes[one.who] end
-end
+-- For people.lua: the walkers who are policemen, by the number of their way. It has to be known before
+-- the first people come: the uniform and the holes under it fit only the body they were painted for.
+for _, one in ipairs(police.WALKERS) do people.fixed[one.walk] = police.shapes[one.who] end
+local function fits(figure, who) return not figure.model or figure.model == people.model(police.shapes[who]) end
 
 -- One part of the clothes at a time; true once all are on. A vest of our own is worn only
 -- where the uniform could not be painted.
@@ -135,10 +135,7 @@ local function beacon(world, base, model, dark, seconds)
 end
 
 function police.tick(world, base, folder, model, dark, seconds, now)
-    if not plan then
-        plan = dofile(folder .. "policie.lua")
-        enlist()
-    end
+    plan = plan or dofile(folder .. "policie.lua")
     beacon(world, base, model, dark, now / 1000)
     if now < due then return end
     due = now + EVERY_MS
@@ -160,7 +157,7 @@ function police.tick(world, base, folder, model, dark, seconds, now)
     local walkers = people.all()
     for _, one in ipairs(police.WALKERS) do
         local figure = walkers[one.walk] and walkers[one.walk].figure
-        if figure and ue.valid(figure.actor) then
+        if figure and ue.valid(figure.actor) and fits(figure, one.who) then
             if not dress(world, folder, model, "walk" .. one.walk, figure, one.who, now) then return end
         else
             undress("walk" .. one.walk)

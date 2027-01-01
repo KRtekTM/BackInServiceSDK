@@ -1,6 +1,6 @@
 -- Two short scenes on the square. At the drinking fountain by the covered one somebody
 -- passing by has something to say about the water (key E); KRtekTM in the trolleybus
--- tells about the guitarist and the fireworks to whoever comes near.
+-- plays Vlak and tells about the guitarist and the fireworks only to who asks him (key E).
 local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local lang = require("ghost_lang")
@@ -16,22 +16,33 @@ for name in ("pitko1 pitko2 pitko3 pitko4 krtek1 krtek2 "
     .. "policajtka1 policajt1 policajt2 policajt3 policajtka2 policajt4 policajtka3 policajt5 policajtka4 policajt6 policajt7 "
     -- What the player says to the police and to Hóstibař. Only a recording brings such a line
     -- to life: without it the others talk as if nothing was said.
-    .. "hrac_priznani hrac_znovu hrac_platim hrac_nemam hrac_rozmyslim hrac_gampl hrac_nechci"):gmatch("%S+") do talk.LINES[name] = "brno.talk." .. name end
+    .. "hrac_priznani hrac_znovu hrac_platim hrac_nemam hrac_rozmyslim hrac_gampl hrac_nechci "
+    -- What the four guards of the fireworks and the crew inside say, see brno_crew_talk.lua.
+    .. "hlidaca1 hlidaca2 hlidaca3 hlidaca4 hlidacb1 hlidacb2 hlidacb3 hlidacb4 hlidacc1 hlidacc2 hlidacc3 hlidacc4 "
+    .. "hlidacd1 hlidacd2 hlidacd3 hlidacd4 pyrotechnik1 pyrotechnik2 pyrotechnik3"):gmatch("%S+") do talk.LINES[name] = "brno.talk." .. name end
 talk.places = {}                 -- where the others who speak stand
 local JOKE = {"pitko1", "pitko2", "pitko3", "pitko4"}
 local FOUNTAIN = {point = {x = 990, y = -1000, z = 100}, near = 170}
 local PASSER = {x = 1180, y = -1130, z = 165}      -- where the voice of the passer-by comes from
-local KRTEK_CM, KRTEK_FORGET_CM = 420, 900
+-- He is not a person of the game, so the game does not offer him by itself: we do, to who stands
+-- near, in the gangway or behind the window beside him, and looks at him (a cosine).
+talk.KRTEK_CM, talk.KRTEK_AHEAD, talk.KRTEK_HIGH_CM = 260, 0.7, 250
 local PAUSE_S, SILENT_S = 0.35, 3.2                -- without a recording a line is only read
 local LOUD = {near = 300, far = 2600}
 local KEY = {}
 
-local mouths, waves, caption, hint, scene, met, told
+local mouths, waves, caption, hint, scene, told, offer
 
 function talk.reset()
     widget.remove(caption)
     widget.remove(hint)
-    mouths, waves, caption, hint, scene, met, told = {}, {}, nil, nil, nil, false, 0
+    widget.remove(offer)
+    mouths, waves, caption, hint, scene, told, offer = {}, {}, nil, nil, nil, 0, nil
+end
+
+function talk.hush()
+    for _, words in ipairs({caption or false, hint or false, offer or false}) do if words then widget.remove(words) end end
+    caption, hint, offer = nil, nil, nil
 end
 
 local function pressed(context, name)
@@ -117,9 +128,21 @@ end
 -- True while somebody is talking, so that others can be quiet.
 function talk.busy() return scene ~= nil end
 
+-- Who has the word now, by the name of the voice.
+function talk.speaker() return scene and who_says(scene.list[scene.at]) or nil end
+
+-- Whether he stands near KRtekTM and looks at him.
+function talk.beside(krtek, player, ahead)
+    if not krtek or not ahead then return false end
+    local x, y = krtek.x - player.x, krtek.y - player.y
+    local away, flat = math.sqrt(x * x + y * y), math.sqrt(ahead.x ^ 2 + ahead.y ^ 2)
+    return away < talk.KRTEK_CM and math.abs(krtek.z - player.z) < talk.KRTEK_HIGH_CM and flat > 0.01
+        and x * ahead.x + y * ahead.y >= talk.KRTEK_AHEAD * away * flat
+end
+
 -- ``krtek`` is where he sits, or nil; ``asleep`` whether the guitarist sleeps now;
--- ``quiet`` is true while Hóstibař has the word.
-function talk.tick(world, context, base, player, specs, krtek, asleep, quiet, now)
+-- ``quiet`` is true while somebody else has the word; ``ahead`` is which way the player looks.
+function talk.tick(world, context, base, player, specs, krtek, asleep, quiet, now, ahead)
     local fountain = {x = base.x + FOUNTAIN.point.x, y = base.y + FOUNTAIN.point.y, z = base.z + FOUNTAIN.point.z}
     local others = {pitko = {x = base.x + PASSER.x, y = base.y + PASSER.y, z = base.z + PASSER.z},
         pitkome = {x = fountain.x, y = fountain.y, z = fountain.z + 60}, krtek = krtek or fountain}
@@ -149,16 +172,20 @@ function talk.tick(world, context, base, player, specs, krtek, asleep, quiet, no
         hint = nil
     end
     if thirsty and pressed(context, "E") then play(world, JOKE, 200, now) end
-    -- He speaks once to everybody who comes, and again when the guitarist nods off.
-    if to_krtek > KRTEK_FORGET_CM then met = false end
-    if krtek and to_krtek < KRTEK_CM and not scene and not quiet then
-        if not met then
-            met, told = true, told + 1
-            play(world, {(told == 1 or not asleep and told % 2 == 1) and "krtek1" or "krtek2"}, to_krtek, now)
-        elseif asleep and met ~= "nap" then
-            met = "nap"
-            play(world, {"krtek2"}, to_krtek, now)
-        end
+    -- He never begins by himself. The first line at first, then they take turns; while the
+    -- guitarist sleeps it is the one about his sleep.
+    local beside = not scene and not quiet and not thirsty and talk.beside(krtek, player, ahead)
+    if beside and not offer then
+        offer = widget.create(world, lang.text("brno.talk.ask", {name = "KRtekTM"}), {size = 20, order = 80, centered = true, anchor = {X = 0.5, Y = 0.7}, alignment = {X = 0.5, Y = 0.5}})
+    elseif not beside and offer then
+        widget.remove(offer)
+        offer = nil
+    end
+    if beside and ue.get(context, "bShowMouseCursor") ~= true and pressed(context, "E") then
+        told = told + 1
+        -- His voice was made before he sat down, somewhere else.
+        if ue.valid(mouths.krtek) then ue.call(mouths.krtek, "K2_SetActorLocation", {X = krtek.x, Y = krtek.y, Z = krtek.z}, false, {}, true) end
+        play(world, {(told == 1 or not asleep and told % 2 == 1) and "krtek1" or "krtek2"}, to_krtek, now)
     end
 end
 

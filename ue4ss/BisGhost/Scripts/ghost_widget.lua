@@ -69,7 +69,7 @@ function widget.open(world, build, options)
         return nil
     end
     if not pcall(function() root.WidgetTree = tree; tree.RootWidget = content end) then return nil end
-    return show({root = root, label = content, visible = true, anchor = options.anchor, alignment = options.alignment}, options)
+    return show({root = root, label = content, visible = true, anchor = options.anchor, alignment = options.alignment, position = options.position}, options)
 end
 
 function widget.create(world, text, options)
@@ -90,7 +90,7 @@ function widget.create(world, text, options)
     end)
     -- The game reads it when it puts the text on the screen, later it does nothing.
     if options.wrap then pcall(function() label.WrapTextAt = line_width(world) end) end
-    local item = {root = root, label = label, visible = true, anchor = options.anchor, alignment = options.alignment}
+    local item = {root = root, label = label, visible = true, anchor = options.anchor, alignment = options.alignment, position = options.position}
     if not widget.set_text(item, text) then
         ue.call(root, "RemoveFromParent")
         return nil
@@ -135,8 +135,8 @@ local function covered(item, controller, x, y)
             end
             local wide, high = size_of(other)
             if wide then
-                local left = view.X / scale * other.anchor.X - wide * other.alignment.X
-                local top = view.Y / scale * other.anchor.Y - high * other.alignment.Y
+                local left = view.X / scale * other.anchor.X - wide * other.alignment.X + (other.position and other.position.X or 0)
+                local top = view.Y / scale * other.anchor.Y - high * other.alignment.Y + (other.position and other.position.Y or 0)
                 if x + width / 2 > left and x - width / 2 < left + wide and y > top and y - height < top + high then return true end
             end
         end

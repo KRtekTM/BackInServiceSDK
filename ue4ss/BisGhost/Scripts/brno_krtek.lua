@@ -13,6 +13,8 @@ local SITS = "/Game/GEN3/NPC_models/male_anims/carriage-sitting-m"
 local SEEN_CM = 900
 local body, head, label
 local double, posture, names, sent     -- the figure whose bones are turned, and what it was told
+local TURN_S = 0.7                     -- how long he turns away from the game and back to it
+local aside = {side = 0, up = 0, share = 0}
 
 local function find(path)
     if not path:find(".", 1, true) then path = path .. "." .. path:match("[^/]+$") end
@@ -63,8 +65,8 @@ for _, s in ipairs({"l", "r"}) do
 end
 local REST = {L = 0, R = 0, V = 0, up = 0}
 
-local function turn_bones(keys, seconds)
-    local list, about = typing.pose(posture, keys, seconds)
+local function turn_bones(keys, seconds, aside)
+    local list, about = typing.pose(posture, keys, seconds, aside)
     for _, item in ipairs(list) do
         local bone, q = item[1], item[2]
         local old = sent[bone]
@@ -110,12 +112,23 @@ function krtek.desk()
     return {point = {x = p[1], y = p[2], z = p[3]}, rotation = r}
 end
 
--- ``solution`` is what he plays, ``elapsed`` the seconds since the gate opened.
-function krtek.play(eye, solution, elapsed, step, seconds)
+-- ``solution`` is what he plays, ``elapsed`` the seconds since the gate opened. While he is
+-- ``asked`` he looks at who asked and his fingers rest; then he goes back to the game.
+function krtek.play(eye, solution, elapsed, step, seconds, asked, dt)
     if not brno.valid(double) then return end
     local p = posture.desk.p
-    if (eye.x - p[1]) ^ 2 + (eye.y - p[2]) ^ 2 > SEEN_CM * SEEN_CM then return end
-    turn_bones(typing.keys(solution, elapsed, step), seconds)
+    if (eye.x - p[1]) ^ 2 + (eye.y - p[2]) ^ 2 > SEEN_CM * SEEN_CM then
+        aside.share = 0
+        return
+    end
+    aside.along = math.max(0, math.min(1, (aside.along or 0) + (asked and 1 or -1) * (dt or 0) / TURN_S))
+    if asked and head then
+        local side, up = typing.toward(head, eye, brno.data("mista").ondrej.yaw + krtek.turn)
+        local k = aside.share == 0 and 1 or 1 - math.exp(-5 * (dt or 0))
+        aside.side, aside.up = aside.side + (side - aside.side) * k, aside.up + (up - aside.up) * k
+    end
+    aside.share = aside.along * aside.along * (3 - 2 * aside.along)
+    turn_bones(asked and REST or typing.keys(solution, elapsed, step), seconds, aside)
 end
 
 -- Glasses hang on the bone of the head and are placed in its own axes (x up, y ahead, z to his
@@ -165,10 +178,17 @@ function krtek.tick(camera, eye)
         (eye.x - head.x) ^ 2 + (eye.y - head.y) ^ 2 + (eye.z - head.z) ^ 2, widget.IN_BRNO_CM)
 end
 
+-- Only the name, when the player is taken elsewhere and the square is cleared a while later.
+function krtek.hush()
+    widget.remove(label)
+    label = nil
+end
+
 function krtek.stop()
     for _, actor in ipairs(krtek.actors) do if brno.valid(actor) then actor:K2_DestroyActor() end end
     widget.remove(label)
     krtek.actors, body, head, label, double, posture, sent = {}, nil, nil, nil, nil, nil, nil
+    aside = {side = 0, up = 0, share = 0}
 end
 
 return krtek

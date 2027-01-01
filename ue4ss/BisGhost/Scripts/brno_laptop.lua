@@ -44,6 +44,16 @@ function laptop.at(seconds)
     return 1, 0, -1
 end
 
+-- While he talks the game waits for him; who has not asked him still sees the clock of the room. Out
+-- of sight it goes back to that clock. Returns the seconds of the game he sees.
+local late, waits = 0, nil
+function laptop.pause(seconds, asked, far)
+    if far then late, waits = 0, nil
+    elseif asked then waits = waits or seconds - late
+    elseif waits then late, waits = seconds - waits, nil end
+    return waits or seconds - late
+end
+
 -- What he plays: the solution, the seconds since the gate opened and the length of a move.
 function laptop.play(seconds)
     local level, _, over = laptop.at(seconds)

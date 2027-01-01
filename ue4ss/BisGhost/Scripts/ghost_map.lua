@@ -6,16 +6,19 @@ local panel = require("ghost_map_panel")
 local trains = require("ghost_map_trains")
 local keys = require("ghost_map_keys")
 local river = require("ghost_map_river")
+local time = require("ghost_clock")
+local place = require("ghost_map_place")
+local hall = require("ghost_dispatch_hall")
 local map = {}
 
--- The live map of the dashboard inside the game. M opens and closes it. The game
+-- The live map of the dashboard inside the game. M opens and closes it, Escape closes it. The game
 -- goes on meanwhile and keeps its mouse and keys, so it is possible to drive with
 -- the map open. The map is controlled from the numeric keyboard, as Vlak is, and by
 -- keys the game does not use.
 -- It opens close to the train the player drives or rides in and goes with it,
 -- otherwise close to the player.
 local LEVEL = "Metromap_03_23"
-local DRAW_MS, TELL_MS, RETRY_MS = 33, 250, 250
+local DRAW_MS, TELL_MS, RETRY_MS, WROTE_MS = 33, 250, 250, 300
 local SMALL_FROM = 0.12    -- the names of stations on the closed lines
 local CLOSE_FROM = 0.5
 local CLOSE_UP, NEAREST, FARTHEST, STEP = 2.0, 8.0, 0.03, 1.25     -- pixels per metre
@@ -28,21 +31,32 @@ local LETTER = 11 * panel.LETTER * 1.34      -- the font of the names, in pixels
 local STATIONS = {}
 for _, station in ipairs(data.stations) do STATIONS[station.id] = station[3] end
 local window, picture, list, scale, close_scale, whole, chosen, riding, x, y, last_draw, next_draw, next_tell, retry_at
+local wrote              -- when the keys last belonged to a text
+local leaving            -- closed with Escape, which is still held down
 local free, last_move          -- a place the player moved the map to, it stays there
 
 -- ``lost`` when the game has thrown the pictures away itself: something else may
 -- already be in their place in the memory.
 local function close(lost)
     panel.remove(window)
-    if window then keys.give_back() end
+    if window or leaving then keys.give_back() end
+    leaving = nil
     if picture and not lost then canvas.release(picture) end
     window, picture, free = nil, nil, nil
+end
+
+-- The game must not get the Escape that closed the map, or its menu would open.
+local function leave()
+    panel.remove(window)
+    if picture then canvas.release(picture) end
+    window, picture, free, leaving = nil, nil, nil, true
 end
 
 function map.reset()
     close(true)
     list, scale, close_scale, whole, chosen, x, y = {}, CLOSE_UP, CLOSE_UP, false, nil, nil, nil
-    last_draw, next_draw, next_tell, retry_at = 0, 0, 0, 0
+    last_draw, next_draw, next_tell, retry_at, wrote = 0, 0, 0, 0, nil
+    time.reset()
     trains.reset()
 end
 
@@ -53,6 +67,7 @@ local function open(world)
     picture = canvas.create(world, panel.MAP_WIDTH, panel.MAP_HEIGHT)
     window = picture and panel.create(world, picture, canvas.signs(world, picture))
     if not window then close() return end
+    window.below = panel.below()
     scale, close_scale, whole, chosen, x, y = CLOSE_UP, CLOSE_UP, false, nil, nil, nil
     next_draw, next_tell, last_draw, free, last_move = 0, 0, 0, nil, nil
     trains.rank()
@@ -214,6 +229,17 @@ end
 local function kmh(speed) return lang.text("game.map.kmh", {speed = string.format("%.0f", speed)}) end
 
 local FAR_AWAY = 50000 -- metres from any station: only the square in Brno is there
+-- The dispatcher's hall is upstairs in a house of the depot. Only the house itself counts, trains go close to it.
+local HALL = 8
+local function in_hall(me)
+    local t, at = data.transform, hall.ORIGIN
+    return (me.x - t.ax * at.x - t.ay * at.y - t.a0) ^ 2 + (me.y - t.bx * at.x - t.by * at.y - t.b0) ^ 2 < HALL ^ 2
+end
+
+-- Where a player of the list is, in words.
+local function whereabouts(x, y, street)
+    return in_hall({x = x, y = y}) and lang.text("game.menu.dispatcher") or place.text(x, y, street)
+end
 
 local function nearest_station(px, py)
     local best, distance
@@ -238,11 +264,61 @@ end
 
 -- Without the build of the game before it. Older SDKs do not tell their version.
 local function version(sdk)
-    local own = type(sdk) == "string" and sdk:match("^%d+%.(%d+%.%d+%.%d+)$")
-    return " · " .. (own or lang.text("game.map.older_sdk")) .. " · "
+    return type(sdk) == "string" and sdk:match("^%d+%.(%d+%.%d+%.%d+)$") or lang.text("game.map.older_sdk")
 end
 
-local function tell(followed, me, people, room, own_id)
+local function drives(class)
+    local kind = trains.kind(class)
+    return kind and lang.text("game.map.drives", {train = kind}) or lang.text("game.map.drives_train")
+end
+
+local function rides(name)
+    return name and lang.text("game.map.rides_with", {name = name}) or lang.text("game.map.rides")
+end
+
+-- A driver who has left the cab and stands in the train that is still his.
+local OWN_TRAIN_M = 35          -- from the middle of a car; a moving train is shown a little late
+local function in_own_train(class)
+    return lang.text("game.map.in_own_train", {train = trains.kind(class) or ""}):gsub("%s+$", "") .. ""
+end
+
+local function beside_own(id, px, py)
+    for _, train in ipairs(list) do
+        if train.player == id then
+            for _, car in ipairs(train.cars) do
+                if (car.x - px) ^ 2 + (car.y - py) ^ 2 < OWN_TRAIN_M ^ 2 then return true end
+            end
+        end
+    end
+end
+
+-- How another player travels and where he is on the map, nothing when he is nowhere.
+local function traveller(ghosts, ghost, id, own_id, you)
+    local function middle(owner)
+        for _, train in ipairs(list) do if train.player == owner then return trains.middle(train) end end
+    end
+    local px, py
+    local spot = ghost.world_place and ghost.world_place.point
+    if not ghost.on_foot then
+        px, py = middle(id)
+        -- Neither in a cab nor on foot: he is still coming in, only his train is known.
+        local way = ghost.in_cab and drives(trains.class(ghost)) or nil
+        if not px and spot and ghost.in_cab then px, py = trains.place(spot) end
+        return px, py, way
+    end
+    local seat = ghost.ride
+    if not seat then
+        if not spot then return nil end
+        px, py = trains.place(spot)
+        if not ghost.in_train then return px, py, lang.text("game.map.on_foot") end
+        return px, py, beside_own(id, px, py) and in_own_train(trains.class(ghost)) or rides()
+    end
+    local host = ghosts[seat.with]
+    if spot then px, py = trains.place(spot) else px, py = middle(seat.with) end
+    return px, py, rides(seat.with == own_id and you or host and host.name)
+end
+
+local function tell(followed, me, ghosts, room, own_id, now)
     local title, rows = lang.text("game.map.your_place"), {}
     if followed then
         local about = trains.about(followed)
@@ -251,38 +327,44 @@ local function tell(followed, me, people, room, own_id)
             {lang.text("game.map.speed"), about.speed and kmh(about.speed) or "—"},
             {lang.text("game.map.limit"), about.limit and about.limit < NO_LIMIT and kmh(about.limit) or "—"},
             {lang.text("game.map.doors"), doors(about.left, about.right)},
-            {lang.text("game.map.number"), known(about.evc)}, {lang.text("game.map.cars"), tostring(about.cars)}}
+            {lang.text("game.map.number"), known(about.number)}, {lang.text("game.map.cars"), tostring(about.cars)}}
     elseif me then
         local name, distance = nearest_station(me.x, me.y)
-        rows = distance > FAR_AWAY and {{lang.text("game.map.place"), lang.text("game.map.brno")}}
+        rows = in_hall(me) and {{lang.text("game.map.place"), lang.text("game.menu.dispatcher")}}
+            or distance > FAR_AWAY and {{lang.text("game.map.place"), lang.text("game.map.brno")}}
             or {{lang.text("game.map.nearest"), name}, {lang.text("game.map.distance"), lang.text("game.map.metres", {distance = string.format("%.0f", distance)})}}
+        if me.street then table.insert(rows, 1, {lang.text("game.map.place"), place.text(me.x, me.y, true)}) end
     end
-    local players, others = {}, {}
+    local players = {}
+    local you = room and (room.you or lang.text("game.map.player"))
     if room and me then
-        local driven
-        for _, train in ipairs(list) do if train.id == riding then driven = train end end
-        players[1] = {text = lang.text("game.map.you", {name = room.you or lang.text("game.map.player")}) .. version(room.sdk) .. (driven and nearest_station(trains.middle(driven)) or lang.text("game.map.on_foot")),
+        local within
+        for _, train in ipairs(list) do if train.id == riding then within = train end end
+        local way = lang.text("game.map.on_foot")
+        if within then
+            way = within.player and rides(within.name) or me.driving and drives(trains.class(within))
+                or within.kind == "own" and in_own_train(trains.class(within)) or rides()
+        end
+        local px, py = me.x, me.y
+        if within then px, py = trains.middle(within) end
+        players[1] = {name = lang.text("game.map.you", {name = you}), way = way, place = whereabouts(px, py, not within and me.street), version = version(room.sdk),
             signs = signs(room, own_id), me = true}
     end
     room = room or {}
-    for _, train in ipairs(list) do
-        if train.kind == "player" then
-            players[#players + 1] = {text = (train.name or lang.text("game.map.player")) .. version(train.sdk) .. nearest_station(trains.middle(train)), signs = signs(room, train.player)}
+    local ids = {}
+    for id in pairs(ghosts) do ids[#ids + 1] = id end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+        local ghost = ghosts[id]
+        local px, py, way = traveller(ghosts, ghost, id, own_id, you)
+        if px then
+            local spot = ghost.on_foot and ghost.world_place and ghost.world_place.point
+            local street = spot and place.street(spot) ~= nil
+            players[#players + 1] = {name = ghost.name or lang.text("game.map.player"), way = way, place = whereabouts(px, py, street),
+                version = version(ghost.sdk), signs = signs(room, id)}
         end
-        others[train.player or 0] = true
     end
-    for _, person in ipairs(people) do
-        if not others[person.player] then
-            players[#players + 1] = {text = (person.name or lang.text("game.map.player")) .. version(person.sdk) .. lang.text("game.map.on_foot"), signs = signs(room, person.player)}
-        end
-    end
-    local most = panel.PLAYERS
-    if #players > most then
-        local more = #players - most + 1
-        for index = #players, most, -1 do players[index] = nil end
-        players[most] = {text = lang.text("game.map.more", {number = more}), signs = {}}
-    end
-    panel.tell(window, title, rows, players)
+    panel.tell(window, title, rows, players, now)
     panel.write(window.mode, free and lang.text("game.map.mode_free") or whole and lang.text("game.map.mode_whole") or chosen and lang.text("game.map.mode_following")
         or followed and lang.text("game.map.mode_riding") or lang.text("game.map.mode_here"))
 end
@@ -323,7 +405,8 @@ local function draw(world, context, ghosts, signals, room, own_id, now)
     panel.show_labels(window, labels(numbers, people, followed, me, room and (room.you or lang.text("game.map.player"))))
     if now >= next_tell then
         next_tell = now + TELL_MS
-        tell(followed, me, people, room, own_id)
+        panel.write(window.time, time.text())
+        tell(followed, me, ghosts, room, own_id, now)
     end
 end
 
@@ -334,7 +417,7 @@ function map.tick(world, level, context, ghosts, signals, writing, now, room, ow
     if window and (not panel.valid(window) or not canvas.valid(picture)) then close(true) end
     -- The menu, the journal and the like have the mouse and lie under the map.
     if ue.get(context, "bShowMouseCursor") == true then
-        if window then close() end
+        if window or leaving then close() end
         return
     end
     local ok, problem = pcall(function()
@@ -344,8 +427,15 @@ function map.tick(world, level, context, ghosts, signals, writing, now, room, ow
                 open(world)
             end
         end
+        if leaving and not window and not keys.down(context, "Escape") then keys.give_back() leaving = nil end
         if not window then return end
         keys.take(now)
+        if writing then wrote = now end
+        -- Not the same press that has just closed the line for writing.
+        if keys.pressed(context, "Escape") and not (wrote and now - wrote < WROTE_MS) then
+            leave()
+            return
+        end
         if not writing then controls(context, now) end
         if now < next_draw then return end
         next_draw = now + DRAW_MS
@@ -359,6 +449,9 @@ function map.tick(world, level, context, ghosts, signals, writing, now, room, ow
 end
 
 function map.opened() return window ~= nil end
+
+-- Where the messages of the radio go while the map is open; it covers their own place.
+function map.text_place() return window and window.below end
 
 map.reset()
 return map

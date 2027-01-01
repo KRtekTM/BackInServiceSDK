@@ -15,7 +15,8 @@ local show = {LOOSE = {}, GLOWS = 34, LENGTH_S = 220.7, GROUND = 138,
     -- are seen under the roofs and behind the houses too. Each new flash draws the whole
     -- square once more, so only one, and never in the light variant.
     LIGHT_SHADOWS = 1,
-    SMOKE_S = 34, SMOKES = 130, SMOKE_THICK = 1.2, SMOKE_WIDE = 1.35, WIND = {x = 90, y = -170}}
+    -- For how long after the last star some smoke is still there; the rest of it is in brno_smoke.lua.
+    SMOKE_S = 40, WIND = {x = 90, y = -170}}
 
 -- Everything leaves from one fenced place on the tram tracks at the mouth of Masarykova street, two rows of
 -- six racks, and spreads like a fan over the whole sky. In cm from the origin of the square.

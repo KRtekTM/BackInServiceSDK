@@ -246,6 +246,9 @@ function menu.tick(level, payload, now, world)
     if now >= next_poll and find_container() then
         page, choosing = find_front(), displayed("MainLayerRef", MENU_CLASS) ~= nil
     end
+    -- Who went back to the front page has chosen nothing.
+    if page and not choosing then places.forget() end
+    places.watch()
     rooms.tick(level, payload, now, world, page, choosing)
     if room and ue.valid(container) then skip_question() end
     if now < next_poll then return end
@@ -256,7 +259,7 @@ function menu.tick(level, payload, now, world)
     set_width(page, set_start(page, start and lang.text(start) or nil, world) or false, rooms.offered() or false, rooms.offered_sdk() or false)
     local owner = find_screen()
     if not owner then return end
-    places.tick(owner, payload.menu_tile, world, now)
+    places.tick(owner, payload.menu_tile, world, now, type(payload.dispatch) == "table")
     local guest = room ~= nil and room.admin ~= true
     set_locked(owner, guest)
     -- The level takes this list along when it starts.

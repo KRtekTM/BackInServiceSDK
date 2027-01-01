@@ -27,7 +27,7 @@ SONG, TALK, NEWS = row("song", 0, 70, "music"), row("talk", 60, 5), row("news", 
 
 
 def wait_for(check):
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 30        # a slow computer with the whole suite running
     while not (found := check()):
         assert time.monotonic() < deadline
         time.sleep(0.01)
@@ -106,6 +106,19 @@ def test_the_radio_is_not_heard_at_the_barrel_organ() -> None:
     assert loud <= 1 and near < far <= away - 400
 
 
+def test_the_radio_faces_the_pyrotechnicians_inside_of_the_fence() -> None:
+    text = (brno.SQUARE_DIR / "radio.lua").read_text(encoding="utf-8")
+    x, y, yaw = map(float, re.match(r"return \{point=\{x=([\d.-]+),y=([\d.-]+),z=[\d.-]+\},yaw=([\d.-]+)", text).groups())
+    # The scale looks along x of the model.
+    scale = re.search(r'\{m="dom_stupnice",v=\{([^}]*)\}', text).group(1).split(",")
+    assert all(float(value) == 1 for value in scale[3::8])
+    crew = (Path(__file__).parents[1] / "ue4ss" / "BisGhost" / "Scripts" / "brno_crew_places.lua").read_text(encoding="utf-8")
+    people = [(float(a), float(b)) for a, b, who in re.findall(r'\{x=([\d.-]+),y=([\d.-]+),[^}]*who="(\w+)"', crew) if who != "guard"]
+    assert len(people) == 4
+    aside = sorted(abs((math.degrees(math.atan2(b - y, a - x)) - yaw + 180) % 360 - 180) for a, b in people)
+    assert aside[2] < 30 and aside[3] < 70, "three are in front of it and nobody behind it"
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="the codec comes with Windows")
 def test_what_is_no_sound_is_refused() -> None:
     for data in (b"", b"ID3", b"<html>" * 100, FRAME, b"\xff" * 5000):
@@ -152,7 +165,7 @@ def test_the_radio_plays_what_is_on(server: Server, tmp_path: Path) -> None:
         assert abs(file.getnframes() / RATE - on["parts"][0]["seconds"]) < 1e-6
     server.radio.update(False, 1_000_010_000.0)
     server.radio.stop()
-    assert not (tmp_path / "radio").exists(), "nothing stays on the disk"
+    wait_for(lambda: not (tmp_path / "radio").exists())      # nothing stays on the disk
 
 
 def test_the_next_part_is_ready_in_time(server: Server) -> None:

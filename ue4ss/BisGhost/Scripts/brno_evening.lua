@@ -56,13 +56,18 @@ evening.hidden = false         -- true under the loading screen
 
 function evening.reset() missing = nil speakers, stocked, shining, last, waited, waits, lead, lead_at = {}, false, false, nil, nil, false, 0, nil, nil end
 
+-- From the end of the fireworks to the last bells; everything after them moves with it. Measured in
+-- the recordings (s of the show): the music is hardly heard from 220 and silent at 223.2, the last
+-- embers go out at 222, and the bells are heard only 0.5 s after they were started, so at 223.
+evening.BELLS_S = 1.8
+
 -- What follows when, in seconds after eight.
 local function plan(sounds)
     local bells, fanfare = sounds.bells and sounds.bells.seconds or 0, sounds.fanfare and sounds.fanfare.seconds or 0
     local first = 8 * STROKE_S + 2
     local list = {bells = first, fanfare = first + bells + PAUSE_S}
     list.show = list.fanfare + fanfare + PAUSE_S
-    list.again = list.show + show.LENGTH_S + 8
+    list.again = list.show + show.LENGTH_S + evening.BELLS_S
     list.over = list.again + bells + PAUSE_S
     return list
 end

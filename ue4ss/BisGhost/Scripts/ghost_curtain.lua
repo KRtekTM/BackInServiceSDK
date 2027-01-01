@@ -19,7 +19,11 @@ local BAR, FONT_SIZE = 68, 32
 local TEXT_AT, DOTS_AT, DOTS_SIZE, DOT = {X = 86, Y = -34}, {X = 33.5, Y = -34}, 49, 17
 local GREEN, BLACK, WHITE = {R = 0.0015, G = 0.058, B = 0.0006, A = 1}, {R = 0, G = 0, B = 0, A = 1}, {R = 1, G = 1, B = 1, A = 1}
 local RATIO = 16 / 9
-local DRAWN_MS, FORGOTTEN_S = 150, 2      -- it is really on the monitor only after a few frames
+local DRAWN_MS = 150      -- it is really on the monitor only after a few frames
+-- Forgotten when nobody has asked for it through so much time of running frames. One frame counts as
+-- FRAME_S at most: who asks does so once in a frame, so a frame that takes seconds (a slow disk, the
+-- first look at the square) says nothing about him.
+local FORGOTTEN_S, FRAME_S = 2, 0.1
 local item
 
 local function loaded(path)
@@ -125,13 +129,13 @@ end
 -- keys are taken from him; whether he stands, sits or drives is not our business.
 function curtain.open(world, context, now, own, loose)
     curtain.close()
-    item = {widget = build(world, context, own), context = context, loose = loose, told = os.clock(), since = now,
+    item = {widget = build(world, context, own), context = context, loose = loose, alone = 0, looked = os.clock(), since = now,
         game = ue.result(ue.object("/Script/Engine.Default__GameplayStatics"), "GetGameInstance", world)}
     if not item.widget then print("[BisGhost] a piece of the loading screen is not where it is expected") end
     still(context, true)
 end
 
-function curtain.keep() if item then item.told = os.clock() end end
+function curtain.keep() if item then item.alone = 0 end end
 function curtain.up() return item ~= nil end
 function curtain.shown() return item ~= nil and ue.valid(item.widget) end
 function curtain.covered(now) return item ~= nil and now - item.since >= DRAWN_MS end
@@ -154,7 +158,9 @@ end
 
 function curtain.tick(now)
     if not item then return end
-    if os.clock() - item.told > FORGOTTEN_S then
+    local time = os.clock()
+    item.alone, item.looked = item.alone + math.min(FRAME_S, time - item.looked), time
+    if item.alone > FORGOTTEN_S then
         print("[BisGhost] the way to Brno or back was forgotten, the player is let go")
         curtain.close()
     elseif curtain.covered(now) and not item.loose then

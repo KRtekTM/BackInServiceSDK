@@ -282,11 +282,12 @@ end
 function spray.tick(world, context, payload, ghosts, collisions, now, dt)
     view = nil
     -- With the bucket and the brush the hands are full.
-    local look = type(payload.spray) == "table" and not chore.busy() and payload.spray or nil
+    local full = chore.holds()
+    local look = type(payload.spray) == "table" and not full and payload.spray or nil
     local pawn = ue.get(context, "Pawn")
     local on_foot = ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco")) and type(ue.get(pawn, "equip_busy")) == "boolean"
     if not look or not on_foot then
-        if out ~= "none" or item or blocked then spray.release() end
+        if out ~= "none" or item or blocked or full and lamp then spray.release() end
         return
     end
     local velocity = ue.result(pawn, "GetVelocity")

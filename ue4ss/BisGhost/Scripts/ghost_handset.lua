@@ -2,6 +2,8 @@ local motion = require("ghost_motion")
 local ue = require("ghost_unreal")
 local shape = require("ghost_handset_shape")
 local shop = require("ghost_shop")
+local chore = require("brno_chore")
+local time = require("ghost_clock")
 local handset = {}
 
 -- The player's own hand-held radio. F of the game takes the torch out; the next F
@@ -15,6 +17,7 @@ local RAISE_MS, TURN_MS = 320, 220
 local FREE_MS = 150                -- the F that puts it away is not one for the torch
 local SPEAK_MS = 1200              -- it stays at the mouth after a message
 local HINT_MS = 8000
+local CLOCK_MS = 500
 local TORCH_ID, ASK_MS = "1", 1000 -- the torch in the player's inventory
 local DOWN_CM = 26
 local HELD = {point = {x = 24, y = 10.5, z = -14}, rotation = {pitch = 0, yaw = 170, roll = 0}}
@@ -28,6 +31,7 @@ function handset.reset()
     out, item, raised, near, wait, blocked, free_at, speak_until, view, last, taken, retry, side = false, nil, 0, 0, 0, nil, 0, 0, nil, nil, 0, 0, 0
     owned, next_ask = true, 0
     shape.reset()
+    time.reset()
 end
 
 -- The game ignores its torch key while it is "busy" with an item.
@@ -110,6 +114,11 @@ local function hold(world, camera, look, now, dt)
         end
         item, raised, retry = {actor = actor, component = component, screen = look.screen}, 0, 0
     end
+    if now >= (item.next_time or 0) then
+        item.next_time = now + CLOCK_MS
+        local text = time.text()
+        if text ~= item.time and shape.show_time(item.component, text) then item.time = text end
+    end
     local before = raised
     raised = math.max(0, math.min(1, raised + (out and dt or -dt) / RAISE_MS))
     if raised >= 1 and before < 1 then taken = now end
@@ -139,7 +148,8 @@ end
 -- ``writing`` says that the player is choosing or writing a message.
 function handset.tick(world, context, payload, aside, writing, now, dt)
     local set = type(payload.room) == "table" and type(payload.room.radio) == "table" and payload.room.radio
-    local look = set and type(set.handset) == "table" and set.handset
+    -- With the bucket and the brush the hands are full.
+    local look = set and not chore.holds() and type(set.handset) == "table" and set.handset
     local pawn = ue.get(context, "Pawn")
     local on_foot = ue.valid(pawn) and not ue.valid(ue.get(pawn, "Loco")) and type(ue.get(pawn, "equip_busy")) == "boolean"
     if not look or not on_foot or not shop.owns(pawn, "radio", payload, now) then

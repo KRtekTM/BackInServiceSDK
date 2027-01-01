@@ -27,10 +27,6 @@ easy.SOURCE = {radius = 100, soft = 60, shine = 1.6}
 -- The steel of the game is black where nothing is mirrored; ours has a colour of its own,
 -- the gray that is as dark in the sun as the steel of the full variant.
 easy.OWN = {lampa_stozar = "c227"}
--- Fireworks: smoke stays for this part of its time (at the start and in the finale,
--- between ``from`` and ``to`` seconds it goes over), a large shell leaves one ``wider`` and
--- ``thicker`` cloud instead of three, what has gone out is not drawn, one light instead of three.
-easy.SKY = {smoke = {0.5, 0.3}, from = 150, to = 185, wider = 1.15, thicker = 1.4}
 -- What the light variant used to leave out and has whole again: all ten walkers of ten, the light
 -- neon signs throw on the wall and the pavement, every floodlight of the plague column, the whole
 -- reach of the light of the letters, the Omega house and the ball, the light of the big panel by
@@ -44,9 +40,6 @@ easy.SAVE = {"walkers", "lamps", "stock"}
 easy.save = {}
 for _, name in ipairs(easy.BACK) do easy.back[name] = true end
 for _, name in ipairs(easy.SAVE) do easy.save[name] = true end
--- The smoke of the fireworks in the light variant: "short" is easy.SKY, "whole" stays as long as
--- in the full one, but a large shell leaves one cloud too.
-easy.SMOKE = "short"
 easy.WITHOUT = {girlanda = true}            -- the bulbs shine themselves, nobody misses their light
 local PEOPLE = 6                            -- of ten
 

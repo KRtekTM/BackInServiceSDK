@@ -49,6 +49,7 @@ local TRAIN_PROPS = {
     { "isPossess?", "possessed" },
     { "CabinON?", "cabin_on" },
     { "evidencni_cislo", "evc" },
+    { "Vevc Given", "vehicle_number" },
     { "Destinace", "destination" },
     { "AbsoluteSpeed", "absolute_speed" },
     { "vykon", "power" },
@@ -561,7 +562,7 @@ local function read_train(train)
     for _, pair in ipairs(TRAIN_PROPS) do
         local raw = read_prop(train, pair[1])
         local field = pair[2]
-        if field == "destination" or field == "evc" or field == "station_id"
+        if field == "destination" or field == "evc" or field == "vehicle_number" or field == "station_id"
             or field == "last_station" or field == "terminal_1" or field == "terminal_2"
             or field == "route_code" then
             data[field] = as_text(raw)

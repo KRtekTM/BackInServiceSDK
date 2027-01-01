@@ -169,6 +169,18 @@ tick(6)
 assert(#figures == 1 and math.abs(figures[1].pose.point.x) < 1e-6, "he stands where the room says")
 assert(table.concat(parts, " ") == "basket harvest1 harvest2")
 assert(shown("nabízí") and shown("Hóstibař").text)
+do  -- The dispatcher's hall stands by his way and a name is drawn over the walls.
+    local house = require("ghost_dispatch_house")
+    local where = house.where
+    for _, inside in ipairs({"hall", "stairs"}) do
+        house.where = function() return inside end
+        tick()
+        assert(not named() and not figures[1].actor.dead, "only his name goes")
+    end
+    house.where = where
+    tick()
+    assert(named(), "and outside it is back")
+end
 pressed = "Q"
 tick()
 assert(not shown("nabízí"))
@@ -351,9 +363,10 @@ local built, settled, wanted, inside, gone, made = false, true, 0, false, 0, nil
 local broken = false
 local seat = {point = {x = 3000000, y = -3000000, z = 10100}, rotation = {pitch = 0, yaw = 90, roll = 0},
     basket = {point = {x = 2999900, y = -3000000, z = 10100}, rotation = {pitch = 0, yaw = 0, roll = 0}}}
-brno.use({failed = function() return broken end, ready = function() return built end, progress = function() return made and made() end, prepare = function(files) assert(files.folder == "brno/" and curtain.up()) wanted = wanted + 1 end,
+local seat_of = {failed = function() return broken end, ready = function() return built end, progress = function() return made and made() end, prepare = function(files) assert(files.folder == "brno/" and curtain.up()) wanted = wanted + 1 end,
     settled = function() return settled end, entered = function() inside = true end, left = function() inside, built = false, false end,
-    release = function() gone = gone + 1 built = false end, arrival = {point = {x = 3000200, y = -3000000, z = 10084}, yaw = 180}, forager = seat})
+    release = function() gone = gone + 1 built = false end, arrival = {point = {x = 3000200, y = -3000000, z = 10084}, yaw = 180}, forager = seat}
+brno.use(seat_of)
 extra = true
 local led = 0
 for _ = 1, 5000 do if brno.leads() then led = led + 1 end end
@@ -421,7 +434,7 @@ do
     local state, forgive, answer, takes, asked = chore.state, chore.forgive, talk.answer, 1.2, {}
     local washed
     local function heard(kind) for _, words in ipairs(WORDS[kind]) do if shown(LANG.text(words)) then return true end end end
-    chore.state = function() return washed and "done" or nil end
+    chore.state = function() return washed and (washed == "forgiven" and washed or "done") or nil end
     chore.forgive = function() washed = nil end
     talk.answer = function(_, name) asked[#asked + 1] = name return takes end
     local function refuse()
@@ -442,6 +455,17 @@ do
     takes = 0
     refuse()
     assert(heard("brno_refused") and #asked == 2)
+    -- The police already have the bucket: once, and never the pardon that speaks of it.
+    for _ = 1, 4 do
+        washed = "forgiven"
+        run(700)
+        assert(shown(LANG.text("brno.forager.brno_forgiven2")) and not shown(LANG.text("brno.forager.brno_forgiven1")) and not washed)
+        pressed = "Q"
+        run(20)
+        run(700)
+        assert(not heard("brno_forgiven"))
+        table.remove(asked)
+    end
     -- An offer without any punishment is not answered aloud.
     here = {X = 3005000, Y = -3000000, Z = 10084}
     run(700)
@@ -605,6 +629,140 @@ run(2)
 assert(free() and not brno.here() and gone == 3)
 room = kept
 run(300)
+-- One picture of the game that takes long (a slow disk, a cold start) is not a forgotten trip: whenever
+-- it comes, he arrives, there and back.
+do
+    local function stop(seconds) now, time = now + seconds * 1000, time + seconds end
+    local function unknown() for _ = 1, 130 do now, time = now + 20, time + 0.02 curtain.tick(now) end end
+    for _, when in ipairs({"making", "moved", "settling"}) do
+        run(300)
+        built, settled = false, when ~= "settling"
+        local missed = gone
+        eat()
+        run(120)
+        assert(held())
+        if when == "making" then stop(5) run(3) assert(held(), "still behind the screen") end
+        if when ~= "making" then floor = function(from) return from.X < 1000000 or when == "settling" end end
+        built = true
+        run(30)
+        if when ~= "making" then
+            assert(held() and brno.here(), when)
+            stop(5)
+            run(3)
+            assert(held() and brno.here(), "still behind the screen: " .. when)
+        end
+        floor, settled = function() return true end, true
+        wait(2000)
+        assert(free() and brno.here() and here.X == 3000200 and gone == missed, "he has come: " .. when)
+        here, eyes = {X = 3000100, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+        -- The way back, with the long picture once before and once after he is moved.
+        eat()
+        while not curtain.up() do run() end
+        stop(5)
+        run(2)
+        assert(held())
+        floor = function(from) return from.X > 1000000 end
+        run(30)
+        assert(here.X < 1000000 and held())
+        stop(5)
+        run(3)
+        assert(held())
+        floor = function() return true end
+        wait(3000)
+        assert(free() and not brno.here() and here.X < 1000000, "he is back: " .. when)
+        eyes = {x = 0, y = 0, z = 100}
+        gone = missed
+    end
+    -- He stands in Prague already and the square is gone, then the game stops for longer than any limit:
+    -- there is no way back to Brno any more, so he simply stays.
+    run(300)
+    settled = true
+    eat()
+    built = true
+    wait(5000)
+    here, eyes = {X = 3000100, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+    eat()
+    while brno.here() do run() end
+    local arrival = seat_of.arrival
+    seat_of.arrival = nil
+    assert(brno.waiting() and held())
+    stop(70)
+    wait(3000)
+    seat_of.arrival = arrival
+    assert(free() and not brno.here() and here.X < 1000000, "he stays in Prague")
+    eyes = {x = 0, y = 0, z = 100}
+    -- Until the last piece of the square is there he sees the screen and stands in Prague, with whatever stops.
+    run(300)
+    built, settled = false, true
+    eat()
+    while not held() do run() end
+    local steps = 0
+    made = function() return steps end
+    for piece = 1, 40 do
+        steps = piece
+        if piece % 10 == 0 then stop(3) end
+        for _ = 1, 50 do run() assert(held() and not brno.here() and not inside and here.X < 1000000, "piece " .. piece) end
+    end
+    -- The making breaks right after a long picture: the screen goes and he is in Prague.
+    stop(5)
+    broken = true
+    local missed = gone
+    run(3)
+    assert(free() and not brno.here() and not inside and here.X < 1000000 and gone == missed + 1, "nobody comes to half a square")
+    broken, made = false, nil
+    -- When the screen is really lost, the trip ends at once and not after a minute, on a floor and seeing.
+    run(300)
+    eat()
+    run(120)
+    assert(held())
+    unknown()
+    assert(not curtain.up() and not frozen and blind == 0)
+    assert(wait(200) and free() and not brno.here() and here.X < 1000000, "never left")
+    -- Moved already, but without a floor there: back to where he came from.
+    run(300)
+    floor = function(from) return from.X < 1000000 end
+    eat()
+    built = true
+    run(120)
+    assert(held() and brno.here())
+    unknown()
+    wait(200)
+    assert(free() and not brno.here() and not inside and here.X < 1000000, "back on the floor he left")
+    floor = function() return true end
+    -- He stands there and only the last quiet pictures are missing: he stays, and sees.
+    run(300)
+    built, settled = false, false
+    eat()
+    built = true
+    run(120)
+    assert(held() and brno.here())
+    unknown()
+    wait(200)
+    assert(free() and brno.here() and here.X == 3000200, "there")
+    settled = true
+    -- The same on the way back without a floor in Prague: he stays in Brno.
+    here, eyes = {X = 3000100, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+    floor = function(from) return from.X > 1000000 end
+    eat()
+    run(120)
+    assert(held() and here.X < 1000000)
+    unknown()
+    wait(200)
+    assert(free() and brno.here() and here.X == 3000200, "he stays in Brno")
+    floor = function() return true end
+    -- With few pictures a second it does not hold him much longer either.
+    here = {X = 3000100, Y = -3000000, Z = 10084}
+    eat()
+    while not curtain.up() do run() end
+    local pictures = 0
+    while curtain.up() do now, time, pictures = now + 200, time + 0.2, pictures + 1 curtain.tick(now) end
+    assert(pictures >= 10 and pictures <= 25, "let go after " .. pictures)
+    wait(3000)
+    if brno.here() then here = {X = 3000100, Y = -3000000, Z = 10084} eat() wait(5000) end
+    assert(free() and not brno.here())
+    eyes, built, gone = {x = 100, y = 0, z = 150}, false, 3
+    run(300)
+end
 -- Another map in the middle of it, this time without the picture: rather nothing than a grey grid.
 missing, unreadable = "BIS_81", true
 eat()
@@ -725,6 +883,31 @@ do
     told = {}
     run(200)
     assert(held() and forager.late())
+    told, built = nil, true
+    wait(5000)
+    assert(brno.here() and free())
+    -- The game itself stood still, in Brno even for longer than the reserve, and the first messages after it are
+    -- old: that is no end of the SDK. So he stays there, and the way there and back goes on.
+    local function stand(seconds) now, time, told = now + seconds * 1000, time + seconds, {} run(3) assert(forager.late()) end
+    here, eyes = {X = 3005000, Y = -3000000, Z = 10084}, {x = 3000100, y = -3000000, z = 10150}
+    run(300)
+    stand(60)
+    assert(brno.here() and not brno.waiting() and free() and inside, "he stays")
+    told = nil
+    run(100)
+    assert(brno.here() and free() and not forager.late())
+    here = {X = 3000100, Y = -3000000, Z = 10084}
+    take()
+    while not curtain.up() do run() end
+    stand(25)
+    told = nil
+    wait(5000)
+    assert(not brno.here() and free() and here.X < 1000000, "back in Prague")
+    eyes = {x = 0, y = 0, z = 100}
+    take()
+    while not curtain.up() do run() end
+    stand(25)
+    assert(held() and not brno.here())
     told, built = nil, true
     wait(5000)
     assert(brno.here() and free())

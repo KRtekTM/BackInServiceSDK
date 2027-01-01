@@ -24,8 +24,10 @@ from .sounds import recording
 
 LIGHTS, GRAFFITI = "tunnel_lights", "graffiti"
 # Two messages of one player closer than this: the later one is thrown away.
-# The game itself makes the player wait a little longer.
+# The game itself makes the player wait a little longer. It counts when they were said, because after
+# a dropout those that have waited come together; so many of them pass at once and no more.
 SEND_GAP_S = 2.0
+SEND_BURST = 5
 REQUEST_S = 600.0
 SENT = 5
 HANDSET_DIR = Path(__file__).with_name("static") / "handset"
@@ -88,6 +90,26 @@ MESSAGES = {name: message_text(name, SOURCE) for name in _NAMES}
 ANSWERS = {order: message_text(f"answer_{order}", SOURCE) for order in ORDERS}
 REFUSAL = message_text("answer_no", SOURCE)
 DISPATCHER = worded("radio.dispatcher", SOURCE)
+# What the player at the desk of the dispatcher's hall can say, to one driver or to everybody.
+HALL_MARKS = frozenset(("wait", "signals", "station", "detail", "understood", "all_where", "all_stay", "all_delay", "all_resumed", "all_thanks"))
+CONTROL = worded("radio.desk", SOURCE)  # a player at the desk of the dispatcher's hall
+
+
+def hall_values(message: dict[str, Any]) -> dict[str, Any] | None:
+    """The mark of a prepared message of the dispatcher and whom it is for; ``None`` for his own words."""
+    mark, who, train = message.get("hall"), clean_text(message.get("who"), 64), message.get("train")
+    if not isinstance(mark, str) or mark not in HALL_MARKS:
+        return None
+    if mark.startswith("all_"):
+        return {"hall": mark}
+    if type(train) is int and 0 <= train <= 999:
+        return {"hall": mark, "train": train}
+    return {"hall": mark, "who": who} if who else None
+
+
+def hall_text(said: dict[str, Any], lang: str) -> str:
+    who = worded("game.hall.train", lang, number=f"{said['train']:02d}") if "train" in said else said.get("who", "")
+    return worded(f"game.hall.say.{said['hall']}", lang, who=who)
 
 
 def offers(lit: bool, station: str | None, brno: bool = False) -> list[str]:
@@ -187,6 +209,10 @@ class RadioWatcher:
     @staticmethod
     def _said(item: dict[str, Any]) -> dict[str, Any]:
         """The player reads a prepared message in the language of the game, the room gets it in Czech."""
+        if item.get("desk") is True:
+            # The dispatcher asks himself for nothing.
+            prepared = hall_values(item)
+            return {"text": hall_text(prepared, SOURCE) if prepared else item.get("text"), "desk": True, **(prepared or {})}
         said = {"text": item.get("text"), "preset": item.get("preset")}
         # Scripts of an older version know no marks, only the number of the message.
         mark = mark_of(item, LANGUAGES) if item.get("mark") or type(item.get("preset")) is int else None
@@ -212,12 +238,14 @@ class RadioLog:
         self._last_id = 0
 
     def add(self, message: dict[str, Any], own_id: str | None, wall_ms: int) -> None:
-        mark, name = mark_of(message), clean_text(message.get("name"))
-        text = message_text(mark, SOURCE) if mark else clean_text(message.get("text"))
+        desk = message.get("desk") is True
+        mark, name = None if desk else mark_of(message), clean_text(message.get("name"))
+        prepared = hall_values(message) if desk else None
+        text = message_text(mark, SOURCE) if mark else hall_text(prepared, SOURCE) if prepared else clean_text(message.get("text"))
         if text and name:
             self._last_id = max(self._last_id + 1, wall_ms)
             item = {"id": self._last_id, "name": name, "text": text, "own": message.get("player_id") == own_id,
-                    "mark": mark, "dispatcher": message.get("player_id") == "" and mark is not None and mark.startswith("answer_")}
+                    "mark": mark, "desk": desk, "prepared": prepared, "dispatcher": message.get("player_id") == "" and mark is not None and mark.startswith("answer_")}
             # When it was said by the clock of the room; an older SDK does not tell.
             clock = message.get("game_time_sec")
             if type(clock) in (int, float) and 0 <= clock < 86400:
@@ -229,16 +257,19 @@ class RadioLog:
     def latest(self, brno: bool = False) -> list[dict[str, Any]]:
         """Those of the channel the player is on: Brno and Prague never mix, not even among the older ones."""
         lang = language()
-        return [{**{key: value for key, value in item.items() if key not in ("mark", "dispatcher")},
+        return [{**{key: value for key, value in item.items() if key not in ("mark", "dispatcher", "desk", "prepared")},
                  **({"text": message_text(item["mark"], lang)} if item["mark"] else {}),
-                 **({"name": worded("radio.dispatcher", lang)} if item["dispatcher"] else {})} for item in self._items[brno]]
+                 **({"text": hall_text(item["prepared"], lang)} if item["prepared"] else {}),
+                 **({"name": worded("radio.desk", lang), "dispatcher": True} if item["desk"] else {}),
+                 **({"name": worded("radio.dispatcher", lang), "dispatcher": True} if item["dispatcher"] else {})} for item in self._items[brno]]
 
 
 class RadioDesk:
     """The radio of one room. The relay calls it under its lock."""
 
     def __init__(self) -> None:
-        self._sent: dict[str, float] = {}
+        # When a player was last heard, when that was said by their clock, and how many more may come at once.
+        self._sent: dict[str, tuple[float, int | None, float]] = {}
         self._requests: dict[str, tuple[str, float]] = {}
         self._orders: deque[dict[str, Any]] = deque()
         self._asks: list[dict[str, Any]] = []
@@ -254,9 +285,8 @@ class RadioDesk:
         # What the mark says counts, whatever sentence came with it.
         text = message_text(mark, SOURCE) if mark else clean_text(message.get("text"))
         order = mark if mark in ORDERS and not brno else None
-        if not text or not (chat or order and actions) or now - self._sent.get(player_id, -SEND_GAP_S) < SEND_GAP_S:
+        if not text or not (chat or order and actions) or not self._takes(player_id, message, now):
             return None
-        self._sent[player_id] = now
         if order and actions:
             self._answer(order, name, now + _spoken_s(mark))
         elif order:
@@ -270,6 +300,33 @@ class RadioDesk:
             # Another version of the SDK words it differently: only the launcher shows it.
             self._requests[REQUESTS[preset]] = (name, now)
         return {"player_id": player_id, "name": name, "text": text, **({"mark": mark} if mark else {})}
+
+    def call(self, player_id: str, message: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What the player at the desk of the dispatcher's hall says to everybody, or nothing.
+
+        The room hears the control centre, not him, and whatever he says is no request.
+        """
+        prepared = hall_values(message)
+        # What the mark says counts, whatever sentence came with it.
+        text = hall_text(prepared, SOURCE) if prepared else clean_text(message.get("text"))
+        if not text or not self._takes(player_id, message, now):
+            return None
+        return {"player_id": player_id, "name": CONTROL, "text": text, "desk": True, **(prepared or {})}
+
+    def _takes(self, player_id: str, message: dict[str, Any], now: float) -> bool:
+        """Whether it is not too soon after the last one."""
+        said = message.get("said_ms")
+        said = said if type(said) is int and 0 <= said < 2**53 else None
+        if player_id in self._sent:
+            at, before, more = self._sent[player_id]
+            more = min(SEND_BURST, more + (now - at) / SEND_GAP_S) if SEND_GAP_S else SEND_BURST
+            later = said is not None and before is not None and said > before  # a clock that went back tells nothing
+            if more < 1 or (said - before if later else (now - at) * 1000) < SEND_GAP_S * 1000:
+                return False
+        else:
+            more = SEND_BURST
+        self._sent[player_id] = now, said, more - 1
+        return True
 
     def _answer(self, order: str, name: str, after: float, yes: bool = True) -> None:
         # The same thing asked for twice is done once.

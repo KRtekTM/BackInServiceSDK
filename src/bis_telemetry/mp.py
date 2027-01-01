@@ -35,9 +35,12 @@ from .graffiti_room import GraffitiFiles, GraffitiWall, received as received_gra
 from .brno_note import Panel, note as brno_note, received as received_note
 from .brno_organ import PLAYER, Organ, aged as aged_organ, organ as brno_organ, received as received_organ
 from .brno_radio import Receiver, beside as beside_radio
+from .street import street
+from .portal import PER_SECOND as PORTAL_FPS, PortalDesk, PortalPost, enabled as portal_enabled, portal as portal_for_game
 from .tv_room import TILES as TV_TILES, Televisions, game as tv_game
 from .i18n import hear, language, text as worded
 from .ipc import RemotePipeServer
+from .dispatch_room import Desk as DispatcherDesk, hall as dispatch_hall, orders as dispatcher_orders
 from .fireworks import Launches, assets as firework_assets, is_recent
 from .mushroom import RoomTime, Transformation, pictures as mushroom_pictures, voices
 from .nickname import same_player_name
@@ -57,6 +60,7 @@ from .wire import WIRE_VERSION, StatePacker, expand_state, with_map_coordinates
 PEER_STALE_S = 3.0
 # The locked tile in the level selection of the game, see ghost_places.lua.
 MENU_TILE = STATIC_DIR / "menu" / "dispecink.png"
+LOCKED_TILE = STATIC_DIR / "menu" / "dispecink-zamceny.png"
 MEET_S = 1.0
 MAX_LINE_BYTES = 1_000_000
 # The session samples the game at 50 Hz and sends the newest sample at 30 Hz.
@@ -76,6 +80,7 @@ MP_VISIBLE_INTERVAL_S = 0.095
 MP_FAR_INTERVAL_S = 0.33
 # The main menu runs a map of its own; it is never the world of the room.
 MENU_WORLDS = {"StartMenu"}
+DESK_AGAIN_S = 2.0  # the dispatcher sits and the room says that nobody does
 MP_GHOST_INTERVAL_S = 1 / 60
 MP_WORLD_INTERVAL_S = 0.15
 PAINT_INTERVAL_S = 0.12
@@ -91,6 +96,9 @@ ROUTE_KEEP_S = 10.0
 STOP_ASPECTS = (5, 6)
 WARNING_ASPECT = 4
 MAX_RELAY_OUTBOUND_BYTES = 4_000_000
+# A picture for the mushroom waits until the positions of the players are through, see portal.py.
+PORTAL_BEHIND_BYTES = 60_000
+PORTAL_TAKE_S = 3.0
 DEMO_OFFSET_CM = 4500.0
 DEMO_ECS_CLASS = "BP_Train_Master_TM_NewOVRDRW_V2_C"
 DEMO_ECS_CAR_COUNT = 3
@@ -657,6 +665,8 @@ def player_record(
     wagon_count = train.get("wagon_count")
     if wagon_count is None and consist:
         wagon_count = len(consist)
+    numbered = [car for car in consist if isinstance(car, dict) and car.get("vehicle_number")]
+    front = next((car for car in numbered if car.get("possessed") is True), numbered[0] if numbered else {})
     return {
         "player_id": player_id,
         "name": name or _as_str(payload.get("name")) or player_id[:8],
@@ -673,6 +683,7 @@ def player_record(
         "consist_count": len(consist) if consist else wagon_count,
         "train": {
             "evc": train.get("evc"),
+            "vehicle_number": front.get("vehicle_number"),
             "class_name": train.get("class_name"),
             "speed": train.get("speed"),
             "destination": train.get("destination"),
@@ -920,6 +931,8 @@ class GhostFeed:
         routes: dict[str, str] | None = None,
         gone: dict[str, dict[str, Any]] | None = None,
         gone_own: dict[str, Any] | None = None,
+        portal: dict[str, Any] | None = None,
+        dispatcher: dict[str, Any] | None = None,
     ) -> None:
         names = {str(peer.get("player_id")): str(peer.get("name") or "") for peer in peers}
         files = self._graffiti
@@ -952,6 +965,8 @@ class GhostFeed:
             rooms,
             routes,
             vanish,
+            portal,
+            dispatcher,
         )
         now = time.monotonic()
         if signature == self._last_signature and now < self._next_heartbeat:
@@ -1008,10 +1023,17 @@ class GhostFeed:
         # The game then takes its loading screen away by itself, see ghost_veil.lua.
         if os.environ.get("BIS_NACITANI") == "0":
             payload["loading"] = False
-        if MENU_TILE.is_file():
-            payload["menu_tile"] = for_game(MENU_TILE)
         if card := postcard():
             payload["postcard"] = card
+        if way_up := street():
+            payload["street"] = way_up
+        if portal:
+            payload["portal"] = portal
+        if hall := dispatch_hall():
+            payload["dispatch"] = {**hall, "desk": dispatcher} if dispatcher else hall
+        tile = MENU_TILE if hall else LOCKED_TILE
+        if tile.is_file():
+            payload["menu_tile"] = for_game(tile)
         if tv:
             payload["tv"] = tv
         if station:
@@ -1105,6 +1127,7 @@ class StatusFeed:
                     tv=relay.tv(),
                     note=relay.note(),
                     organ=relay.organ(),
+                    dispatcher=relay.dispatcher(),
                 )
             else:
                 rooms = self._rooms()
@@ -1233,8 +1256,10 @@ class RoomCore:
         self._state_no = 0
         self._wall = GraffitiWall()
         self._tv = Televisions()
+        self._hall = DispatcherDesk()
         self._note = Panel()
         self._organ = Organ()
+        self._portal = PortalDesk()
 
     def _open_locked(self, client: Any, address: str | None) -> dict[str, Any]:
         """A new connection; who is behind it only the ``hello`` tells."""
@@ -1255,6 +1280,8 @@ class RoomCore:
         self._dispatch_locked(now)
         self._watch_trains_locked(now)
         self._lend_routes_locked(now)
+        if self._hall.tick(self._present_locked(), now, self._silent_locked()):
+            self._broadcast_locked(self._hall_locked())
         for notice in self._board.due(now, {str(info["player_id"]): info["name"]
                                             for info in self._clients.values() if info.get("player_id")}):
             self._announce_locked(notice)
@@ -1480,6 +1507,15 @@ class RoomCore:
     def _present_locked(self) -> set[str]:
         return {other["player_id"] for other in self._clients.values() if other.get("player_id") and not other.get("refused")}
 
+    def _silent_locked(self) -> dict[str, float]:
+        """For how long nothing has come from each player, not even that he is there."""
+        found: dict[str, float] = {}
+        for info in self._clients.values():
+            if info.get("player_id") and not info.get("refused"):
+                silent = max(0.0, time.time() - info["seen"])
+                found[info["player_id"]] = min(silent, found.get(info["player_id"], silent))
+        return found
+
     def _alone_locked(self) -> bool:
         return len({other["player_id"] for other in self._clients.values() if other.get("player_id")}) == 1
 
@@ -1522,6 +1558,24 @@ class RoomCore:
         with self._lock:
             return aged_organ(self._organ.state, time.monotonic())
 
+    def dispatcher(self) -> dict[str, Any] | None:
+        """Who sits at the desk of the dispatcher's hall and what he has ordered."""
+        with self._lock:
+            return self._hall.state()
+
+    def _hall_locked(self) -> dict[str, Any]:
+        return {"schema": MP_SCHEMA, "type": "dispatcher", "desk": self._hall.state()}
+
+    def _handle_dispatcher_locked(self, client: Any, info: dict[str, Any], message: dict[str, Any]) -> None:
+        player_id = info.get("player_id")
+        if not player_id:
+            return
+        if self._hall.hear(player_id, info["name"] or "", message.get("orders")):
+            self._broadcast_locked(self._hall_locked())
+        elif message.get("orders") is not None and self._hall.dispatcher != player_id:
+            # Somebody else was faster: this player's game gets up again.
+            self._send_locked(client, self._hall_locked())
+
     def _tell_organ_locked(self) -> None:
         self._broadcast_locked({"schema": MP_SCHEMA, "type": "organ", "organ": aged_organ(self._organ.state, time.monotonic())})
 
@@ -1537,6 +1591,17 @@ class RoomCore:
         elif told["tv"]:
             # Somebody else was faster: their game returns to this player's screen.
             self._send_locked(client, told)
+
+    def _handle_portal_picture_locked(self, info: dict[str, Any], message: dict[str, Any]) -> None:
+        shown = info.get("player_id") and self._portal.picture(info["player_id"], message.get("picture"), time.monotonic())
+        if not shown:
+            return
+        payload = {"schema": MP_SCHEMA, "type": "portal_picture", "side": shown[0], "picture": message["picture"]}
+        data = encode_message(payload)
+        for client, other in self._clients.items():
+            # Whoever is behind gets no more of them; the picture just stands for a moment.
+            if other.get("player_id") in shown[1] and not other.get("refused") and other["outbound_bytes"] < PORTAL_BEHIND_BYTES:
+                self._send_encoded_locked(client, payload, data)
 
     def _tell_station_locked(self, player_ids: Collection[str]) -> None:
         """Who makes the people in the station, and all the people there."""
@@ -1713,6 +1778,7 @@ class RoomCore:
                     "wire": WIRE_VERSION,
                     "routes": self._desk.shown(),
                     "vanished": self._trains.vanished,
+                    "dispatcher": self._hall.state(),
                 }
                 if visitor.host:
                     welcome["blocked"] = self._rules.blocks.shown()
@@ -1737,8 +1803,11 @@ class RoomCore:
             if kind == "radio":
                 if info.get("player_id"):
                     brno = self._said_in_brno(info, message)
-                    said = self._radio.say(info["player_id"], info["name"], message, time.monotonic(), self.radio_chat,
-                                           self.radio_actions or self.radio_chat and info is self._admin_locked(), brno)
+                    if message.get("desk") is True and self._hall.dispatcher == info["player_id"] and not brno:
+                        said = self._radio.call(info["player_id"], message, time.monotonic()) if self.radio_chat else None
+                    else:
+                        said = self._radio.say(info["player_id"], info["name"], message, time.monotonic(), self.radio_chat,
+                                               self.radio_actions or self.radio_chat and info is self._admin_locked(), brno)
                     if said:
                         # To the sender too: that is how the driver knows it went out.
                         self._broadcast_radio_locked(said, brno)
@@ -1757,6 +1826,9 @@ class RoomCore:
             if kind == "tv":
                 self._handle_tv_locked(client, info, message)
                 return
+            if kind == "dispatcher":
+                self._handle_dispatcher_locked(client, info, message)
+                return
             if kind == "note":
                 if info.get("player_id") and self._note.write(info["player_id"], info["name"], message.get("note"), time.monotonic(), self.radio_chat):
                     self._broadcast_locked({"schema": MP_SCHEMA, "type": "note", "note": self._note.state})
@@ -1766,6 +1838,17 @@ class RoomCore:
                         info["player_id"], message.get("organ"), time.monotonic(),
                         self._player_states_locked()):
                     self._tell_organ_locked()
+                return
+            if kind == "portal":
+                if info.get("player_id"):
+                    take = self._portal.stand(info["player_id"], message.get("side"), time.monotonic())
+                    self._send_locked(client, {"schema": MP_SCHEMA, "type": "portal", "take": take > 0, "fps": take, "live": self._portal.live(info["player_id"], time.monotonic())})
+                    # Pictures may be far apart, so who has just come gets the last one.
+                    if last := self._portal.last(info["player_id"], time.monotonic()):
+                        self._send_locked(client, {"schema": MP_SCHEMA, "type": "portal_picture", "side": last[0], "picture": last[1]})
+                return
+            if kind == "portal_picture":
+                self._handle_portal_picture_locked(info, message)
                 return
             if kind == "crowd":
                 self._handle_crowd_locked(info, message)
@@ -2183,6 +2266,7 @@ class RoomCore:
                     # That they were sent away has been told already.
                     self._announce_locked(None if info.get("sent_away") else left)
                     self._radio.left(player_id)
+                    self._portal.leave(player_id)
                     if self._organ.leave(player_id, time.monotonic()):
                         self._tell_organ_locked()
                     self._tell_station_locked(self._crowds.leave(player_id))
@@ -2397,6 +2481,7 @@ class MpClient:
         self._graffiti: list[dict[str, Any]] = []
         self._room_time = RoomTime()
         self._tv = Televisions()
+        self._hall = DispatcherDesk()
         self._note: dict[str, Any] | None = None
         self._organ: dict[str, Any] | None = None
         # Who may set a route where; ``None`` when the room does not decide it (an older SDK).
@@ -2415,6 +2500,10 @@ class MpClient:
         self.game_ended = False
         self._crowds = CrowdView()
         self._pending_crowd: dict[str, Any] | None = None
+        self._pending_picture: dict[str, Any] | None = None
+        self._portal_take = (0.0, 0.0)  # until when, how many a second
+        self._portal_live = 0.0  # until when somebody stands at the other mushroom
+        self._portal_picture: tuple[int, Any] = (0, None)
         self.connected = False
         self.last_error: str | None = None
         # Why the relay does not want this client; it does not try again then.
@@ -2649,6 +2738,15 @@ class MpClient:
         with self._lock:
             return self._tv.feed(time.monotonic())
 
+    def publish_dispatcher(self, orders: dict[str, Any] | None) -> None:
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "dispatcher", "orders": orders})
+
+    def dispatcher(self) -> dict[str, Any] | None:
+        with self._lock:
+            return self._hall.state()
+
     def publish_note(self, note: dict[str, Any]) -> None:
         if self.connected:
             with self._state_lock:
@@ -2666,6 +2764,33 @@ class MpClient:
     def organ(self) -> dict[str, Any] | None:
         with self._lock:
             return aged_organ(self._organ, time.monotonic())
+
+    def publish_portal(self, side: str | None) -> None:
+        """Said again and again by whoever stands at a mushroom of the portal, see portal.py."""
+        if self.connected:
+            with self._state_lock:
+                self._pending_notices.append({"schema": MP_SCHEMA, "type": "portal", "side": side})
+
+    def publish_portal_picture(self, picture: list[str]) -> None:
+        if self.connected:
+            with self._state_lock:
+                self._pending_picture = {"schema": MP_SCHEMA, "type": "portal_picture", "picture": picture}
+
+    def portal_camera(self) -> float:
+        """How many pictures a second the room wants from this game, mostly none."""
+        with self._lock:
+            until, fps = self._portal_take
+        return fps if self.connected and time.monotonic() < until else 0.0
+
+    def portal_live(self) -> bool:
+        """Whether somebody stands at the other mushroom."""
+        with self._lock:
+            return self.connected and time.monotonic() < self._portal_live
+
+    def portal_picture(self) -> tuple[int, Any]:
+        """The newest picture from the other side and its number."""
+        with self._lock:
+            return self._portal_picture
 
     def publish_crowd(self, world_id: str | None, told: dict[str, Any], people: list[Any]) -> None:
         """The people of this game in the station of its player; only the newest list matters."""
@@ -2745,8 +2870,10 @@ class MpClient:
                 state, self._pending_signals = self._pending_signals, None
             elif self._pending_crowd is not None:
                 state, self._pending_crowd = self._pending_crowd, None
+            elif self._pending_notices:
+                state = self._pending_notices.popleft()
             else:
-                state = self._pending_notices.popleft() if self._pending_notices else None
+                state, self._pending_picture = self._pending_picture, None
             return state
 
     def _loop(self) -> None:
@@ -2911,6 +3038,7 @@ class MpClient:
                 self._pending_gates = None
                 self._pending_signals = None
                 self._pending_crowd = None
+                self._pending_picture = None
                 self._pending_notices.clear()
                 # Force a full keyframe after reconnect so receivers can
                 # rebuild the consist shape for this peer.
@@ -2960,6 +3088,7 @@ class MpClient:
                     self._last_queued_ms = 0.0
                 self._graffiti = received_graffiti(message.get("graffiti"))
                 self._tv.show_all(message.get("tvs"), time.monotonic())
+                self._hall.show(message.get("dispatcher"))
                 self._route_owners = route_owners(message.get("routes"))
                 self._hear_vanished_locked(message.get("vanished"))
                 self._note = received_note(message.get("note"))
@@ -2986,6 +3115,8 @@ class MpClient:
                 self._graffiti = kept + received_graffiti(message.get("add"))
             elif kind == "tv":
                 self._tv.show(message.get("tv"), time.monotonic())
+            elif kind == "dispatcher":
+                self._hall.show(message.get("desk"))
             elif kind == "note":
                 self._note = received_note(message.get("note")) or self._note
             elif kind == "organ":
@@ -3000,6 +3131,13 @@ class MpClient:
                 self._notices.add(message, time.monotonic(), now_ms())
             elif kind == "radio":
                 self._radio.add(message, self.player_id, now_ms())
+            elif kind == "portal":
+                fps = message.get("fps")
+                fps = min(PORTAL_FPS, max(0.1, fps)) if type(fps) in (int, float) else PORTAL_FPS
+                self._portal_take = (time.monotonic() + PORTAL_TAKE_S if message.get("take") is True else 0.0, fps)
+                self._portal_live = time.monotonic() + PORTAL_TAKE_S if message.get("live") is True else 0.0
+            elif kind == "portal_picture":
+                self._portal_picture = (self._portal_picture[0] + 1, message.get("picture"))
             elif kind == "blocks":
                 self._show_blocked_locked(message.get("blocked"))
             elif kind == "radio_ask":
@@ -3149,6 +3287,8 @@ class MpSession:
         self._scrub_sent_at = 0.0
         self._washed_sent_at: dict[Any, float] = {}
         self._sent_tv: dict[str, Any] | None = None
+        self._sent_desk: dict[str, Any] | None = None
+        self._desk_sent_at = 0.0
         self._sent_note = 0
         self._sent_organ: dict[str, Any] | None = None
         self._ended, self._ended_at = False, 0.0
@@ -3160,6 +3300,7 @@ class MpSession:
         self._transformation = Transformation()
         self._launches = Launches()
         self._salina = Receiver()
+        self._portal = PortalPost(self._where, self._client) if self._client and portal_enabled() else None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._loop, daemon=True)
         self._ghost_thread = threading.Thread(target=self._publish_ghosts, daemon=True)
@@ -3170,9 +3311,18 @@ class MpSession:
         self._ghost_feed.start()
         self._thread.start()
         self._ghost_thread.start()
+        if self._portal:
+            self._portal.start()
+
+    def _where(self) -> tuple[float | None, float | None]:
+        with self._lock:
+            avatar = self._snapshot.player_avatar
+        return (avatar.position.x, avatar.position.y) if self._snapshot.connected and avatar.mode == "onfoot" else (None, None)
 
     def stop(self) -> None:
         self._stop.set()
+        if self._portal:
+            self._portal.stop()
         if self._client:
             self._client.stop()
         if self._ghost_thread.is_alive():
@@ -3268,6 +3418,7 @@ class MpSession:
                 tv=self._client.tv() if self._client else None,
                 note=self._client.note() if self._client else None,
                 organ=self._client.organ() if self._client else None,
+                dispatcher=self._client.dispatcher() if self._client else None,
                 radio=self._salina.update(listens, self._room_ms()),
                 own_name=self.name,
                 clock_offset_ms=self._client.clock_offset_ms() if self._client else 0,
@@ -3277,6 +3428,7 @@ class MpSession:
                 routes=self._client.route_owners() if self._client else None,
                 gone=gone,
                 gone_own=gone_own,
+                portal=portal_for_game(self._portal),
             )
             self._stop.wait(max(0, MP_GHOST_INTERVAL_S - (time.monotonic() - started)))
 
@@ -3441,6 +3593,14 @@ class MpSession:
             self._sent_crowd, self._crowd_sent_at = told, now
             client.publish_crowd(*told)
 
+    def _publish_dispatcher(self, client: MpClient, wanted: dict[str, Any] | None, now: float) -> None:
+        """Every change of the desk, and all of it again when the room does not know about him."""
+        room = client.dispatcher()
+        lost = wanted is not None and room is None
+        if wanted != self._sent_desk or lost and now - self._desk_sent_at >= DESK_AGAIN_S:
+            self._sent_desk, self._desk_sent_at = wanted, now
+            client.publish_dispatcher(wanted)
+
     def _publish_world(self, snapshot: TelemetrySnapshot, now: float) -> None:
         client = self._client
         if client is None or not client.connected or not snapshot.connected:
@@ -3467,6 +3627,7 @@ class MpSession:
         if played and snapshot.world_id and played != self._sent_tv:
             self._sent_tv = played
             client.publish_tv(snapshot.world_id, played)
+        self._publish_dispatcher(client, dispatcher_orders(snapshot.dispatch), now)
         written = brno_note(snapshot.brno_note)
         if written and written["id"] != self._sent_note:
             # The game repeats it for a while, so that none is missed.

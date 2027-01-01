@@ -144,6 +144,20 @@ def test_the_train_of_somebody_gone_vanishes_ten_seconds_after_the_dropout(net, 
     assert 9 < net.clock.now - start < (13 if who == "administrator" else 11.5)
 
 
+@pytest.mark.parametrize("who", ["administrator", "guest"])
+def test_no_train_is_held_longer_than_ten_seconds_after_the_dispatcher_vanished(net, who):
+    a, b, c = crew(net, "Adam", "Bara", "Cyril")
+    gone, stays = (a, b) if who == "administrator" else (c, a)
+    gone.client.publish_dispatcher({"hold": []})
+    net.until(lambda: (stays.client.dispatcher() or {}).get("by") == gone.id)
+    net.run(5)
+    gone.crash()
+    start = net.clock.now
+    net.until(lambda: stays.client.dispatcher() is None, seconds=30)
+    # Without the administrator the others have to agree on a new one first.
+    assert 9 < net.clock.now - start < (13 if who == "administrator" else 11.5)
+
+
 def halves(net, a, b):
     """Two players on their own, each running the same room."""
     net.cut.add(frozenset((a.me, b.me)))
@@ -791,6 +805,26 @@ def test_no_dispatcher_hears_brno(net, speaker, brno):
     assert heard(c, False) if not brno else not heard(c, False)
     if brno:
         assert a.core.radio_requests() == {} and a.client.radio_ask() is None
+
+
+def test_what_was_said_during_a_dropout_comes_whole_and_in_order(net, monkeypatch):
+    """Seen on Steam: of two messages that had waited for the connection only the first one came."""
+    a, b, c = crew(net, "Adam", "Bara", "Cyril")
+    sent, waiting = b.port.send, []
+    monkeypatch.setattr(b.port, "send", lambda *what: waiting.append(what) if what[2] else None)
+    for text in ("první", "druhá", "třetí"):
+        b.client.publish_radio({"text": text})
+        net.run(3)
+    monkeypatch.setattr(b.port, "send", sent)
+    for what in waiting:
+        sent(*what)
+    net.run(1)
+    for player in (a, b, c):
+        assert [item["text"] for item in player.client.radio()] == ["první", "druhá", "třetí"]
+    b.client.publish_radio({"text": "moc"})
+    b.client.publish_radio({"text": "rychle"})
+    net.run(1)
+    assert [item["text"] for item in a.client.radio()][3:] == ["moc"]
 
 
 def test_a_strange_channel_is_prague(net):

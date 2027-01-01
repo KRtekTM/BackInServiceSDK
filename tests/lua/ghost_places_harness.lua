@@ -62,6 +62,7 @@ local function open_menu()
         function image:SetOpacity(value) self.opacity = value end
         local button = object(name, {LevelMetaData = assets[path], Slot = slot, visibility = 0, LevelImage = image, ButtonText = label(row[2]),
             HighlightState = 0, UpBreakoutWidget = row[3] == 0 and above or nil, DownBreakoutWidget = row[3] == 1 and below or nil})
+        function button:IsHovered() return self.hovered == true end
         function button:GetVisibility() return self.visibility end
         function button:SetVisibility(value) self.visibility = value end
         function button:UnhighlightAllAndHighlightSelf()
@@ -102,7 +103,7 @@ end
 local BEFORE = "DA_obrat_dejvicka DA_dejvicka DA_obr_strasnicka DA_skalka DA_KS_NM DA_ZEL1_obr DA_DH DA_BYT"
 local AFTER = "DA_obrat_dejvicka DA_KS_NM DA_ZEL1_obr DA_obr_strasnicka DA_skalka DA_DH - DA_BYT"
 local PICTURE, now = "C:/sdk/dispecink.png", 0
-local function tick(menu, picture) now = now + 250 places.tick(menu, picture, nil, now) end
+local function tick(menu, picture, ready) now = now + 250 places.tick(menu, picture, nil, now, ready) end
 
 -- Without the SDK nothing changes.
 local menu = open_menu()
@@ -175,6 +176,48 @@ as_before(menu)
 menu, readable = open_menu(), false
 tick(menu, PICTURE)
 assert(order(menu) == AFTER and menu.WBP_LevelSelectionButton_3.LevelImage.opacity == 0)
+
+-- With the hall the tile is a tile like any other: it starts the depot, and it is remembered that he
+-- wanted to the hall.
+menu, readable = open_menu(), true
+local before = #labels
+places.watch()
+assert(not places.chosen())
+tick(menu, PICTURE, true)
+hall = menu.WBP_LevelSelectionButton_3
+assert(order(menu) == "DA_obrat_dejvicka DA_KS_NM DA_ZEL1_obr DA_obr_strasnicka DA_skalka DA_DH DA_DH DA_BYT", order(menu))
+assert(hall.visibility == 0 and hall.ButtonText.text == "Dispečink" and hall.ButtonText.opacity ~= 0.6 and #labels == before)
+assert(select(2, reached(menu.WBP_LevelSelectionButton)) == 10 and menu.WBP_LevelSelectionButton_6.RightInteractableWidget == hall)
+hall:UnhighlightAllAndHighlightSelf()
+places.watch()
+assert(places.chosen(), "by the keys")
+menu.WBP_LevelSelectionButton_6.hovered = true
+places.watch()
+assert(not places.chosen(), "the mouse is over the depot")
+menu.WBP_LevelSelectionButton_6.hovered, hall.hovered = false, true
+menu.WBP_LevelSelectionButton_6:UnhighlightAllAndHighlightSelf()
+places.watch()
+assert(places.chosen(), "by the mouse")
+hall.hovered = false
+menu.WBP_LevelSelectionButton_6.HighlightState = 0
+places.watch()
+places.reset()
+places.watch()
+assert(places.chosen(), "the new map does not know what was before it")
+places.forget()
+assert(not places.chosen())
+menu = open_menu()
+tick(menu, PICTURE, true)
+-- The hall is switched off meanwhile.
+tick(menu, PICTURE)
+assert(order(menu) == AFTER and menu.WBP_LevelSelectionButton_3.visibility == 3)
+menu.WBP_LevelSelectionButton_3.hovered = true
+places.watch()
+assert(not places.chosen())
+menu.WBP_LevelSelectionButton_3.hovered = nil
+tick(menu, PICTURE, true)
+for _ = 1, 14 do tick(menu, nil) end
+assert(order(menu) == BEFORE and menu.WBP_LevelSelectionButton_3.LevelImage.Brush.ResourceObject.path == "/Game/DA_dejvicka")
 
 -- A game with other places keeps its own menu.
 menu = open_menu()

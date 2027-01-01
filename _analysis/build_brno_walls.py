@@ -1,6 +1,10 @@
 """Where in Brno the plain decal of a painting is not seen, for brno_wall.lua.
 
     python _analysis/build_brno_walls.py        (needs numpy, takes about two minutes)
+    python _analysis/build_brno_walls.py --near x y cm      after a change in one place only
+
+The places are drawn by chance, so another wall anywhere moves all of them a little. With --near
+only what lies so near to x, y is written anew and the rest of malby.lua stays as it was.
 
 What stops the player are plain walls (kolize.lua), what he sees are the pieces. From every
 place one can stand at, the walls in reach of the marker and the can are tried: what is seen
@@ -288,7 +292,26 @@ def blank(P, N, flags):
     return sorted(kept | border)
 
 
+def beside(line, near):
+    """Whether one line of malby.lua, a place or a triangle, is not near the change."""
+    v = [float(value) for value in line.strip("{},").split(",")]
+    x, y = (sum(v[0::3]) / 3, sum(v[1::3]) / 3) if len(v) == 9 else v[:2]
+    return np.hypot(x - near[0], y - near[1]) > near[2]
+
+
+def kept(text, near):
+    """The three lists of an older malby.lua without what is near the change."""
+    lists = [[]]
+    for line in text.splitlines()[2:]:
+        if line.startswith("{"):
+            lists[-1].append(line.rstrip(","))
+        else:
+            lists.append([])
+    return [[line for line in part if beside(line, near)] for part in lists[:3]]
+
+
 def main():
+    near = [float(value) for value in sys.argv[2:5]] if sys.argv[1:2] == ["--near"] else None
     began = time.time()
     walls = solid()
     places = walk(walls)
@@ -304,7 +327,7 @@ def main():
         jobs = [(folder, P[k::2], N[k::2]) for folder in (SQUARE, SQUARE / "lehce") for k in (0, 1)]
         for n, one in enumerate(pool.map(looked_at, jobs)):
             (full, light)[n // 2][n % 2::2] = one
-    if len(sys.argv) > 1:       # to look at the numbers
+    if len(sys.argv) > 1 and not near:       # to look at the numbers
         np.savez(sys.argv[1], P=P, N=N, full=full, light=light)
     seen_part = np.minimum(full, light)[:, 1:]
     flags = (seen_part[:, 0] < SOMETHING) + 2 * (seen_part[:, 1] < SOMETHING)
@@ -329,9 +352,12 @@ def main():
         if (box & (-(N[near] @ pieces.n[i]) > .3)).any():
             glass.append(np.stack([pieces.a[i], pieces.a[i] + pieces.e1[i], pieces.a[i] + pieces.e2[i]]).round(1).ravel())
 
-    def rows(items):
-        return ",\n".join("{" + ",".join(f"{value:g}" for value in item) + "}" for item in items)
-    (SQUARE / "malby.lua").write_text(f"-- Made by _analysis/build_brno_walls.py from {fingerprint()}.\nreturn {{skla={{\n{rows(glass)}\n}},hloubky={{\n{rows(deep)}\n}},prazdno={{\n{rows(empty)}\n}}}}\n",
+    old = kept((SQUARE / "malby.lua").read_text(encoding="utf-8"), near) if near else [[], [], []]
+    lists = []
+    for before, items in zip(old, (glass, deep, empty)):
+        lines = ["{" + ",".join(f"{value:g}" for value in item) + "}" for item in items]
+        lists.append(",\n".join(before + [line for line in lines if not (near and beside(line, near))]))
+    (SQUARE / "malby.lua").write_text("-- Made by _analysis/build_brno_walls.py from {}.\nreturn {{skla={{\n{}\n}},hloubky={{\n{}\n}},prazdno={{\n{}\n}}}}\n".format(fingerprint(), *lists),
                                       encoding="utf-8", newline="\n")
     print(f"{len(glass)} triangles, {len(deep)} deep, {len(empty)} empty or next to it, {time.time() - began:.0f} s")
 

@@ -10,6 +10,8 @@ local ue = require("ghost_unreal")
 local landing = require("ghost_landing")
 local asset, keep = require("brno_asset"), require("brno_keep")
 local brno = require("ghost_brno")
+local chore = require("brno_chore")
+local arrival, spots = require("brno_arrival"), require("brno_arrival_places")
 local square = {arrival = nil, forager = nil}
 
 local DAY_S = 86400
@@ -19,6 +21,7 @@ local SKY_MS = 500
 local AWAY_CM = 60000
 local CLEAR_MS = 1500
 local here, look, leave_at
+local first                    -- where a player comes who is alone
 local shift, target, day, read_at, ticks_before      -- the clock
 local sky, indoors, sky_at     -- the sky of the game and how it was set in Prague
 local seen, seen_at            -- what lived there at last, and since when nothing was added
@@ -29,11 +32,12 @@ local function forget()
     seen, seen_at = nil, 0
     sky, indoors, sky_at = nil, nil, 0
     life.hurry(false)
-    square.arrival, square.forager = nil, nil
+    square.arrival, square.forager, first = nil, nil, nil
 end
 
 function square.reset()
     life.reset()
+    chore.reset()
     build.reset()
     asset.reset()
     keep.reset()
@@ -65,7 +69,8 @@ function square.prepare(files)
         look = nil
         return
     end
-    square.arrival = there(places.prilet, 5)
+    first = there(places.prilet, 5)
+    square.arrival = first
     local driver = there(places.ridic)
     local r = math.rad(driver.yaw)
     driver.point.x, driver.point.y = driver.point.x - math.cos(r) * 12, driver.point.y - math.sin(r) * 12
@@ -80,6 +85,14 @@ end
 function square.failed() return build.failed ~= nil end
 -- Changes as long as the square is being made, on a slow computer for minutes.
 function square.progress() return build.steps end
+
+-- Everybody in the room has his own place to come to, see brno_arrival.lua.
+function square.choose(payload)
+    if not look or build.done ~= true then return end
+    local list = {first}
+    for index = 2, #spots do list[index] = there({point = spots[index], yaw = spots[index].yaw}, 5) end
+    square.arrival = list[arrival.pick(list, payload)]
+end
 
 -- He may come only when there is really a floor under the place of the arrival.
 function square.ready(context) return look ~= nil and build.done == true and landing.floor(context, square.arrival.point, 300) end
@@ -125,6 +138,7 @@ end
 
 function square.entered()
     here, leave_at = true, nil
+    chore.release()         -- he always comes with empty hands
     build.here = true
     build.prague(false)
     life.hurry(true)
@@ -143,6 +157,8 @@ end
 -- than to Hóstibař.
 function square.left(away)
     here, build.here = false, false
+    chore.release()         -- the bucket stays in Brno, although the square goes away later
+    life.hush()
     build.prague(true)
     dusk(away)
     leave_at = CLEAR_MS

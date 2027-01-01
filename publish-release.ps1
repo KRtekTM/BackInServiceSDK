@@ -179,6 +179,7 @@ $requiredFiles = @(
     "src/bis_telemetry/static/handset/screen_brno.png",
     "src/bis_telemetry/static/spray/shake.wav",
     "src/bis_telemetry/static/menu/dispecink.png",
+    "src/bis_telemetry/static/menu/dispecink-zamceny.png",
     "src/bis_telemetry/static/vlak/tiles.png",
     "src/bis_telemetry/static/vlak/glass.png",
     "src/bis_telemetry/static/vlak/snow.png",
@@ -254,6 +255,7 @@ try {
                     $relative.StartsWith("static/radio/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/depot/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("static/menu/", [System.StringComparison]::OrdinalIgnoreCase) -or
+                    $relative.StartsWith("static/dispatch/", [System.StringComparison]::OrdinalIgnoreCase) -or
                     $relative.StartsWith("fonts/", [System.StringComparison]::OrdinalIgnoreCase)
             }
     )
@@ -262,7 +264,7 @@ try {
             $_.FullName.Substring($packagePrefix.Length).Replace("\", "/")
         }
     )
-    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "permanent_rooms.json", "locales/cs.json", "locales/en.json", "locales/de.json", "locales/ru.json", "locales/uk.json", "static/menu/dispecink.png", "static/trains/81-71.svg", "static/spray/can.png", "static/handset/handset.png", "static/handset/screen.png", "static/spray/hiss.wav", "static/spray/shake.wav", "static/mushroom/mushroom.png", "static/vlak/tiles.png", "static/vlak/glass.png", "static/vlak/snow.png", "static/fireworks/show1.wav", "static/voice/offer1.wav", "static/radio/thanks.wav", "fonts/Knewave-Regular.ttf")) {
+    foreach ($requiredPackagePath in @("__init__.py", "__main__.py", "dashboard.html", "permanent_rooms.json", "locales/cs.json", "locales/en.json", "locales/de.json", "locales/ru.json", "locales/uk.json", "static/menu/dispecink.png", "static/dispatch/hall.bin", "static/trains/81-71.svg", "static/spray/can.png", "static/handset/handset.png", "static/handset/screen.png", "static/spray/hiss.wav", "static/spray/shake.wav", "static/mushroom/mushroom.png", "static/vlak/tiles.png", "static/vlak/glass.png", "static/vlak/snow.png", "static/fireworks/show1.wav", "static/voice/offer1.wav", "static/radio/thanks.wav", "fonts/Knewave-Regular.ttf")) {
         if ($packageRelativePaths -notcontains $requiredPackagePath) {
             throw "Chybí povinný runtime soubor balíčku: $requiredPackagePath"
         }
@@ -322,7 +324,7 @@ try {
     }
 
     $releaseReadme = @'
-# Back in Service komunitní rozšíření a SDK 25714832.0.3.260
+# Back in Service komunitní rozšíření a SDK 25714832.0.4.366
 
 English, Deutsch, Русский, Українська: níže / below / unten / ниже / нижче
 

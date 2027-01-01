@@ -84,8 +84,8 @@ local source = {
 local set = typing.prepare(source, -8.5)
 
 -- The places of the bones follow from their turns alone, as in the engine.
-local function where(keys, seconds)
-    local list, about = typing.pose(set, keys, seconds)
+local function where(keys, seconds, aside)
+    local list, about = typing.pose(set, keys, seconds, aside)
     local turned, placed = {}, {spine_01 = source.spine_01.p}
     for _, item in ipairs(list) do turned[item[1]] = item[2] end
     local function hang(bone, on)
@@ -116,7 +116,7 @@ local function where(keys, seconds)
             laptop[finger .. "_" .. side] = {laptop[three][1] + v[1] / l * long, laptop[three][2] + v[2] / l * long, laptop[three][3] + v[3] / l * long}
         end
     end
-    return laptop, about
+    return laptop, about, turned
 end
 local function near(a, b, within) return M.long(M.sub(a, b)) <= within end
 local function goal(key, up) return {key[1], key[2], key[3] + typing.PAD + up} end
@@ -150,5 +150,32 @@ for _, q in ipairs({{0, 0, 0, 1}, set.desk.q, source.hand_r.q, source.thigh_l.q}
     assert(near(M.turn(q, {1, 0, 0}), {cp * cy, cp * sy, sp}, 1e-3), "forward")
     local cr, sr = math.cos(rad(a.Roll)), math.sin(rad(a.Roll))
     assert(near(M.turn(q, {0, 1, 0}), {sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp}, 1e-3), "right")
+end
+
+-- 4. Asked, he turns the head to who asked: to the side of that person, up from the screen, only as far
+-- as a neck goes. The hands stay where they were and the arms are still long enough.
+do
+    local rest, head = {L = 0, R = 0, V = 0, up = 0}, source.Head.p
+    local seat = {x = head[1], y = head[2], z = head[3]}
+    local function look(q) return M.turn(M.times(q, M.back(source.Head.q)), set.ahead) end
+    for _, place in ipairs({{-60, 90, 20}, {60, -90, 20}, {100, 0, 0}, {20, 95, 30}, {-150, 20, 0}}) do
+        local eye = {x = seat.x + place[1], y = seat.y + place[2], z = seat.z + place[3]}
+        local side, up = typing.toward(seat, eye, -8.5)
+        assert(math.abs(side) <= typing.ASIDE.side and up <= typing.ASIDE.up and up >= -typing.ASIDE.down)
+        local before
+        for step = 0, 20 do
+            local at, about, turned = where(rest, 1, {side = side, up = up, share = step / 20})
+            local way = look(turned.Head)
+            if before then assert(M.long(M.sub(way, before)) < 0.12, "the head jumps") end
+            before = way
+            for _, hand in ipairs({"r", "l"}) do
+                assert(near(at["hand_" .. hand], typing.WRIST[hand], 0.05) and about.short["arm_" .. hand] < 0.01, "the hands lie on the laptop")
+            end
+        end
+        local r = math.rad(-8.5 + side)
+        local wanted = {math.cos(r) * math.cos(math.rad(up)), math.sin(r) * math.cos(math.rad(up)), math.sin(math.rad(up))}
+        assert(near(before, wanted, 0.02), string.format("he looks elsewhere %.2f %.2f %.2f, %.2f %.2f %.2f", before[1], before[2], before[3], table.unpack(wanted)))
+        assert(look(select(3, where(rest, 1)).Head)[3] < -0.35, "without it he looks at the screen")
+    end
 end
 print("BisGhost Brno typing harness passed")

@@ -35,6 +35,7 @@ mushroom.picture = function() return {} end
 local evening, sky, show, easy = require("brno_evening"), require("brno_sky"), require("brno_show"), require("brno_easy")
 -- Every item of the stock knows its model by the number of its parts and vertices only, so stars
 -- are told from smoke by their strength: by night smoke is never this bright.
+local STOCK = {full = 915, light = 800}
 local BRIGHT = 0.5
 local function seen()
     local count, light = 0, 0
@@ -85,7 +86,7 @@ for _, light in ipairs({false, true}) do
     end
     assert(evening.state():find("stock true"), "not ready in five minutes")
     local all, whole = #stock, spent - before
-    assert(#stock == 743, #stock)
+    assert(#stock == (light and STOCK.light or STOCK.full), #stock)
     -- The whole show, second by second.
     FRAME_MS = 200
     local usual = watch(starts, starts + show.LENGTH_S)

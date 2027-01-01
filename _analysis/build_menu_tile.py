@@ -1,6 +1,7 @@
-"""Makes the locked tile of the dispatcher's hall for the level selection of the game.
+"""Makes both tiles of the dispatcher's hall for the level selection of the game: the one in colour,
+and the locked one for an SDK without the hall.
 
-usage: python _analysis/build_menu_tile.py <gray picture 1280x710> ; needs ffmpeg
+usage: python _analysis/build_menu_tile.py <gray picture 1280x710> <the same in colour> ; needs ffmpeg
 
 The game stretches a picture over the whole tile, and the strip with the name covers its
 lower part. So the picture has that part black. The padlock is drawn here; the words under
@@ -12,7 +13,7 @@ from pathlib import Path
 
 WIDTH, HEIGHT, SEEN = 544, 364, 304   # twice the size of the tile on a 1080p screen
 DIM, LOCK = 0.5, 235
-OUT = Path(__file__).parents[1] / "src/bis_telemetry/static/menu/dispecink.png"
+OUT = Path(__file__).parents[1] / "src/bis_telemetry/static/menu"
 
 
 def in_lock(x: float, y: float) -> bool:
@@ -38,9 +39,11 @@ def main() -> None:
             part = sum(in_lock(x + a, y + b) for a in steps for b in steps) / 16
             if part:
                 pixels[y * WIDTH + x] = round(pixels[y * WIDTH + x] * (1 - part) + LOCK * part)
-    OUT.parent.mkdir(exist_ok=True)
+    OUT.mkdir(exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{WIDTH}x{HEIGHT}", "-i", "-",
-                    "-pix_fmt", "rgb24", "-frames:v", "1", str(OUT)], input=bytes(pixels), check=True)
+                    "-pix_fmt", "rgb24", "-frames:v", "1", str(OUT / "dispecink-zamceny.png")], input=bytes(pixels), check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", sys.argv[2], "-vf",
+                    f"scale={WIDTH}:{SEEN}:flags=area,pad={WIDTH}:{HEIGHT}:0:0:black,format=rgb24", "-frames:v", "1", str(OUT / "dispecink.png")], check=True)
 
 
 if __name__ == "__main__":

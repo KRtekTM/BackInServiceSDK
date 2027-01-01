@@ -4,6 +4,7 @@ local ue = require("ghost_unreal")
 local lang = require("ghost_lang")
 local data = require("ghost_map_data")
 local place = require("brno_place")
+local where = require("ghost_map_place")
 local trains = {}
 
 -- Everything that moves on the map: trains of this game, the trains of the other
@@ -37,6 +38,8 @@ end
 -- it is where it belongs, 185 km away to the south-east, and nothing is drawn there.
 local BRNO_CM, BRNO_X, BRNO_Y = 150000, 129560, 82100
 function trains.place(point)
+    local x, y = where.street(point)
+    if x then return x, y end
     local t, o = data.transform, place.origin
     local dx, dy = point.x - o.x, point.y - o.y
     if dx * dx + dy * dy < BRNO_CM * BRNO_CM then
@@ -195,7 +198,9 @@ function trains.collect(world, context, ghosts, now)
     driven = ue.valid(driven) and ue.key(driven) or nil
     local loco = own.loco(context)
     local mine = loco and ue.key(loco)
-    local at = pawn and motion.point(ue.result(pawn, "K2_GetActorLocation"))
+    -- The driver is the train itself, and its actor stays where the game made it; only the body goes.
+    local cab = driven and own.pose(pawn)
+    local at = cab and cab.point or pawn and motion.point(ue.result(pawn, "K2_GetActorLocation"))
     local walker = not driven and at or nil
     local list, by_key, inside = {}, {}, nil
     for _, car in ipairs(cars) do
@@ -239,7 +244,8 @@ function trains.collect(world, context, ghosts, now)
     if at then
         local x, y = trains.place(at)
         local yaw = motion.rotation(ue.result(context, "GetControlRotation"))
-        me = {x = x, y = y, angle = yaw and trains.angle(yaw.yaw)}
+        local street = where.street(at) ~= nil
+        me = {x = x, y = y, street = street, angle = yaw and (street and math.rad(yaw.yaw) or trains.angle(yaw.yaw)), driving = driven ~= nil}
     end
     local new = {}
     for _, train in ipairs(list) do
@@ -264,6 +270,19 @@ function trains.middle(train)
     return x / #train.cars, y / #train.cars
 end
 
+-- What the players call a train of this class.
+function trains.kind(class)
+    if type(class) ~= "string" then return nil end
+    if class:find("8171", 1, true) or class:find("8172", 1, true) then return "81-71" end
+    return (class:find("Master_TM", 1, true) or class == "BP_train_master_BASE_C") and lang.text("game.map.ecs") or nil
+end
+
+-- The class of a train on the map or of the train of another player.
+function trains.class(item)
+    if item.loco then return ue.valid(item.loco) and text_of(ue.result(ue.result(item.loco, "GetClass"), "GetFName")) or nil end
+    for _, details in pairs((item.ghost or item).metadata or {}) do if details.class then return details.class end end
+end
+
 -- The other players' speed is not in the feed, their movement is.
 local function speed_of(track)
     local samples = track.samples or {}
@@ -279,13 +298,31 @@ local function number(value)
     return type(value) == "number" and value == value and math.abs(value) < 1e6 and value or nil
 end
 
+-- The number painted on the front of the car. The game's "evidencni_cislo" is only its
+-- own mark of the whole train, nobody sees it there.
+local function painted(car)
+    local text = text_of(ue.get(ue.get(car, "VEVC_front"), "Text"))
+    if text and text:match("^%d+$") then return text end
+    return text_of(ue.get(car, "Vevc Given"))
+end
+
+-- The same of another player's train: the cab driven from, otherwise the first car.
+local function peer_number(ghost)
+    local best
+    for _, details in pairs(ghost.metadata or {}) do
+        if details.number and (not best or details.possessed and not best.possessed
+            or details.possessed == best.possessed and details.index < best.index) then best = details end
+    end
+    return best and best.number
+end
+
 -- What the side panel tells about a train.
 function trains.about(train)
     if train.kind == "player" then
         local peer = type(train.ghost.peer) == "table" and type(train.ghost.peer.train) == "table" and train.ghost.peer.train or {}
         return {title = train.name or lang.text("game.map.player"), destination = peer.destination, station = peer.station_id,
             speed = number(speed_of(train.ghost.motion)), limit = number(peer.speed_limit), left = peer.left_door_open, right = peer.right_door_open,
-            evc = peer.evc, cars = #train.cars}
+            number = peer_number(train.ghost), cars = #train.cars}
     end
     local loco = train.loco
     if not ue.valid(loco) then return {title = lang.text("game.map.train"), cars = #train.cars} end
@@ -293,7 +330,7 @@ function trains.about(train)
     return {title = train.kind == "own" and lang.text("game.map.your_train") or lang.text("game.map.train"), destination = text_of(ue.get(loco, "Destinace")),
         station = text_of(ue.get(loco, "StaniceID")), speed = speed and math.abs(speed) * 0.036, limit = number(ue.get(loco, "speedLIMIT")),
         left = ue.get(loco, "IsLeftDoorOpen?"), right = ue.get(loco, "IsRightDoorOpen?"),
-        evc = text_of(ue.get(loco, "evidencni_cislo")), cars = #train.cars}
+        number = painted(loco), cars = #train.cars}
 end
 
 trains.reset()

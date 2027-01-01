@@ -166,5 +166,29 @@ do
         last = dim
     end
 end
+-- The bells after the fireworks are heard at 223.0 s of the show: after the last embers (222 s), three
+-- seconds after the music has faded for the ear. The songs, the radio, the guitarist and the grinder
+-- follow the bells, all by the clock, so who comes in the middle finds the same evening.
+do
+    local EMBERS_S, FADED_S, SILENT_S = 222, 220, 0.5     -- measured in the recordings and in brno_sky.lua
+    local sounds = {bells = {seconds = 27.9}, fanfare = {seconds = 12}, show = {seconds = 226.7}, song = {seconds = 90}}
+    local p, first = evening.plan(sounds), nil
+    for tenth = 0, 3000 do
+        local wanted = evening.sounding(72000 + p.show + tenth / 10 + 0.01, sounds)
+        if wanted.bells and not first then first = tenth / 10 end
+        assert(not (wanted.bells and wanted.song), "they sing into the bells")
+    end
+    local heard = first + SILENT_S
+    assert(math.abs(heard - 223) < 0.15 and heard > EMBERS_S and heard - FADED_S >= 2.5, "the bells are heard at " .. heard)
+    assert(math.abs(p.over - p.again - 27.9 - 1.5) < 1e-6, "what follows the bells")
+    local later = evening.BELLS_S
+    local name, since = evening.sing(72000 + p.over + 5, sounds)
+    evening.BELLS_S = later + 6.2                         -- as it was until 0.3.260
+    local old = evening.plan(sounds)
+    local old_name, old_since = evening.sing(72000 + old.over + 5, sounds)
+    assert(old.show == p.show and old.bells == p.bells and math.abs(old.over - p.over - 6.2) < 1e-6, "all of it moves by the same")
+    assert(name == "S" and old_name == "S" and math.abs(since - old_since) < 1e-6)
+    evening.BELLS_S = later
+end
 evening.release()
 print("BisGhost Brno evening harness passed")

@@ -85,6 +85,15 @@ def test_hand_operated_doors_travel_with_the_moving_state() -> None:
     assert merge_peer_state(merged, wire)["consist"][0]["open_doors"] == []
 
 
+def test_the_dashboard_gets_the_number_painted_on_the_front() -> None:
+    cars = [{"vehicle_number": "1014"}, {"vehicle_number": None}, {"vehicle_number": "1017", "possessed": True}]
+
+    def number(consist):
+        return player_record(player_id="a", state={"train": {"evc": "3925.638805"}, "consist": consist})["train"]["vehicle_number"]
+
+    assert number(cars) == "1017" and number(cars[:2]) == "1014" and number([]) is None
+
+
 def test_player_stats_reach_the_player_list_and_older_players_have_none() -> None:
     snapshot = mock_snapshot(now=1_700_000_000.0)
     snapshot.world_id, snapshot.player_stats = "Metromap_03_23", {"level": 0, "experience": 71946, "money": 3677}
@@ -1053,6 +1062,9 @@ def test_mp_session_removes_unpossessed_ai_trains_when_disabled(tmp_path: Path) 
             return None
         def organ(self) -> None:
             return None
+        def dispatcher(self) -> None:
+            return None
+
         def admin(self) -> None:
             return None
         def world_epoch(self) -> int:

@@ -45,10 +45,12 @@ class Session:
     def connection_info(self, _connection):
         return SimpleNamespace(flags=self.flags)
 
-    def receive(self, connection):
-        return self.inbox.pop(connection, [])
+    def take(self, connection):
+        return [(data, True) for data in self.inbox.pop(connection, [])]
 
     def send(self, connection, data, flags):
+        if data[:1] == b"\x10":
+            return 1  # between the helpers, see test_steam_renewal.py
         if self.result == 1:
             self.sent.append((connection, data, flags))
         return self.result

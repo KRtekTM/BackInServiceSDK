@@ -244,4 +244,12 @@ payload = {modes = {}, config = {shared_passengers = false}, room = {}, player_i
 run(40)
 assert(crowd.export() == "" and #living() == 2 and not platform.station_closed and not elsewhere.station_closed)
 assert(not entrance.spawner_disabled and entrance.starts == 4 and platform.starts == 1)
+
+-- Back from the street above the station it is a new visit for the entrance near the hall, only for that one.
+local far = spawner(-90000, true)
+crowd.visit(world, {x = -2500, y = 500, z = 0}, 0)
+assert(entrance.starts == 5 and far.starts == 0 and platform.starts == 1, "the entrance lets people in again")
+require("ghost_events").read = function() return {"12"} end
+crowd.visit(world, {x = -2500, y = 500, z = 0}, 0)
+assert(entrance.starts == 5, "a closed station stays closed")
 print("BisGhost crowd harness passed")

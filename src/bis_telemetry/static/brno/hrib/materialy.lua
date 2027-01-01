@@ -1,0 +1,11 @@
+return {["hrib_klobouk"]={day={"c000","n_ploche","o_028_000","pevny",{1,1,1}}},
+["hrib_linka"]={day={"bila","n_ploche","o_040_000","sviti",{0.6,4.25,3.9}}},
+["hrib_noha"]={day={"c001","n_ploche","o_050_000","pevny",{1,1,1}}},
+["hrib_podstavec"]={day={"c002","n_ploche","o_035_000","pevny",{1,1,1}}},
+["hrib_puntik"]={day={"c003","n_ploche","o_045_000","pevny",{1,1,1}}},
+["hrib_stin"]={day={"c004","n_ploche","o_070_000","pevny",{1,1,1}}},
+["hrib_text"]={day={"bila","n_ploche","o_050_000","sviti",{0.54,0.48,0.348}}},
+["hrib_text_c"]={day={"bila","n_ploche","o_050_000","sviti",{0.64,0.044,0.02}}},
+["hrib_text_z"]={day={"bila","n_ploche","o_050_000","sviti",{0.54,0.27,0.018}}},
+["letak_brno"]={day={"c005.jpg","n_ploche","o_055_000","pevny",{1,1,1}},night={"c005.jpg","n_ploche","o_055_000","sviti",{0.17,0.155,0.13}}},
+["sklo_cocka"]={day={"c006","n_ploche","o_005_000","pevny",{1,1,1}}}}

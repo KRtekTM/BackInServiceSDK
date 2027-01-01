@@ -129,7 +129,7 @@ def test_no_sound_of_the_square_is_heard_farther_than_it_should() -> None:
         return tuple(map(float, re.search(pattern, (scripts / f"{name}.lua").read_text(encoding="utf-8")).groups()))
 
     assert told("brno_organ", r"organ\.near, organ\.far = [\d.]+, (\d+), (\d+)") == (250, 2200)
-    assert told("brno_radio", r"radio\.near, radio\.far = [\d.]+, (\d+), (\d+)") == (800, 2000)
+    assert told("brno_radio", r"radio\.near, radio\.far = [\d.]+, (\d+), (\d+)") == (600, 1600)
     assert told("brno_sounds", r"near = (\d+), far = (\d+)") == (180, 1700)
     # The songs and the sketches on the stage belong to the whole square, as the guitarist does.
     for name in ("sketchA", "sketchB", "song"):

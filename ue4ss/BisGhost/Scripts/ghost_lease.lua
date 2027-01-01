@@ -9,6 +9,7 @@ local motion = require("ghost_motion")
 local own = require("ghost_own")
 local ue = require("ghost_unreal")
 local dispatcher = require("ghost_dispatcher")
+local bar = require("ghost_bar")
 local lease = {}
 
 local function set(...)
@@ -20,7 +21,7 @@ end
 -- ``inside`` the sections it leaves only when the last car is out. The same in routes.py.
 local LAYOUTS = {
     ["85"] = {first = set(8501, 8502, 8503, 8504, 8505, 8506, 8571), next = set(8520, 8521, 8551, 8552, 8553, 8554, 8555),
-        inside = set(8501, 8502, 8503, 8504, 8505, 8506, 8520, 8571)},
+        inside = set(8501, 8502, 8503, 8504, 8505, 8506, 8520, 8571), towards = 8521},
     -- The game counts an arriving train to its track as soon as the front is there, with the
     -- rest still on the switches, so here the cars between the two signals count as well.
     ["80"] = {first = set(1520, 8009, 8001, 8002, 8003, 8004), next = {}, inside = set(1520, 8009), between = {1520, 8001}},
@@ -79,6 +80,7 @@ local ON_CM, NEAR_CM, FAR_CM = 2500, 15000, 50000   -- a car from the next switc
 local STANDS_CM_S = 30
 local HALF_CAR_CM = 1100                -- from the centre of a car to its end, with some reserve
 local FRONT_CM = 800                    -- the same without any: with its centre this near the front has passed
+local END_CM = 920                      -- from the centre of a car to its end: the signal closes when that passes
 local PASSES_CM = 3000                  -- from a signal to the centre of the car that is just passing it
 local IDLE_MS, LOCK_MS, YIELD_MS = 60000, 5000, 25000
 local COMES_MS, REOPEN_MS = 1000, 6000
@@ -90,8 +92,10 @@ local LOST_MS = 15000                   -- the room keeps for 10 s what it has l
 local lost_at                           -- since when the room has not been heard
 local guest                             -- this game was in the room under another administrator
 local owners, mine, until_at, dead_at, asked, stage, next_look
+local entries                           -- the signal the route set last begins with, until the train is all behind it
 -- The turnbacks on the line: what the driver here waits for, has got, and gives up for a while.
 local wants, routes, yields, wanted
+local calls                             -- the call that waits, by the flag the game keeps for it
 local barred                            -- where the train of somebody else is on the track the driver wants to
 local held_up                           -- since when a train that only passes waits for this player
 local codes, settled                    -- the names of these routes, and whether the line is closed for them
@@ -99,12 +103,13 @@ local warnings                          -- the signals that show a warning only 
 local cover                             -- the signal the train stands behind without having passed it
 local distances                         -- how far the train was from the switches at the last look, and whether it comes nearer
 local nearest_yet                       -- how near the train has been since he called: some call 600 m before
+local passed                            -- the signals the own train has been behind, until it is before them again
 local train                             -- the own one: its cars, whether it moves and since when it stands
 
 function lease.reset()
-    lost_at, distances, guest = nil, {}, false
-    codes, settled, cover, held_up, barred, warnings = {}, {}, nil, {}, {}, {}
-    owners, mine, until_at, dead_at, asked, stage, next_look = nil, nil, {}, {}, {}, {}, 0
+    lost_at, distances, guest, calls = nil, {}, false, {}
+    codes, settled, cover, held_up, barred, warnings, passed = {}, {}, nil, {}, {}, {}, {}
+    owners, mine, until_at, dead_at, asked, stage, next_look, entries = nil, nil, {}, {}, {}, {}, 0, {}
     wants, routes, yields, nearest_yet, wanted, train = {}, {}, {}, {}, nil, {cars = {}, moves = false, stands = 0}
 end
 lease.reset()
@@ -193,6 +198,20 @@ local function granted(item)
     item.was_ready, item.was_waiting = ready, waiting
     if just then pcall(function() item.actor["Automatic?"] = false end) end
     return just
+end
+
+-- When a train of the computer comes to a turnback, the game sets its switches, at the latest 20 s
+-- afterwards, and forgets every call there. The driver would stand before Stop for ever, so his call is
+-- put back. An answer takes the flag of the dispatcher back in the same frame, this does not.
+local function keep_call(id, item, answered)
+    local waiting, automatic = ue.get(item.actor, "player_waiting") == true, ue.get(item.actor, "Automatic?") == true
+    local call = calls[id]
+    if call and not (answered or waiting or automatic) and (item.held or ue.get(item.actor, "ready_for_next_train") == true) then
+        pcall(function() item.actor[call] = true end)
+        ue.call(item.actor, "manual obrat no")
+    else
+        calls[id] = not answered and (waiting and "player_waiting" or automatic and "Automatic?") or nil
+    end
 end
 
 local function text_of(value) return type(value) == "string" and value or ue.result(value, "ToString") end
@@ -316,7 +335,8 @@ local function went_away(id, distance)
     return distance > nearest_yet[id] + FAR_CM
 end
 
-local function clear_call(item)
+local function clear_call(id, item)
+    calls[id] = nil
     pcall(function() item.actor.player_waiting, item.actor["Automatic?"] = false, false end)
 end
 
@@ -396,11 +416,43 @@ local function before(id, signals)
     return nil
 end
 
-local function line_tick(id, item, within, now, signals, occupied)
+-- Whether the own train is just passing the signal its route begins with. The game counts it to the
+-- section behind only when all of it is there, and until then it may stand there for minutes.
+local function enters(id, layout, signals)
+    local at, to
+    for _, signal in ipairs(entries[id] and layout.towards and signals or {}) do
+        if signal.id == entries[id] or signal.id == layout.towards then
+            local point = ue.valid(signal.actor) and motion.point(ue.result(signal.actor, "K2_GetActorLocation")) or nil
+            if signal.id == entries[id] then at = point else to = point end
+        end
+    end
+    if not at or not to then return false end
+    local x, y = to.x - at.x, to.y - at.y
+    local long = math.sqrt(x ^ 2 + y ^ 2)
+    for _, car in ipairs(long > 0 and train.cars or {}) do
+        local dx, dy = car.x - at.x, car.y - at.y
+        if dx ^ 2 + dy ^ 2 < PASSES_CM ^ 2 and (dx * x + dy * y) / long > -END_CM then return true end
+    end
+    return false
+end
+
+-- Whether the own train has already gone by this signal, with its last car too. A call may be answered as
+-- late as that, and nobody needs such a route.
+local function gone_by(id, own_in, signals)
+    if not id or not passed[id] or own_in({[id] = true}) then return false end
+    local ahead, passes = before(id, signals)
+    if ahead then passed[id] = nil end
+    return ahead == false and not passes
+end
+
+local function line_tick(id, item, own_in, now, signals, occupied)
     local passing = holds_up(id, signals, occupied, now)
     local route, distance = routes[id], to_switch(item)
-    if route then
-        local at_signal = within({[route.signal] = true})
+    if route and route.stood == nil and gone_by(route.signal, own_in, signals) then
+        routes[id], until_at[id], stage[id] = nil, nil, nil
+    elseif route then
+        -- Only the own train: one of the computer in that section has nothing to do with this route.
+        local at_signal = own_in({[route.signal] = true})
         local ahead, passes = before(route.signal, signals)
         if route.stood == nil then route.stood = at_signal and ahead == true end
         if route.stood then route.passed = route.passed or ahead == false
@@ -500,23 +552,29 @@ local function keep_open(signals, close, now)
     end
 end
 
+-- The signal the driver here has called for.
+local function called_for(item)
+    local text = ue.get(item.actor, "Player Request Navest ID")
+    local signal = tonumber(type(text) == "string" and text or ue.result(text, "ToString") or "")
+    return signal and math.floor(signal)
+end
+
 -- The signal in front of a driver who waits, or whose route is just being taken back.
 local function stop_for(id, item, within, signals)
     local route = routes[id]
     if route then return route.closing and not route.passed and route.signal or nil end
     if ue.get(item.actor, "player_waiting") ~= true and ue.get(item.actor, "Automatic?") ~= true then return nil end
-    local asked_for = ue.get(item.actor, "Player Request Navest ID")
-    local signal = tonumber(type(asked_for) == "string" and asked_for or ue.result(asked_for, "ToString") or "")
-    signal = signal and math.floor(signal)
+    local signal = called_for(item)
     return signal and (not within({[signal] = true}) or before(signal, signals) == true) and signal or nil
 end
 
--- Every frame, because the signals of the line open by themselves.
+-- Red, and not the yellow light of the other Stop: a driver may pass that one at sight. The game does
+-- not open it meanwhile; the frame is only for what it did before, and for the dispatcher here.
 local function keep_stop(signals, close)
     for _, signal in ipairs(signals) do
         if signal.blocked then
-            local state = ue.get(signal.actor, "State")
-            if state ~= STOP and state ~= STOP_2 then close(signal, true) end
+            bar.put(signal.actor, "turnback", true)
+            if ue.get(signal.actor, "State") ~= STOP then close(signal, true) end
         end
     end
 end
@@ -595,7 +653,10 @@ end
 -- The room is over, for good without ``now``: then no train of the others may be counted any more.
 function lease.release(signals, now)
     for _, signal in ipairs(signals) do
-        if signal.blocked then signal.reopen_at = now or 0 end
+        if signal.blocked then
+            signal.reopen_at = now or 0
+            if ue.valid(signal.actor) then bar.take(signal.actor, "turnback") end
+        end
         signal.blocked, signal.guard = nil, nil
         if not now then
             if ue.valid(signal.actor) and (signal.reopen_at or signal.warns and ue.get(signal.actor, "State") == WARNING) then reopen(signal) end
@@ -614,7 +675,10 @@ local function hold_signals(dispatchers, within, signals, close, now)
     end
     for _, signal in ipairs(signals) do
         local stop = stops[signal.id] or signal.guard and true or nil
-        if signal.blocked and not stop then signal.reopen_at = now end
+        if signal.blocked and not stop then
+            signal.reopen_at = now
+            if ue.valid(signal.actor) then bar.take(signal.actor, "turnback") end
+        end
         signal.blocked = stop
         if signal.blocked then signal.reopen_at = nil end
     end
@@ -622,12 +686,14 @@ local function hold_signals(dispatchers, within, signals, close, now)
 end
 
 -- ``within`` tells whether a train of this game is in one of the sections, ``close`` puts a signal back to Stop.
-function lease.tick(room, player_id, dispatchers, within, signals, context, authority, close, now, modes, occupied, section, taken)
+function lease.tick(room, player_id, dispatchers, within, signals, context, authority, close, now, modes, occupied, section, taken, own_in)
     if type(room) == "table" then owners, mine, lost_at = room, player_id, nil
     elseif lease.remembers(modes, now) then lost_at = lost_at or now
     else owners, lost_at = nil, nil end
     if not owners then
         until_at, dead_at, wants, routes, yields, codes, settled, cover, barred = {}, {}, {}, {}, {}, {}, {}, nil, {}
+        calls = {}
+        entries = {}
         guest = false
         lease.release(signals, now)
         return
@@ -640,7 +706,9 @@ function lease.tick(room, player_id, dispatchers, within, signals, context, auth
         local item = dispatchers[id]
         if item and ue.valid(item.actor) then
             if yields[id] and (now >= yields[id] or owners[id] and owners[id] ~= mine) then yields[id] = nil end
-            if granted(item) and layout.line then
+            local answered = granted(item)
+            if layout.line then keep_call(id, item, answered) end
+            if answered and layout.line then
                 -- A call that came by itself gets its route before anybody can stop it.
                 if not lent(id) then
                     refuse(id, item)
@@ -661,6 +729,7 @@ function lease.tick(room, player_id, dispatchers, within, signals, context, auth
     if now < next_look then return end
     next_look = now + LOOK_MS
     look_at_train(now)
+    if section() then passed[section()] = true end
     wanted = called(dispatchers, context)
     for id, layout in pairs(LAYOUTS) do
         local item = layout.line and dispatchers[id]
@@ -697,20 +766,26 @@ function lease.tick(room, player_id, dispatchers, within, signals, context, auth
         local known = item and ue.valid(item.actor)
         -- He has called and gone away.
         if not wants[id] and not routes[id] then nearest_yet[id] = nil
-        elseif known and wants[id] and not wanted and went_away(id, to_switch(item)) then clear_call(item) end
+        elseif known and layout.line and wants[id] and not routes[id] and gone_by(called_for(item), own_in, signals) then
+            clear_call(id, item)
+            wants[id], codes[id], until_at[id], stage[id] = wanted == id, nil, nil, nil
+        elseif known and wants[id] and not wanted and went_away(id, to_switch(item)) then clear_call(id, item) end
         if known and layout.line then
-            line_tick(id, item, within, now, signals, occupied)
+            line_tick(id, item, own_in, now, signals, occupied)
         elseif known then
-            local inside = within(layout.inside) or layout.between ~= nil and on_switches(layout.between, signals)
-                or active(id) and now < until_at[id] and (comes(id, to_switch(item)) or in_the_way(to_switch(item)))
             local lost = owners[id] and owners[id] ~= mine
             local entry, rest = false, {}
             for _, signal in ipairs(signals) do
                 if on_route(layout, signal, own_all and not lost) then
-                    if layout.first[signal.id] then entry = true
+                    if layout.first[signal.id] then entry, entries[id] = true, signal.id
                     else rest[#rest + 1] = signal end
                 end
             end
+            local there = within(layout.inside)
+            if there or lost then entries[id] = nil end
+            local inside = there or layout.between ~= nil and on_switches(layout.between, signals)
+                or not entry and active(id) and enters(id, layout, signals)
+                or active(id) and now < until_at[id] and (comes(id, to_switch(item)) or in_the_way(to_switch(item)))
             local waits = wants[id] or wanted == id or count(ue.get(item.actor, "waiting_list")) > 0
             if inside or entry or #rest > 0 or waits then until_at[id] = now + LINGER_MS end
             if inside or entry or #rest > 0 then stage[id] = inside and "#" or "!"

@@ -18,6 +18,7 @@ from .train_poses import POLL_S, TrainPoses
 
 LIVE_TRAIN_FIELDS = (
     "evc",
+    "vehicle_number",
     "consist_id",
     "station_id",
     "last_station",
@@ -76,11 +77,11 @@ def apply_map_coords(train) -> None:
 
 
 def sanitize_ue4ss_snapshot(snapshot: TelemetrySnapshot) -> TelemetrySnapshot:
-    for field in ("station_id", "last_station", "route_code", "evc", "destination", "consist_id"):
+    for field in ("station_id", "last_station", "route_code", "evc", "vehicle_number", "destination", "consist_id"):
         setattr(snapshot.train, field, usable_ue_text(getattr(snapshot.train, field)))
     apply_map_coords(snapshot.train)
     for train in snapshot.trains:
-        for field in ("station_id", "last_station", "route_code", "evc", "destination", "consist_id"):
+        for field in ("station_id", "last_station", "route_code", "evc", "vehicle_number", "destination", "consist_id"):
             setattr(train, field, usable_ue_text(getattr(train, field)))
         apply_map_coords(train)
     for vehicle in snapshot.consist:

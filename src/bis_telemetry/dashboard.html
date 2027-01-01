@@ -2,7 +2,7 @@
 <html lang="cs" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <title>Back in Service SDK 25714832.0.3.260</title>
+  <title>Back in Service SDK 25714832.0.4.366</title>
   <style>
     :root, html[data-theme="dark"] {
       color-scheme: dark;
@@ -145,7 +145,7 @@
       <h1 data-text="dashboard.title"></h1>
       <div class="versions">
         <span class="badge"><span data-text="dashboard.game"></span> <strong id="gameVersion">build 25714832</strong></span>
-        <span class="badge">SDK <strong id="sdkVersion">25714832.0.3.260</strong></span>
+        <span class="badge">SDK <strong id="sdkVersion">25714832.0.4.366</strong></span>
         <span class="badge" id="status" data-text="dashboard.status.loading"></span>
         <span class="badge"><span data-text="dashboard.player"></span> <strong id="playerName">—</strong></span>
       </div>
@@ -352,6 +352,13 @@
         return formatValue(Number(value));
       }
       return String(value);
+    }
+
+    // The number painted on the front: of the cab driven from, otherwise of the first car. The evc is only the game's own mark.
+    function fleetNumber(train) {
+      const cars = (train.consist || []).filter(car => car && car.vehicle_number);
+      const front = cars.find(car => car.possessed === true);
+      return (front && front.vehicle_number) || train.vehicle_number || (cars.length && cars[0].vehicle_number) || "—";
     }
 
     function doorText(value) {
@@ -1593,7 +1600,7 @@
       const next = train.next_speed_limit == null ? "" : t("train.next_limit", { limit: formatValue(train.next_speed_limit) });
       const lines = [
         train.name || "—",
-        t("train.number", { number: train.evc || "—", order: train.sequence_number || "—" }),
+        t("train.number", { number: fleetNumber(train), order: train.sequence_number || "—" }),
         t("train.destination", { station: train.destination || "—" }),
         t("train.station", { station }),
         t("train.speed", { speed: formatValue(train.speed), limit: formatValue(train.speed_limit) }) + next,
@@ -2252,7 +2259,7 @@
         card.querySelector(".peer-role").textContent = role;
         card.querySelector(".peer-stats").textContent = playerStatsText(player.stats) + playerVersionText(player);
         card.querySelector(".peer-summary").textContent =
-          t("peer.summary", { number: train.evc || "—", speed: formatValue(train.speed), destination: train.destination || "—" });
+          t("peer.summary", { number: fleetNumber(train), speed: formatValue(train.speed), destination: train.destination || "—" });
         card.querySelector(".peer-details").textContent =
           t("peer.details", { station, cars: consist || "—", spline: train.spline_name || "—",
             direction: train.direction_smer1 == null ? "—" : train.direction_smer1 ? "1" : "2" });

@@ -89,8 +89,8 @@ def test_everything_said_in_brno_has_its_text() -> None:
     spoken = {f"brno.act.{sketch}{number}": text for sketch, lines in (("a", first), ("b", second)) for number, text in enumerate(lines, 1)}
     assert spoken == {key: text for key, text in own.items() if re.fullmatch(r"brno\.act\.[ab]\d+", key)}, "the subtitles are what is recorded"
     talk = (scripts / "brno_talk.lua").read_text(encoding="utf-8")
-    names = re.findall(r"\b(?:pitko|krtek|policajtk?a?|hrac_)\w+", talk.split("talk.LINES = {}")[1].split("talk.places")[0])
-    assert {f"brno.talk.{name}" for name in names} | {"brno.talk.drink"} == {key for key in own if key.startswith("brno.talk.")}
+    names = re.findall(r"\b(?:pitko|krtek|policajtk?a?|hrac_|hlidac|pyrotechnik)\w+", talk.split("talk.LINES = {}")[1].split("talk.places")[0])
+    assert {f"brno.talk.{name}" for name in names} | {"brno.talk.drink", "brno.talk.ask"} == {key for key in own if key.startswith("brno.talk.")}
     forager = re.findall(r'"(brno\.forager\.\w+)"', (scripts / "ghost_forager_talk.lua").read_text(encoding="utf-8"))
     assert sorted(forager) == sorted(key for key in own if key.startswith("brno.forager."))
 
@@ -113,8 +113,8 @@ PLACES = {
     26: "game.sdk.welcome_room",
     34: "game.menu.admin_title game.menu.guest_title game.sdk.welcome game.sdk.welcome_key",
     22: "game.map.your_train game.map.train game.map.your_place",
-    28: "game.map.brno game.map.open game.map.closed",
-    31: "game.map.own_train game.map.other_players game.map.game_trains game.map.you_or_followed game.map.founder game.map.admin",
+    28: "game.map.brno game.map.street game.map.open game.map.closed",
+    29: "game.map.own_train game.map.other_players game.map.game_trains game.map.you_or_followed game.map.founder game.map.admin",
     38: "game.map.destination game.map.station game.map.speed game.map.limit game.map.doors game.map.number game.map.cars game.map.nearest",
 }
 
@@ -135,6 +135,9 @@ def test_texts_fit_in_their_places(language: str) -> None:
         elif key.startswith(("refusal.", "rooms.", "steam.")):
             assert len(value) <= 200, (key, value)
     assert sum(len(own[f"game.map.{key}"]) for key in ("close", "move", "zoom", "next_train", "whole_or_back")) <= 78
+    assert len(own["game.map.drives"].format(train="81-71")) <= 17 and max(len(own[f"game.map.{key}"]) for key in ("on_foot", "drives_train", "rides")) <= 17
+    assert len(own["game.map.in_own_train"].format(train="81-71")) <= 38
+    assert max(len(own["game.map.turnback"].format(station="Dejvická")), len(own["game.map.near"].format(station="Náměstí Míru"))) <= 38
     short = [own[f"game.map.{key}_short"] for key in ("open", "closed")]
     assert len(own["game.map.doors_differ"].format(left=max(short, key=len), right=max(short, key=len))) <= 28
 
@@ -214,10 +217,10 @@ def test_web_page_gets_the_texts() -> None:
 
 # Czech that is not a text for the player: names of things in the game, characters of fonts and keys,
 # words the SDK looks for in the messages of the game, what is written on things (the panel in Brno, the
-# screen of Vlak), names of people, the sketches as they are recorded, and the name of the project.
+# screen of Vlak, the monitors of the dispatchers), names of people, the sketches as they are recorded, and the name of the project.
 NO_TEXTS = set("""
 __init__.py mp.py notices.py place.py
-brno_act.lua brno_act_plan.lua brno_sing_plan.lua brno_laptop.lua brno_note.lua ghost_forager.lua
+brno_act.lua brno_act_plan.lua brno_sing_plan.lua brno_laptop.lua brno_note.lua ghost_forager.lua ghost_dispatch_data.lua ghost_dispatch_text.lua
 brno_note.py brno_radio.py dashboard.html live.py ghost_map_data.lua ghost_radio.lua ghost_train.lua ghost_tv.lua mock.py sources.py
 """.split())
 CZECH = re.compile("[áčďéěíňóřšťúůýž]", re.IGNORECASE)
